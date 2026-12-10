@@ -1,0 +1,491 @@
+{
+  "protocol": "azure_openai",
+  "source": {
+    "kind": "documentation",
+    "url": "https://learn.microsoft.com/azure/ai-services/openai/reference",
+    "pinned": false,
+    "note": "Written from Azure OpenAI's published reference as it was known on 2026-12-10, and from the openai SDK's Azure client (its paths, its api-version query). The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders, and the texts of the errors and the decisions of the content filters are invented."
+  },
+  "samples": [
+    {
+      "name": "chat_completion",
+      "directive": {
+        "text": "Once upon a time, a shy robot found a friend in a lighthouse.",
+        "input": 9,
+        "output": 12
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id",
+          "apim-request-id",
+          "x-ms-region",
+          "x-ratelimit-remaining-requests"
+        ],
+        "body": {
+          "id": "chatcmpl-123",
+          "object": "chat.completion",
+          "created": 1702689997,
+          "model": "gpt-4o",
+          "choices": [
+            {
+              "index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "protected_material_code": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "protected_material_text": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "low"
+                }
+              },
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "Once upon a time, a shy robot found a friend in a lighthouse."
+              }
+            }
+          ],
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "protected_material_code": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "protected_material_text": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "jailbreak": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "profanity": {
+                  "filtered": false,
+                  "detected": false
+                }
+              }
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 9,
+            "completion_tokens": 12,
+            "total_tokens": 21,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "chat_completion_filtered",
+      "directive": {
+        "fault": "content_filter",
+        "text": "No"
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "choices": [
+            {
+              "finish_reason": "content_filter",
+              "index": 0,
+              "message": {
+                "content": null,
+                "role": "assistant"
+              },
+              "content_filter_results": {
+                "hate": {
+                  "filtered": true,
+                  "severity": "medium"
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": true,
+                  "severity": "low"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "low"
+                }
+              }
+            }
+          ],
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "protected_material_code": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "protected_material_text": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "jailbreak": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "profanity": {
+                  "filtered": false,
+                  "detected": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "chat_stream",
+      "directive": {
+        "text": "Hello",
+        "input": 9,
+        "output": 12
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o",
+            "choices": [
+              {
+                "index": 0,
+                "content_filter_results": {
+                  "hate": {
+                    "filtered": false,
+                    "severity": "low"
+                  },
+                  "protected_material_code": {
+                    "filtered": false,
+                    "detected": false
+                  },
+                  "protected_material_text": {
+                    "filtered": false,
+                    "detected": false
+                  },
+                  "self_harm": {
+                    "filtered": false,
+                    "severity": "safe"
+                  },
+                  "sexual": {
+                    "filtered": false,
+                    "severity": "low"
+                  },
+                  "violence": {
+                    "filtered": false,
+                    "severity": "low"
+                  }
+                },
+                "delta": {},
+                "finish_reason": "stop"
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "choices": [],
+            "prompt_filter_results": [
+              {
+                "prompt_index": 0,
+                "content_filter_results": {
+                  "hate": {
+                    "filtered": false,
+                    "severity": "low"
+                  },
+                  "protected_material_code": {
+                    "filtered": false,
+                    "detected": false
+                  },
+                  "protected_material_text": {
+                    "filtered": false,
+                    "detected": false
+                  },
+                  "self_harm": {
+                    "filtered": false,
+                    "severity": "safe"
+                  },
+                  "sexual": {
+                    "filtered": false,
+                    "severity": "low"
+                  },
+                  "violence": {
+                    "filtered": false,
+                    "severity": "low"
+                  },
+                  "jailbreak": {
+                    "filtered": false,
+                    "detected": false
+                  },
+                  "profanity": {
+                    "filtered": false,
+                    "detected": false
+                  }
+                }
+              }
+            ],
+            "usage": {
+              "completion_tokens": 12,
+              "prompt_tokens": 9,
+              "total_tokens": 21
+            }
+          }
+        },
+        {
+          "event": null,
+          "data": "[DONE]"
+        }
+      ]
+    },
+    {
+      "name": "v1_chat_completion",
+      "directive": {
+        "text": "Hello"
+      },
+      "path": "/openai/v1/chat/completions?api-version=2024-10-21",
+      "request": {
+        "model": "gpt-4o",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "apim-request-id"
+        ],
+        "body": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "message": {
+                "content": "Hello",
+                "role": "assistant"
+              }
+            }
+          ],
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "protected_material_code": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "protected_material_text": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "low"
+                },
+                "jailbreak": {
+                  "filtered": false,
+                  "detected": false
+                },
+                "profanity": {
+                  "filtered": false,
+                  "detected": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "retry-after",
+          "x-ms-error-code",
+          "apim-request-id"
+        ],
+        "body": {
+          "error": {
+            "code": "429",
+            "message": "Requests to the ChatCompletions_Create Operation under Azure OpenAI API version 2024-10-21 have exceeded call rate limit of your current OpenAI S0 pricing tier. Please retry after 1 second.",
+            "param": null,
+            "type": "rate_limit_error"
+          }
+        }
+      }
+    },
+    {
+      "name": "unauthorized",
+      "directive": {
+        "fault": "unauthorized"
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 401,
+        "headers": [
+          "x-ms-error-code"
+        ],
+        "body": {
+          "error": {
+            "code": "401",
+            "message": "Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.",
+            "param": null,
+            "type": "invalid_request_error"
+          }
+        }
+      }
+    },
+    {
+      "name": "server_error",
+      "directive": {
+        "fault": "500"
+      },
+      "path": "/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+      "request": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Write a one-sentence bedtime story about a shy robot."
+          }
+        ]
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "error": {
+            "code": "500",
+            "message": "The server had an error while processing your request. Sorry about that!!",
+            "param": null,
+            "type": "server_error"
+          }
+        }
+      }
+    }
+  ]
+}
