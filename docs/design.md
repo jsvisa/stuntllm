@@ -190,9 +190,11 @@ measurement has been made yet.
 
 ## To verify before building
 
-- AWS event stream: to our knowledge `botocore` ships a decoder and no public encoder, so
-  `transports/aws_eventstream.py` would be written here (a fixed prelude plus CRC32) and
-  tested by decoding with `botocore`. Check this first.
+- AWS event stream: verified on 2026-12-10 against `botocore` 1.44.22. It ships only a decoder
+  (`botocore.eventstream`: `EventStream`, `EventStreamBuffer`, `EventStreamHeaderParser`) and no
+  encoder, so `transports/aws_eventstream.py` is written here (prelude, CRC32, typed headers).
+  Its unit tests decode what it wrote with `botocore`'s decoder, and the Bedrock conformance
+  tests read its output through `boto3`'s own event stream parser.
 
 ## Phases
 
