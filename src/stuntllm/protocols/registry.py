@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
 
 
 def default_codecs() -> Sequence[Codec]:
     """Every protocol this build serves."""
-    return ()
+    return (AnthropicMessagesCodec(),)

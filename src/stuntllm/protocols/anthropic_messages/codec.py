@@ -1,0 +1,83 @@
+"""Anthropic Messages: `/v1/messages` and `/v1/messages/count_tokens`."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Sequence
+from typing import Any, ClassVar
+
+from stuntllm.core.faults import ErrorKind
+from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
+from stuntllm.core.response import Response
+from stuntllm.protocols.anthropic_compat import message
+from stuntllm.protocols.anthropic_compat.request import describe
+from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
+from stuntllm.transports import sse
+
+MESSAGES = "/v1/messages"
+COUNT_TOKENS = "/v1/messages/count_tokens"
+
+
+class AnthropicMessagesCodec(Codec):
+    """Anthropic Messages: JSON bodies, server-sent event streams."""
+
+    name: ClassVar[str] = "anthropic_messages"
+
+    def routes(self) -> tuple[Route, ...]:
+        return (Route("POST", MESSAGES, "messages"), Route("POST", COUNT_TOKENS, "count_tokens"))
+
+    def parse(self, request: IncomingRequest) -> RequestDescription:
+        body = request.json
+        if body is None:
+            raise RefusedError(ErrorKind.INVALID_REQUEST, "the request body must be a JSON object")
+        model = body.get("model")
+        return describe(
+            self.name,
+            request.operation,
+            model if isinstance(model, str) else "",
+            body,
+            stream=bool(body.get("stream")),
+        )
+
+    def encode(self, plan: ResponsePlan) -> Response:
+        if plan.request.operation == "count_tokens":
+            body: dict[str, Any] = message.count_tokens_body(plan)
+        else:
+            body = message.message(plan)
+        return json_response(body, self._headers(plan.id))
+
+    async def stream(self, plan: ResponsePlan) -> AsyncIterator[bytes]:
+        for name, data in message.events(plan):
+            yield sse.named(name, data)
+
+    def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:
+        return self._headers(plan.id, stream=True)
+
+    def stream_error(self, kind: ErrorKind) -> bytes:
+        return sse.named("error", message.error_body(kind))
+
+    def error(
+        self,
+        kind: ErrorKind,
+        text: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
+    ) -> Response:
+        default_status, _ = message.ERRORS[kind]
+        headers = self._headers(token_hex())
+        if kind is ErrorKind.RATE_LIMIT:
+            headers = [
+                (name, "0" if name.endswith("remaining") else value) for name, value in headers
+            ]
+            headers.append(("retry-after", str(retry_after if retry_after is not None else 1)))
+        return json_response(
+            message.error_body(kind, text),
+            headers,
+            status if status is not None else default_status,
+        )
+
+    def _headers(self, request_id: str, *, stream: bool = False) -> list[tuple[str, str]]:
+        headers: list[tuple[str, str]] = [("request-id", f"req_{request_id}")]
+        if stream:
+            headers = [("content-type", sse.CONTENT_TYPE), *sse.STREAM_HEADERS, *headers]
+        headers.extend(message.RATE_LIMIT_HEADERS)
+        return headers

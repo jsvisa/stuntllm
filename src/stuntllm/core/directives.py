@@ -296,6 +296,20 @@ def _marker_payload(text: str, start: int) -> tuple[str, int]:
     return text[start:end], min(end + len(MARKER_END), len(text))
 
 
+def last_turn(messages: object, roles: Sequence[str] = ("user",)) -> object | None:
+    """The content of the last message in a `messages` list whose role is one of `roles`.
+
+    That is where a body marker usually sits: the last user turn. A protocol whose tool results
+    come back as messages of their own role lists that role too.
+    """
+    if not isinstance(messages, list):
+        return None
+    for message in reversed(messages):
+        if isinstance(message, Mapping) and message.get("role") in roles:
+            return message.get("content")
+    return None
+
+
 # --- the three channels ---
 
 
@@ -381,6 +395,7 @@ __all__ = [
     "Resolved",
     "ToolCall",
     "iteration_usage",
+    "last_turn",
     "markers_in",
     "parse_directive",
     "parse_directive_text",

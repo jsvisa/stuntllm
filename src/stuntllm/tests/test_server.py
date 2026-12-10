@@ -17,6 +17,7 @@ from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.recorder import Recorder
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError
+from stuntllm.protocols.registry import default_codecs
 from stuntllm.server import (
     ConnectionDroppedError,
     Stuntllm,
@@ -506,7 +507,9 @@ def test_find_transport_follows_a_bound_method_its_owner_and_a_wrapper() -> None
 
 
 def test_build_app_serves_the_registered_protocols() -> None:
-    assert build_app().codecs == ()
+    names = [codec.name for codec in build_app().codecs]
+    assert names == [codec.name for codec in default_codecs()]
+    assert "anthropic_messages" in names
     assert build_app([EchoCodec()]).codecs[0].name == "echo"
 
 
