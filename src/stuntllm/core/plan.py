@@ -22,6 +22,7 @@ from stuntllm.core.directives import (
     CallSpec,
     Channel,
     Directive,
+    ImageSpec,
     TextSpec,
     ThinkingSpec,
     iteration_usage,
@@ -76,7 +77,18 @@ class ToolCallBlock(BaseModel):
         return json.dumps(self.input, separators=(",", ":"), ensure_ascii=False)
 
 
-Block = Annotated[TextBlock | ThinkingBlock | ToolCallBlock, Field(discriminator="type")]
+class ImageBlock(BaseModel):
+    """A picture in the answer: the mock's fixed file, which a codec sends in its own form."""
+
+    model_config = models.STRICT
+
+    type: Literal["image"] = "image"
+    id: str = ""
+
+
+Block = Annotated[
+    TextBlock | ThinkingBlock | ToolCallBlock | ImageBlock, Field(discriminator="type")
+]
 
 
 class CacheStyle(StrEnum):
@@ -200,7 +212,7 @@ def build_plan(
     """
     if isinstance(failure, _Unset):
         failure = directive.fault
-    blocks: list[TextBlock | ThinkingBlock | ToolCallBlock] = []
+    blocks: list[TextBlock | ThinkingBlock | ToolCallBlock | ImageBlock] = []
     for spec in content_of(directive):
         if isinstance(spec, ThinkingSpec):
             # A provider returns reasoning only when the request turned the thinking on.
@@ -209,6 +221,8 @@ def build_plan(
         elif isinstance(spec, TextSpec):
             if spec.text:
                 blocks.append(TextBlock(id=token(), text=spec.text))
+        elif isinstance(spec, ImageSpec):
+            blocks.append(ImageBlock(id=token()))
         else:
             blocks.append(ToolCallBlock(id=token(), name=spec.name, input=spec.input))
     calls = any(isinstance(block, ToolCallBlock) for block in blocks)

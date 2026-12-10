@@ -103,7 +103,19 @@ class CallSpec(BaseModel):
     input: dict[str, Any] = Field(default_factory=dict)
 
 
-BlockSpec = Annotated[TextSpec | ThinkingSpec | CallSpec, Field(discriminator="type")]
+class ImageSpec(BaseModel):
+    """A picture in the reply, in the order the test lists it.
+
+    The picture is the mock's fixed one. Only a protocol whose answer can carry an image
+    sends it; the others leave the block out.
+    """
+
+    model_config = models.STRICT
+
+    type: Literal["image"]
+
+
+BlockSpec = Annotated[TextSpec | ThinkingSpec | CallSpec | ImageSpec, Field(discriminator="type")]
 """One block of a `blocks` list."""
 
 
@@ -132,7 +144,8 @@ class Directive(BaseModel):
     `search_units` are what a provider bills without counting tokens; `image_tokens` is the
     part of the input that was an image, where a provider reports it apart. Content: `text` is the
     reply's text, `thinking` its reasoning, `tool_calls` the calls it makes, in that order;
-    `blocks` lists the reply's blocks in the order the test chooses instead. Faults: `fault`
+    `blocks` lists the reply's blocks (text, thinking, a tool call or a picture) in the order
+    the test chooses instead. Faults: `fault`
     names an error or a fault, `retry_after` the 429's `retry-after` seconds, `delay_ms` the
     wait a fault uses, `fail_on` the labels a fault applies to and `fail_times` how many
     requests it applies to. `tag` is any label the request log keeps with the request, and

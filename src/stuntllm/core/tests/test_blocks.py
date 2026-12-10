@@ -5,6 +5,7 @@ import pytest
 from stuntllm.core.directives import Channel, DirectiveError, parse_directive
 from stuntllm.core.faults import ErrorKind, Failure
 from stuntllm.core.plan import (
+    ImageBlock,
     ReasoningRequest,
     RequestDescription,
     ResponsePlan,
@@ -119,7 +120,8 @@ def test_blocks_and_a_default_text_are_not_a_combination() -> None:
 @pytest.mark.parametrize(
     "block",
     [
-        {"type": "image"},
+        {"type": "binary"},
+        {"type": "image", "text": "a picture carries no text"},
         {"type": "text"},
         {"type": "tool_call", "name": "f", "input": []},
         {"type": "thinking", "text": 1},
@@ -134,6 +136,28 @@ def test_the_log_keeps_the_blocks_as_the_test_wrote_them() -> None:
     directive = parse_directive({"blocks": ORDER})
     assert directive.to_json()["blocks"] == ORDER
     assert parse_directive({}).to_json()["blocks"] == []
+
+
+def test_an_image_block_keeps_its_place_and_does_not_end_the_turn_like_a_call() -> None:
+    """A picture is one of the reply's blocks: it takes no text, and only a codec that can
+    carry it sends it."""
+    directive = parse_directive({"blocks": [{"type": "image"}, {"type": "text", "text": "here"}]})
+    plan = build_plan(directive, request())
+    assert kinds(plan) == ["image", "text"]
+    assert isinstance(plan.blocks[0], ImageBlock)
+    assert plan.blocks[0].id
+    assert plan.stop == "end_turn"
+    (only,) = build_plan(parse_directive({"blocks": [{"type": "image"}]}), request()).blocks
+    assert isinstance(only, ImageBlock)
+    assert only.id != plan.blocks[0].id, "each picture has an id of its own"
+    assert directive.to_json()["blocks"] == [{"type": "image"}, {"type": "text", "text": "here"}]
+
+
+def test_an_image_block_is_dropped_with_the_other_blocks_by_an_error_or_a_filter() -> None:
+    directive = parse_directive({"blocks": [{"type": "image"}]})
+    failed = build_plan(directive, request(), failure=Failure(kind=ErrorKind.RATE_LIMIT))
+    filtered = build_plan(directive, request(), failure=Failure(kind=ErrorKind.CONTENT_FILTER))
+    assert (failed.blocks, filtered.blocks) == ((), ())
 
 
 def test_a_plan_reads_its_blocks_back_from_json() -> None:
