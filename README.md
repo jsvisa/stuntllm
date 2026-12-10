@@ -371,6 +371,19 @@ headers, so nothing is set for them.
 `blocks` lists the reply's blocks in the order the test chooses. Without it the shorthand keys
 stand for thinking, then text, then the tool calls.
 
+### Where a marker sits on these protocols
+
+| Protocol | Where a body marker may sit, in order |
+| --- | --- |
+| Gemini API, Vertex AI | The last turn on the user's side: its role is `user`, names a tool (`function`, `tool`), or is missing. Else the request's `labels`. |
+| Azure OpenAI, OpenAI-compatible providers | Where Chat Completions has it: the last user or `tool` message, else `metadata`. |
+| OpenAI Images | The `prompt` of a generation, or of an edit's form. |
+| OpenAI Audio | The `input` of a speech request; any field of a transcription's or a translation's form, `prompt` being the natural one. |
+| Rerank | The query, else the last of the documents. |
+| Amazon Bedrock Rerank | The first query's `textQuery.text`, else the last of the sources. |
+| Bedrock's Titan and Cohere embeddings | Titan: the `inputText`, else `metadata`. Cohere: the last of the `texts`, else `metadata`. |
+| Bedrock's image models | The `textToImageParams.text` of a text-to-image task, else any other text of the body, the prompt of any other task included. |
+
 ## What is verified, and what is not
 
 The mock's answers are checked two ways. Unit and shape tests compare each codec's JSON and
