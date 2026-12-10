@@ -60,6 +60,8 @@ def test_the_command_serves_until_it_is_terminated() -> None:
         # uvicorn shuts down on SIGTERM and then lets the signal end the process, as usual.
         assert process.wait(timeout=15) in (0, -15)
         watchdog.cancel()
+        # The pipe is closed here, not left for the garbage collector to close in another test.
+        process.stderr.close()
 
 
 def test_a_port_that_is_taken_fails_loudly() -> None:
