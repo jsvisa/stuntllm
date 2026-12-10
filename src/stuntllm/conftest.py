@@ -1,17 +1,52 @@
-"""Shared fixtures: the server running in-process, on a loopback socket, for every test."""
+"""Shared fixtures: the server running in-process, on a loopback socket, for every test.
+
+No test may reach beyond this machine: `socket` refuses any connection or name lookup that is
+not loopback, so a provider SDK pointed at the wrong address fails here instead of sending
+something to a real provider.
+"""
 
 from __future__ import annotations
 
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import httpx
 import pytest
 import uvicorn
+from anthropic import Anthropic
+from openai import OpenAI
 
+from stuntllm.core.recorder import Recorder
 from stuntllm.server import Stuntllm, build_app
 from stuntllm.tests.echo import EchoCodec
+
+LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0", b"127.0.0.1", b"::1", b"localhost"}
+
+
+def block_outside_network() -> None:
+    """Make `socket` refuse anything that is not loopback."""
+    connect = socket.socket.connect
+
+    def guarded_connect(sock: socket.socket, address: Any) -> None:
+        if isinstance(address, tuple) and address and address[0] not in LOOPBACK:
+            raise RuntimeError(f"the tests do not reach {address[0]}: only loopback is allowed")
+        connect(sock, address)
+
+    getaddrinfo = socket.getaddrinfo
+
+    def guarded_getaddrinfo(host: Any, *args: Any, **options: Any) -> Any:
+        if host not in LOOPBACK and host is not None:
+            raise RuntimeError(f"the tests do not resolve {host!r}: only loopback is allowed")
+        return getaddrinfo(host, *args, **options)
+
+    socket.socket.connect = guarded_connect  # type: ignore[method-assign, assignment]
+    socket.getaddrinfo = guarded_getaddrinfo  # type: ignore[assignment]
+
+
+block_outside_network()
 
 
 class Running:
@@ -54,11 +89,11 @@ def _wait_for(condition: Callable[[], bool], message: str, timeout: float = 15.0
         time.sleep(0.005)
 
 
+# --- the server, with one codec made for tests of the server itself ---
+
+
 @pytest.fixture(scope="session")
 def echo_app() -> Stuntllm:
-    """The server with one codec made for tests, so the server's own behaviour can be seen."""
-    from stuntllm.core.recorder import Recorder
-
     return build_app([EchoCodec()], recorder=Recorder(capacity=10_000), access_log=False)
 
 
@@ -83,3 +118,58 @@ def base_url(echo: Running, echo_app: Stuntllm) -> Iterator[str]:
 def client(base_url: str) -> Iterator[httpx.Client]:
     with httpx.Client(base_url=base_url, timeout=15) as client:
         yield client
+
+
+# --- the server with every registered protocol ---
+
+
+@pytest.fixture(scope="session")
+def registry_app() -> Stuntllm:
+    return build_app(recorder=Recorder(capacity=10_000), access_log=False)
+
+
+@pytest.fixture(scope="session")
+def registry_server(registry_app: Stuntllm) -> Iterator[Running]:
+    running = Running(registry_app)
+    try:
+        yield running
+    finally:
+        running.stop()
+
+
+@pytest.fixture
+def server_url(registry_server: Running, registry_app: Stuntllm) -> Iterator[str]:
+    """The URL of the server that serves every registered protocol, its log emptied."""
+    registry_app.reset()
+    yield registry_server.base_url
+    registry_app.reset()
+
+
+@pytest.fixture
+def http(server_url: str) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=server_url, timeout=15) as client:
+        yield client
+
+
+# --- the providers' official SDKs, pointed at the in-process server ---
+
+TEST_KEY = "stuntllm-test-key"
+"""A placeholder: the mock looks at no credential."""
+
+
+@pytest.fixture
+def anthropic_client(server_url: str) -> Iterator[Anthropic]:
+    client = Anthropic(base_url=server_url, api_key=TEST_KEY, max_retries=0, timeout=15.0)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def openai_client(server_url: str) -> Iterator[OpenAI]:
+    client = OpenAI(base_url=f"{server_url}/v1", api_key=TEST_KEY, max_retries=0, timeout=15.0)
+    try:
+        yield client
+    finally:
+        client.close()

@@ -1,0 +1,149 @@
+"""Comparing a mock's answer with a sample of the provider's documented shape.
+
+No sample is recorded from a real provider yet: each codec's `samples/` holds the shape its
+documentation shows. A shape test runs the sample's request against the mock and checks that
+the answer has every key of the sample, with the same kind of value, in the same order.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+EXACT_KEYS = {"type", "role", "object", "stop_reason", "finish_reason"}
+"""String values under these keys are not placeholders: the mock must send the same."""
+
+
+def skeleton(value: object) -> object:
+    """The shape of a JSON value: its keys, the kinds of its values, a list by its items."""
+    if isinstance(value, dict):
+        return {key: skeleton(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [skeleton(item) for item in value]
+    return type(value).__name__
+
+
+def assert_shape(mock: object, sample: object, path: str = "$", *, exact: bool = False) -> None:
+    """`mock` has every key of `sample` with the same kind of value; lists pair up in order.
+
+    Keys the mock has beyond the sample's are fine: a provider sends more or fewer optional
+    fields depending on the model. Other strings in the sample are placeholders.
+    """
+    if isinstance(sample, dict):
+        assert isinstance(mock, dict), f"{path}: an object was expected, got {type(mock).__name__}"
+        for key, item in sample.items():
+            assert key in mock, f"{path}.{key} is missing"
+            assert_shape(mock[key], item, f"{path}.{key}", exact=key in EXACT_KEYS)
+    elif isinstance(sample, list):
+        assert isinstance(mock, list), f"{path}: a list was expected"
+        expected = f"{path}: {len(sample)} items were expected, got {len(mock)}"
+        assert len(mock) == len(sample), expected
+        for index, (mock_item, sample_item) in enumerate(zip(mock, sample, strict=True)):
+            assert_shape(mock_item, sample_item, f"{path}[{index}]")
+    else:
+        kind = f"{path}: {skeleton(sample)} was expected, got {skeleton(mock)}"
+        assert type(mock) is type(sample), kind
+        if isinstance(sample, str) and exact:
+            assert mock == sample, f"{path}: {sample!r} was expected, got {mock!r}"
+
+
+def json_marker(directive: dict[str, Any]) -> str:
+    """The directive as a body marker."""
+    return "[[stuntllm:" + json.dumps(directive) + "]]"
+
+
+def load(package: Path, name: str) -> dict[str, Any]:
+    """A codec's sample file: where it comes from, and its scenarios."""
+    return json.loads((package / "samples" / f"{name}.json").read_text())
+
+
+def sample_names(package: Path, name: str) -> list[str]:
+    return [sample["name"] for sample in load(package, name)["samples"]]
+
+
+def run_sample(
+    http: httpx.Client, package: Path, name: str, sample_name: str, *, path: str
+) -> None:
+    """Send one sample's request, with its directive in the last user turn, and check the answer.
+
+    A sample may name its own `path`; by default the codec's main route is used.
+    """
+    document = load(package, name)
+    source = document["source"]
+    assert source["kind"] == "documentation", source
+    assert source["pinned"] is False, source
+    sample = next(item for item in document["samples"] if item["name"] == sample_name)
+    body = with_marker(sample["request"], sample["directive"])
+    response = http.post(sample.get("path", path), json=body)
+    expected = sample.get("response")
+    if expected is not None:
+        assert response.status_code == expected["status"], response.text
+        for header in expected.get("headers", []):
+            assert header in response.headers, f"header {header} is missing from {response.headers}"
+        if "body" in expected:
+            assert_shape(response.json(), expected["body"])
+    if "stream" in sample:
+        assert_stream_shape(response, sample["stream"])
+
+
+def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str, Any]:
+    """The sample's request with the directive's marker in its last user turn."""
+    body = copy.deepcopy(request)
+    messages = body.get("messages")
+    marker = json_marker(directive)
+    if isinstance(messages, list) and messages:
+        last = messages[-1]
+        if isinstance(last, dict) and isinstance(last.get("content"), str):
+            last["content"] = f"{last['content']} {marker}"
+            return body
+    if isinstance(messages, list):
+        body["messages"] = [*messages, {"role": "user", "content": marker}]
+        return body
+    if isinstance(body.get("input"), str):
+        body["input"] = f"{body['input']} {marker}"
+        return body
+    if isinstance(body.get("input"), list) and body["input"]:
+        body["input"] = [*body["input"], marker]
+        return body
+    raise AssertionError("the sample's request has nowhere to put the marker")
+
+
+def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
+    """`(event, data)` of an SSE response, in order."""
+    events: list[tuple[str | None, Any]] = []
+    for block in response.text.split("\n\n"):
+        event: str | None = None
+        data: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                event = line[len("event: ") :]
+            elif line.startswith("data: "):
+                data.append(line[len("data: ") :])
+        if data:
+            joined = "\n".join(data)
+            events.append((event, json.loads(joined) if joined != "[DONE]" else "[DONE]"))
+    return events
+
+
+def assert_stream_shape(response: httpx.Response, sample_stream: list[dict[str, Any]]) -> None:
+    """A stream sends the sample's events, by name and in order, each with the sample's keys.
+
+    A sample may show only part of a stream: its events then have to appear in the stream in
+    the sample's order, and whatever the stream sends between them or around them is free.
+    """
+    events = sse_of(response)
+    remaining = list(events)
+    for item in sample_stream:
+        index = next(
+            (at for at, (event, _) in enumerate(remaining) if event == item["event"]),
+            -1,
+        )
+        assert index >= 0, (
+            f"no {item['event']!r} event is left in {[name for name, _ in remaining]}"
+        )
+        assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
+        remaining = remaining[index + 1 :]
