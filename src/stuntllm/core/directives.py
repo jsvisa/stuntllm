@@ -290,6 +290,18 @@ def markers_in(text: str) -> list[str]:
     return found
 
 
+def without_markers(text: str) -> str:
+    """`text` with every ``[[stuntllm:...]]`` marker removed, for a field of the request that
+    the answer repeats, such as the prompt of a video."""
+    kept: list[str] = []
+    at = 0
+    while (found := text.find(MARKER_START, at)) != -1:
+        kept.append(text[at:found])
+        _, at = _marker_payload(text, found + len(MARKER_START))
+    kept.append(text[at:])
+    return "".join(kept)
+
+
 def _marker_payload(text: str, start: int) -> tuple[str, int]:
     """A marker's payload, and where the marker ends.
 
@@ -418,4 +430,5 @@ __all__ = [
     "parse_directive_text",
     "resolve_directive",
     "strings_of",
+    "without_markers",
 ]

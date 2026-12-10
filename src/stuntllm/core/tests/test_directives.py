@@ -15,6 +15,7 @@ from stuntllm.core.directives import (
     parse_directive_text,
     resolve_directive,
     strings_of,
+    without_markers,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultKind
 
@@ -127,6 +128,13 @@ def test_a_marker_may_contain_the_marker_end_inside_a_string() -> None:
 def test_every_marker_in_a_text_in_order() -> None:
     text = '[[stuntllm:{"input": 1}]] and [[stuntllm:input=2]] and [[stuntllm:{}]]'
     assert markers_in(text) == ['{"input": 1}', "input=2", "{}"]
+
+
+def test_a_text_loses_its_markers_and_keeps_the_rest() -> None:
+    text = 'before [[stuntllm:{"text": "a}]]b"}]] and [[stuntllm:input=2]] and [[stuntllm:{}]]'
+    assert without_markers(text) == "before  and  and "
+    assert without_markers("no marker") == "no marker"
+    assert without_markers("[[stuntllm:input=8") == ""
 
 
 def test_strings_of_walks_a_json_value_depth_first() -> None:
