@@ -1,0 +1,468 @@
+{
+  "protocol": "gemini_video",
+  "source": {
+    "kind": "documentation",
+    "url": "https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/veo-video-generation",
+    "pinned": false,
+    "note": "Written from the google-genai SDK (3.9.0): what its client sends on the wire for predictLongRunning and fetchPredictOperation, and what its readers take out of an operation. The documentation was not re-read for this file. Not recorded from a real provider: the operation's id and times, the @type of the metadata and the response, what a request that names no operation is answered, the error of a failed operation and the default text of a refused request are placeholders. The Gemini API form was not sent by the SDK at all (it refuses the call outside Vertex AI mode): its shape is what the SDK's reader takes, and the uri it gives a video names a download the mock serves itself."
+  },
+  "samples": [
+    {
+      "name": "started_fetched_and_polled",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking"
+                }
+              ],
+              "parameters": {
+                "durationSeconds": 8,
+                "aspectRatio": "16:9"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/7995893935312962561",
+              "done": false,
+              "metadata": {
+                "@type": "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningMetadata",
+                "model": "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001",
+                "genericMetadata": {
+                  "createTime": "2026-12-10T09:00:00Z",
+                  "updateTime": "2026-12-10T09:00:24Z"
+                }
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/7995893935312962561",
+              "done": true,
+              "metadata": {
+                "@type": "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningMetadata",
+                "model": "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001",
+                "genericMetadata": {
+                  "createTime": "2026-12-10T09:00:00Z",
+                  "updateTime": "2026-12-10T09:00:24Z"
+                }
+              },
+              "response": {
+                "@type": "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningResponse",
+                "videos": [
+                  {
+                    "gcsUri": "gs://…",
+                    "bytesBase64Encoded": "…",
+                    "mimeType": "video/mp4"
+                  }
+                ],
+                "raiMediaFilteredCount": 0,
+                "raiMediaFilteredReasons": []
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1beta1/{name}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": true,
+              "response": {
+                "videos": [
+                  {
+                    "gcsUri": "gs://…",
+                    "bytesBase64Encoded": "…",
+                    "mimeType": "video/mp4"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_until_its_polls_are_spent",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 2
+          },
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": false,
+              "metadata": {
+                "@type": "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningMetadata"
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1beta1/{name}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": true,
+              "response": {
+                "videos": [
+                  {
+                    "gcsUri": "gs://…",
+                    "bytesBase64Encoded": "…",
+                    "mimeType": "video/mp4"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "directive": {
+            "job": "fail",
+            "job_error": "The prompt was refused."
+          },
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": true,
+              "metadata": {
+                "@type": "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningMetadata"
+              },
+              "error": {
+                "code": 3,
+                "message": "The prompt was refused.",
+                "status": "INVALID_ARGUMENT"
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1beta1/{name}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": true,
+              "error": {
+                "code": 3,
+                "message": "The prompt was refused.",
+                "status": "INVALID_ARGUMENT"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_marker_in_the_prompt_sets_the_course",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking [[stuntllm:{\"job\": \"pending\", \"polls\": 1}]]"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": false
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "{name}"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "done": true,
+              "response": {
+                "videos": [
+                  {
+                    "gcsUri": "gs://…",
+                    "bytesBase64Encoded": "…",
+                    "mimeType": "video/mp4"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "gemini_api_form_started_polled_and_downloaded",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "models/veo-3.1-generate-001/operations/7995893935312962561",
+              "done": false,
+              "metadata": {
+                "@type": "type.googleapis.com/google.ai.generativelanguage.v1alpha.PredictLongRunningMetadata",
+                "state": "PROCESSING",
+                "progressPercent": 0
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1beta/{name}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "name": "…",
+              "done": true,
+              "metadata": {
+                "@type": "type.googleapis.com/google.ai.generativelanguage.v1alpha.PredictLongRunningMetadata",
+                "state": "SUCCEEDED",
+                "progressPercent": 100
+              },
+              "response": {
+                "@type": "type.googleapis.com/google.ai.generativelanguage.v1alpha.PredictLongRunningResponse",
+                "generateVideoResponse": {
+                  "generatedSamples": [
+                    {
+                      "video": {
+                        "uri": "…",
+                        "encodedVideo": "…",
+                        "encoding": "video/mp4"
+                      }
+                    }
+                  ],
+                  "raiMediaFilteredCount": 0,
+                  "raiMediaFilteredReasons": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "{response.generateVideoResponse.generatedSamples.0.video.uri}"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "video/mp4"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an_operation_the_mock_never_started_is_not_found",
+      "steps": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/7995893935312962561"
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "code": 404,
+                "message": "…",
+                "status": "NOT_FOUND"
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:fetchPredictOperation",
+            "json": {
+              "operationName": "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/7995893935312962561"
+            }
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "code": 404,
+                "message": "…",
+                "status": "NOT_FOUND"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_duration_that_is_not_a_whole_number_of_seconds_is_refused",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1beta1/projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-generate-001:predictLongRunning",
+            "json": {
+              "instances": [
+                {
+                  "prompt": "A cat walking"
+                }
+              ],
+              "parameters": {
+                "durationSeconds": 7.5
+              }
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "error": {
+                "code": 400,
+                "message": "…",
+                "status": "INVALID_ARGUMENT"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

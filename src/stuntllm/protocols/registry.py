@@ -18,6 +18,7 @@ from stuntllm.protocols.bedrock_async_invoke.codec import BedrockAsyncInvokeCode
 from stuntllm.protocols.bedrock_batch.codec import BedrockBatchCodec
 from stuntllm.protocols.bedrock_converse.codec import BedrockConverseCodec
 from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
+from stuntllm.protocols.gemini_video.codec import GeminiVideoCodec
 from stuntllm.protocols.openai_batch.codec import OpenAIBatchCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
 from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
@@ -43,4 +44,5 @@ def default_codecs() -> Sequence[Codec]:
         BedrockBatchCodec(),
         BedrockAsyncInvokeCodec(),
         OpenAIVideosCodec(),
+        GeminiVideoCodec(),
     )
