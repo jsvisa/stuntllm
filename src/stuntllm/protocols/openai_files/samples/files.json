@@ -1,0 +1,147 @@
+{
+  "protocol": "openai_files",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/files",
+    "pinned": false,
+    "note": "Written from OpenAI's published Files documentation as it was known on 2026-12-10, and from the openai SDK's models. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples."
+  },
+  "samples": [
+    {
+      "name": "lifecycle",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": "{\"custom_id\": \"request-1\"}\n",
+              "fields": {"purpose": "batch"}
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": ["x-request-id"],
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "bytes": 24,
+              "created_at": 1700000000,
+              "filename": "batch.jsonl",
+              "purpose": "batch",
+              "expires_at": 1702592000,
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {"method": "GET", "path": "/v1/files/{id}"},
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "bytes": 24,
+              "created_at": 1700000000,
+              "filename": "batch.jsonl",
+              "purpose": "batch",
+              "expires_at": 1702592000,
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {"method": "GET", "path": "/v1/files", "params": {"purpose": "batch"}},
+          "response": {
+            "status": 200,
+            "body": {
+              "object": "list",
+              "data": [
+                {
+                  "id": "file-abc123",
+                  "object": "file",
+                  "bytes": 24,
+                  "created_at": 1700000000,
+                  "filename": "batch.jsonl",
+                  "purpose": "batch",
+                  "expires_at": 1702592000,
+                  "status": "processed"
+                }
+              ],
+              "has_more": false,
+              "first_id": "file-abc123",
+              "last_id": "file-abc123"
+            }
+          }
+        },
+        {
+          "request": {"method": "GET", "path": "/v1/files/{id}/content"},
+          "response": {"status": 200, "content_type": "application/jsonl"}
+        },
+        {
+          "request": {"method": "DELETE", "path": "/v1/files/{id}"},
+          "response": {
+            "status": 200,
+            "body": {"id": "file-abc123", "object": "file", "deleted": true}
+          }
+        },
+        {
+          "request": {"method": "GET", "path": "/v1/files/{id}"},
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "message": "Could not find the file with id 'file-abc123'.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "not_an_upload",
+      "steps": [
+        {
+          "request": {"method": "POST", "path": "/v1/files", "json": {"purpose": "batch"}},
+          "response": {
+            "status": 400,
+            "body": {
+              "error": {
+                "message": "Upload a file as multipart/form-data.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limited_list",
+      "steps": [
+        {
+          "request": {"method": "GET", "path": "/v1/files"},
+          "directive": {"fault": "429", "retry_after": 7},
+          "response": {
+            "status": 429,
+            "headers": ["x-request-id", "retry-after", "x-ratelimit-remaining-requests"],
+            "body": {
+              "error": {
+                "message": "Rate limit reached.",
+                "type": "requests",
+                "param": null,
+                "code": "rate_limit_exceeded"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

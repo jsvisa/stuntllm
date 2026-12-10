@@ -289,11 +289,12 @@ class Stuntllm:
                     send, 404, f"No route for {method} {path}.", routes=self._routes()
                 )
             elif not routed.method_allowed:
+                allowed = ", ".join(self.allowed_methods(routed))
                 status = await _reject(
                     send,
                     405,
-                    f"{routed.route.path} takes {routed.route.method} only.",
-                    allow=routed.route.method,
+                    f"{routed.route.path} takes {allowed} only.",
+                    allow=allowed,
                 )
             elif routed.route.socket:
                 status = await _reject(
@@ -517,9 +518,9 @@ class Stuntllm:
         """The route a path names, with any prefix in front of it.
 
         When more than one route fits, the longer one wins; among those of one length the one
-        with fewer path parameters, and among those the one with more literal characters. Routes
-        that tie belong to codecs serving one path on two providers, and what each says of the
-        request's headers decides. A route that fits but takes another method is returned with
+        with fewer path parameters, and among those the one with more literal characters.
+        Routes that still tie are told apart by the method, and then by what their codecs say
+        of the request's headers. A route that fits but takes another method is returned with
         `method_allowed` False.
         """
         segments = path_segments(path)
@@ -546,12 +547,21 @@ class Stuntllm:
                     tied.append(routed)
                 break
         if tied and best is not None:
-            # A tie is settled by what the codecs say of the headers: a claim beats no opinion
-            # and no opinion beats a denial, so the answer does not depend on the order the
-            # codecs were registered in.
+            # Routes that tie are told apart by the method first, then by what the codecs say
+            # of the headers: a claim beats no opinion and no opinion beats a denial. Neither
+            # depends on the order the codecs were registered in.
             rank = {True: 0, None: 1, False: 2}
-            return min([best, *tied], key=lambda routed: rank[routed.codec.claims(headers)])
+            return min(
+                [best, *tied],
+                key=lambda routed: (not routed.method_allowed, rank[routed.codec.claims(headers)]),
+            )
         return best
+
+    def allowed_methods(self, routed: Routed) -> list[str]:
+        """Every method the matched route's path takes, in alphabetical order."""
+        return sorted(
+            {route.method for route in routed.codec.routes() if route.path == routed.route.path}
+        )
 
     async def _read_body(self, request: Request) -> bytes | None:
         """The whole request body, or None when it is over the limit."""

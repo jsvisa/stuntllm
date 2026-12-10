@@ -154,6 +154,26 @@ def test_the_rest_of_the_path_is_taken_after_the_label() -> None:
     assert route_of(app, "GET", "/async-invoke/").route.operation == "list"
 
 
+def test_between_routes_of_one_path_the_method_decides() -> None:
+    """`/v1/files` takes a POST and a GET; the request goes to the one it asks for."""
+    upload = Route("POST", "/v1/files", "upload")
+    listed = Route("GET", "/v1/files", "list")
+    for order in ([upload, listed], [listed, upload]):
+        app = Stuntllm([Named("files", *order)])
+        routed = route_of(app, "GET", "/v1/files")
+        assert (routed.route.operation, routed.method_allowed) == ("list", True)
+        routed = route_of(app, "POST", "/v1/files")
+        assert (routed.route.operation, routed.method_allowed) == ("upload", True)
+        routed = route_of(app, "DELETE", "/v1/files")
+        assert routed.method_allowed is False
+    # The method comes before the headers, and the headers before the registration order.
+    a = Named("a", listed, verdict=lambda headers: True)
+    b = Named("b", upload)
+    app = Stuntllm([a, b])
+    assert route_of(app, "POST", "/v1/files").codec.name == "b"
+    assert route_of(app, "GET", "/v1/files").codec.name == "a"
+
+
 def test_between_codecs_that_serve_one_path_the_headers_decide() -> None:
     """`/v1/files` is OpenAI's and Anthropic's at once; the SDK's own header says which."""
 

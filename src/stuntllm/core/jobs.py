@@ -255,16 +255,21 @@ class FileStore:
         content_type: str = "application/octet-stream",
         purpose: str = "",
         expires_at: int | None = None,
+        expires_in: int | None = None,
         file_id: str | None = None,
     ) -> StoredFile:
-        """Keep a file; its id is made here unless one is given."""
+        """Keep a file; its id is made here unless one is given. It is kept until `expires_at`,
+        or for `expires_in` seconds from now, or until it is deleted when neither is given."""
+        now = self._wall()
+        if expires_at is None and expires_in is not None:
+            expires_at = now + expires_in
         stored = StoredFile(
             id=file_id if file_id is not None else self._prefix + self._token(),
             data=data,
             filename=filename,
             content_type=content_type or "application/octet-stream",
             purpose=purpose,
-            created_at=self._wall(),
+            created_at=now,
             expires_at=expires_at,
         )
         with self._lock:
