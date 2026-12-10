@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
+from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
 
 
 def default_codecs() -> Sequence[Codec]:
@@ -19,4 +20,5 @@ def default_codecs() -> Sequence[Codec]:
     return (
         AnthropicMessagesCodec(),
         OpenAIChatCodec(),
+        OpenAIResponsesCodec(),
     )

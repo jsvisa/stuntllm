@@ -1,0 +1,311 @@
+{
+  "protocol": "openai_responses",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/responses",
+    "pinned": false,
+    "note": "Transcribed from the API reference and the function calling and reasoning guides, December 2026. Not recorded from a real provider: values are the documentation's examples or placeholders. A real Response repeats many more request parameters and optional fields than shown."
+  },
+  "samples": [
+    {
+      "name": "response",
+      "directive": { "text": "The image shows a wooden board with cut fruit on it.", "input": 328, "output": 52 },
+      "request": { "model": "gpt-4o-mini", "input": "what is in this image?" },
+      "response": {
+        "status": 200,
+        "headers": ["x-request-id", "openai-processing-ms"],
+        "body": {
+          "id": "resp_67ccd2bed8148190b14b96e6edcf46109",
+          "object": "response",
+          "created_at": 1741476534.013,
+          "status": "completed",
+          "error": null,
+          "incomplete_details": null,
+          "instructions": null,
+          "model": "gpt-4o-mini",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_67ccd2bed59c819082bd0cba7bc75d7c",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "The image shows a wooden board with cut fruit on it.",
+                  "annotations": []
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "input_tokens": 328,
+            "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
+            "output_tokens": 52,
+            "output_tokens_details": { "reasoning_tokens": 0 },
+            "total_tokens": 380
+          }
+        }
+      }
+    },
+    {
+      "name": "function_call",
+      "directive": {
+        "text": "",
+        "tool_calls": [{ "name": "get_current_weather", "input": { "location": "Boston, MA" }}]
+      },
+      "request": {
+        "model": "gpt-4o-mini",
+        "instructions": "You are a helpful assistant.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_current_weather",
+            "parameters": { "type": "object", "properties": { "location": { "type": "string" } } }
+          }
+        ],
+        "input": "What's the weather like in Boston today?"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "instructions": "You are a helpful assistant.",
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_current_weather",
+              "parameters": { "type": "object", "properties": { "location": { "type": "string" } } }
+            }
+          ],
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_67cc7de088808190a69777bf9a2e5a09",
+              "call_id": "call_h0td8zq6nmKqHJrSQFEfGaa8",
+              "name": "get_current_weather",
+              "arguments": "{\"location\":\"Boston, MA\"}",
+              "status": "completed"
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
+            "output_tokens": 5,
+            "output_tokens_details": { "reasoning_tokens": 0 },
+            "total_tokens": 15
+          }
+        }
+      }
+    },
+    {
+      "name": "reasoning",
+      "directive": { "thinking": "**Thinking about the weather**\n\nI should call the weather tool.", "text": "Let me check." },
+      "request": { "model": "o4-mini", "reasoning": { "effort": "medium", "summary": "auto" }, "input": "Weather in Boston?" },
+      "response": {
+        "status": 200,
+        "body": {
+          "reasoning": { "effort": "medium", "summary": "auto" },
+          "output": [
+            {
+              "type": "reasoning",
+              "id": "rs_67cc7de088808190a69777bf9a2e5a09",
+              "summary": [{ "type": "summary_text", "text": "**Thinking about the weather**\n\nI should call the weather tool." }]
+            },
+            {
+              "type": "message",
+              "status": "completed",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "Let me check.", "annotations": [] }]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": { "text": "The image", "input": 328, "output": 52 },
+      "request": { "model": "gpt-4o-mini", "stream": true, "input": "what is in this image?" },
+      "stream": [
+        {
+          "event": "response.created",
+          "data": {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {
+              "id": "resp_67ccd2bed8148190b14b96e6edcf4610a",
+              "object": "response",
+              "created_at": 1741476889.584,
+              "status": "in_progress",
+              "error": null,
+              "incomplete_details": null,
+              "model": "gpt-4o-mini",
+              "output": [],
+              "usage": null
+            }
+          }
+        },
+        { "event": "response.in_progress", "data": { "type": "response.in_progress", "sequence_number": 1, "response": { "status": "in_progress", "output": [] } } },
+        {
+          "event": "response.output_item.added",
+          "data": {
+            "type": "response.output_item.added",
+            "sequence_number": 2,
+            "output_index": 0,
+            "item": {
+              "id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+              "type": "message",
+              "status": "in_progress",
+              "role": "assistant",
+              "content": []
+            }
+          }
+        },
+        {
+          "event": "response.content_part.added",
+          "data": {
+            "type": "response.content_part.added",
+            "sequence_number": 3,
+            "item_id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+            "output_index": 0,
+            "content_index": 0,
+            "part": { "type": "output_text", "text": "", "annotations": [] }
+          }
+        },
+        {
+          "event": "response.output_text.delta",
+          "data": {
+            "type": "response.output_text.delta",
+            "sequence_number": 4,
+            "item_id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": "The"
+          }
+        },
+        {
+          "event": "response.output_text.done",
+          "data": {
+            "type": "response.output_text.done",
+            "sequence_number": 5,
+            "item_id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+            "output_index": 0,
+            "content_index": 0,
+            "text": "The image"
+          }
+        },
+        {
+          "event": "response.content_part.done",
+          "data": {
+            "type": "response.content_part.done",
+            "sequence_number": 6,
+            "item_id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+            "output_index": 0,
+            "content_index": 0,
+            "part": { "type": "output_text", "text": "The image", "annotations": [] }
+          }
+        },
+        {
+          "event": "response.output_item.done",
+          "data": {
+            "type": "response.output_item.done",
+            "sequence_number": 7,
+            "output_index": 0,
+            "item": {
+              "id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+              "type": "message",
+              "status": "completed",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "The image", "annotations": [] }]
+            }
+          }
+        },
+        {
+          "event": "response.completed",
+          "data": {
+            "type": "response.completed",
+            "sequence_number": 8,
+            "response": {
+              "id": "resp_67ccd2bed8148190b14b96e6edcf4610a",
+              "object": "response",
+              "status": "completed",
+              "output": [
+                {
+                  "type": "message",
+                  "id": "msg_67ccd2bedf8c8190ab2bd6c68eef9603",
+                  "status": "completed",
+                  "role": "assistant",
+                  "content": [{ "type": "output_text", "text": "The image", "annotations": [] }]
+                }
+              ],
+              "usage": {
+                "input_tokens": 328,
+                "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
+                "output_tokens": 52,
+                "output_tokens_details": { "reasoning_tokens": 0 },
+                "total_tokens": 380
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": { "fault": "429" },
+      "request": { "model": "gpt-4.1", "input": "Hi" },
+      "response": {
+        "status": 429,
+        "headers": ["x-request-id", "retry-after"],
+        "body": {
+          "error": {
+            "code": "rate_limit_exceeded",
+            "message": "Rate limit reached for gpt-4.1 in organization on requests per min (RPM): Limit 500, Used 500, Requested 1.",
+            "param": null,
+            "type": "requests"
+          }
+        }
+      }
+    },
+    {
+      "name": "context_too_long",
+      "directive": { "fault": "context_too_long" },
+      "request": { "model": "gpt-4.1", "input": "Hi" },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "code": "context_length_exceeded",
+            "message": "Your input exceeds the context window of this model. Please adjust your input and try again.",
+            "param": null,
+            "type": "invalid_request_error"
+          }
+        }
+      }
+    },
+    {
+      "name": "server_error",
+      "directive": { "fault": "500" },
+      "request": { "model": "gpt-4.1", "input": "Hi" },
+      "response": {
+        "status": 500,
+        "body": {
+          "error": {
+            "code": "server_error",
+            "message": "The server had an error while processing your request.",
+            "param": null,
+            "type": "server_error"
+          }
+        }
+      }
+    },
+    {
+      "name": "content_filter",
+      "directive": { "fault": "content_filter", "text": "No" },
+      "request": { "model": "gpt-4.1", "input": "Hi" },
+      "response": {
+        "status": 200,
+        "body": { "status": "incomplete", "incomplete_details": { "reason": "content_filter" }, "output": [] }
+      }
+    }
+  ]
+}

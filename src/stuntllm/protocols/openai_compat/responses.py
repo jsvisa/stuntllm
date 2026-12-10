@@ -93,7 +93,7 @@ def response_object(
     return {
         "id": f"resp_{plan.id}",
         "object": "response",
-        "created_at": plan.created_at,
+        "created_at": float(plan.created_at),
         "status": status,
         "error": error,
         "incomplete_details": {"reason": "content_filter"} if status == "incomplete" else None,
