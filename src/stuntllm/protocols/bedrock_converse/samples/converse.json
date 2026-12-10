@@ -1,0 +1,177 @@
+{
+  "protocol": "bedrock_converse",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html",
+    "pinned": false,
+    "note": "Transcribed from the API reference and from botocore's service model for bedrock-runtime, December 2026. Not recorded from a real provider: values are the documentation's examples or placeholders. The texts of the exceptions and the headers are not verified against a real response."
+  },
+  "samples": [
+    {
+      "name": "converse",
+      "directive": { "text": "Hi there!", "input": 16, "output": 33 },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Say hi" }] }] },
+      "response": {
+        "status": 200,
+        "headers": ["x-amzn-requestid", "x-amzn-bedrock-invocation-latency", "content-type"],
+        "body": {
+          "output": { "message": { "role": "assistant", "content": [{ "text": "Hi there!" }] } },
+          "stopReason": "end_turn",
+          "usage": { "inputTokens": 16, "outputTokens": 33, "totalTokens": 49 },
+          "metrics": { "latencyMs": 1038 }
+        }
+      }
+    },
+    {
+      "name": "cache",
+      "directive": { "input": 2095, "cache_read": 1024, "cache_write": 512, "output": 503 },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Hi" }] }] },
+      "response": {
+        "status": 200,
+        "body": {
+          "usage": {
+            "inputTokens": 2095,
+            "outputTokens": 503,
+            "totalTokens": 2598,
+            "cacheReadInputTokens": 1024,
+            "cacheWriteInputTokens": 512
+          }
+        }
+      }
+    },
+    {
+      "name": "tool_use",
+      "directive": { "text": "", "tool_calls": [{ "name": "get_weather", "input": { "city": "Paris" } }] },
+      "request": {
+        "toolConfig": {
+          "tools": [{ "toolSpec": { "name": "get_weather", "inputSchema": { "json": { "type": "object" } } } }]
+        },
+        "messages": [{ "role": "user", "content": [{ "text": "Weather in Paris?" }] }]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "output": {
+            "message": {
+              "role": "assistant",
+              "content": [{ "toolUse": { "toolUseId": "tooluse_hkt-_zR_3TbBEe5u3QW", "name": "get_weather", "input": { "city": "Paris" } } }]
+            }
+          },
+          "stopReason": "tool_use"
+        }
+      }
+    },
+    {
+      "name": "reasoning",
+      "directive": { "thinking": "Let me think.", "text": "Sure!" },
+      "request": {
+        "additionalModelRequestFields": { "thinking": { "type": "enabled", "budget_tokens": 1024 } },
+        "messages": [{ "role": "user", "content": [{ "text": "Hello" }] }]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "output": {
+            "message": {
+              "content": [
+                { "reasoningContent": { "reasoningText": { "text": "Let me think.", "signature": "EqQBCkYIBRgCIkC3..." } } },
+                { "text": "Sure!" }
+              ]
+            }
+          },
+          "stopReason": "end_turn"
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "path": "/model/anthropic.claude-test-v1:0/converse-stream",
+      "directive": { "text": "Hi there", "input": 16, "output": 33 },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Say hi" }] }] },
+      "stream": [
+        { "event": "messageStart", "data": { "role": "assistant" } },
+        { "event": "contentBlockStart", "data": { "contentBlockIndex": 0 } },
+        { "event": "contentBlockDelta", "data": { "contentBlockIndex": 0, "delta": { "text": "Hi t" } } },
+        { "event": "contentBlockDelta", "data": { "contentBlockIndex": 0, "delta": { "text": "here" } } },
+        { "event": "contentBlockStop", "data": { "contentBlockIndex": 0 } },
+        { "event": "messageStop", "data": { "stopReason": "end_turn" } },
+        {
+          "event": "metadata",
+          "data": {
+            "usage": { "inputTokens": 16, "outputTokens": 33, "totalTokens": 49 },
+            "metrics": { "latencyMs": 1234 }
+          }
+        }
+      ]
+    },
+    {
+      "name": "stream_tool_use",
+      "path": "/model/anthropic.claude-test-v1:0/converse-stream",
+      "directive": { "text": "", "tool_calls": [{ "name": "get_weather", "input": { "city": "Paris" } }] },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Weather in Paris?" }] }] },
+      "stream": [
+        {
+          "event": "contentBlockStart",
+          "data": {
+            "contentBlockIndex": 0,
+            "start": { "toolUse": { "toolUseId": "tooluse_hkt-_zR_3TbBEe5u3QW", "name": "get_weather" } }
+          }
+        },
+        {
+          "event": "contentBlockDelta",
+          "data": { "contentBlockIndex": 0, "delta": { "toolUse": { "input": "{\"cit" } } }
+        },
+        { "event": "contentBlockStop", "data": { "contentBlockIndex": 0 } },
+        { "event": "messageStop", "data": { "stopReason": "tool_use" } }
+      ]
+    },
+    {
+      "name": "count_tokens",
+      "path": "/model/anthropic.claude-test-v1:0/count-tokens",
+      "directive": { "input": 21 },
+      "request": {
+        "input": { "converse": { "messages": [{ "role": "user", "content": [{ "text": "Hello, world" }] }] } }
+      },
+      "response": { "status": 200, "body": { "inputTokens": 21 } }
+    },
+    {
+      "name": "rate_limit",
+      "directive": { "fault": "429" },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Hi" }] }] },
+      "response": {
+        "status": 429,
+        "headers": ["x-amzn-errortype", "x-amzn-requestid"],
+        "body": { "message": "Too many requests, please wait before trying again." }
+      }
+    },
+    {
+      "name": "overloaded",
+      "directive": { "fault": "529" },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Hi" }] }] },
+      "response": {
+        "status": 503,
+        "headers": ["x-amzn-errortype"],
+        "body": { "message": "The service is temporarily unavailable. Please try again later." }
+      }
+    },
+    {
+      "name": "context_too_long",
+      "directive": { "fault": "context_too_long" },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Hi" }] }] },
+      "response": {
+        "status": 400,
+        "headers": ["x-amzn-errortype"],
+        "body": { "message": "Input is too long for requested model." }
+      }
+    },
+    {
+      "name": "content_filter",
+      "directive": { "fault": "content_filter", "text": "No" },
+      "request": { "messages": [{ "role": "user", "content": [{ "text": "Hi" }] }] },
+      "response": {
+        "status": 200,
+        "body": { "output": { "message": { "role": "assistant", "content": [] } }, "stopReason": "content_filtered" }
+      }
+    }
+  ]
+}
