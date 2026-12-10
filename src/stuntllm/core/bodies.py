@@ -38,6 +38,8 @@ TYPE_KEYS: Final[tuple[str, ...]] = (
 TEXT_PREFIXES: Final[tuple[str, ...]] = (
     "text/",
     "application/json",
+    "application/graphql",
+    "application/x-ndjson",
     "application/xml",
     "application/x-www-form-urlencoded",
 )

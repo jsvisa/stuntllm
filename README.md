@@ -515,7 +515,8 @@ The faults read as the Realtime API reads them:
 
 In the request log the handshake is one entry, method `GET` with status `101`, and each event
 the client sends is an entry of its own, with method `WS` and the event as its body. Only a
-`response.create` has usage. A binary frame is logged as any binary body is, by its size.
+`response.create` has usage. A binary frame is logged as any binary body is, by its size and
+its type, never as its bytes.
 
 ## What is verified, and what is not
 

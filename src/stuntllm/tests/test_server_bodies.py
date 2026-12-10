@@ -20,16 +20,14 @@ def test_an_upload_is_logged_without_its_content(client: httpx.Client) -> None:
     entry = client.get("/stuntllm/requests").json()["requests"][0]
     assert entry["headers"]["authorization"] == "<redacted>"
     assert entry["body"] == {
-        "content_type": "multipart/form-data",
-        "parts": [
-            {"name": "model", "value": "whisper-1"},
-            {
-                "name": "file",
+        "fields": {"model": "whisper-1"},
+        "files": {
+            "file": {
                 "filename": "clip.bin",
                 "content_type": "application/octet-stream",
                 "size": len(SECRET),
-            },
-        ],
+            }
+        },
     }
     assert entry["body_bytes"] > len(SECRET)
 

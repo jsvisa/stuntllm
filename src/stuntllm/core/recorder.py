@@ -120,8 +120,14 @@ class Recorder:
         protocol: str,
         headers: Sequence[tuple[str, str]],
         body: bytes,
+        binary: bool = False,
     ) -> Arrival:
-        """Note a request's arrival. Credential headers are redacted here and never kept."""
+        """Note a request's arrival. Credential headers are redacted here and never kept.
+
+        `binary` says the body is a binary one whatever type the headers name, for a message
+        that carries no content type of its own. Its type is then read from its bytes, and is
+        `application/octet-stream` when they say none.
+        """
         with self._lock:
             identifier = self._next_id
             self._next_id += 1
@@ -133,7 +139,7 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body, _content_type(headers)),
+            **self._bounded_body(body, bodies.DEFAULT_TYPE if binary else _content_type(headers)),
         )
 
     def finish(
@@ -210,7 +216,10 @@ class Recorder:
         return kept
 
     def _binary_body(self, body: bytes, content_type: str | None) -> dict[str, Any]:
-        """A body that is not text: a form by its fields and its files, a file by what it is."""
+        """A body that is not text: a form by its fields and its files, a file by what it is.
+
+        Over the limit nothing of it is read but its size, and the entry says it was truncated.
+        """
         if not body:
             return {"body_bytes": 0, "truncated": False}
         kept: dict[str, Any] = {"body_bytes": len(body), "truncated": False}

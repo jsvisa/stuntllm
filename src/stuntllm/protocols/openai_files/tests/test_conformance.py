@@ -89,16 +89,14 @@ def test_the_log_keeps_an_upload_without_its_content(
     entry = logged(http)[0]
     assert (entry["protocol"], entry["path"], entry["usage"]) == ("openai_files", "/v1/files", None)
     assert entry["body"] == {
-        "content_type": "multipart/form-data",
-        "parts": [
-            {"name": "purpose", "value": "batch"},
-            {
-                "name": "file",
+        "fields": {"purpose": "batch"},
+        "files": {
+            "file": {
                 "filename": "batch.jsonl",
                 "content_type": "application/jsonl",
                 "size": len(b'{"secret": "upload-secret"}\n'),
-            },
-        ],
+            }
+        },
     }
     assert "upload-secret" not in json.dumps(logged(http))
 

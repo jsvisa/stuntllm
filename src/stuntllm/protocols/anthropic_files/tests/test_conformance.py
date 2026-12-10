@@ -97,8 +97,7 @@ def test_the_log_keeps_an_upload_without_its_content_and_no_usage(
         "/v1/files",
         None,
     )
-    assert entry["body"]["parts"][0] == {
-        "name": "file",
+    assert entry["body"]["files"]["file"] == {
         "filename": "notes.txt",
         "content_type": "text/plain",
         "size": len(b"anthropic-upload-secret"),
