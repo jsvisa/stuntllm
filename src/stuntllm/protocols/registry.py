@@ -14,6 +14,7 @@ from stuntllm.protocols.anthropic_batches.codec import AnthropicBatchesCodec
 from stuntllm.protocols.anthropic_files.codec import AnthropicFilesCodec
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
+from stuntllm.protocols.bedrock_batch.codec import BedrockBatchCodec
 from stuntllm.protocols.bedrock_converse.codec import BedrockConverseCodec
 from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
 from stuntllm.protocols.openai_batch.codec import OpenAIBatchCodec
@@ -37,4 +38,5 @@ def default_codecs() -> Sequence[Codec]:
         OpenAIBatchCodec(files),
         BedrockInvokeCodec(),
         BedrockConverseCodec(),
+        BedrockBatchCodec(),
     )

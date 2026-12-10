@@ -132,3 +132,26 @@ def stream_exception(kind: ErrorKind, message: str | None = None) -> bytes:
     """An exception raised in the middle of a stream, as the SDK reads it."""
     text = message or ERROR_MESSAGES[kind]
     return aws.exception(STREAM_EXCEPTIONS[kind], jsonio.dumps({"message": text}).encode())
+
+
+def not_found(
+    kind: str,
+    identifier: str,
+    *,
+    exception: str = "ResourceNotFoundException",
+    status: int = 404,
+) -> Response:
+    """The service's answer to a request for something the mock does not have.
+
+    Most of its operations name that a `ResourceNotFoundException`; the asynchronous
+    invocation's one answers a `ValidationException` at 400.
+    """
+    message = f"The specified {kind} '{identifier}' does not exist."
+    return Response(
+        status=status,
+        headers=(
+            ("x-amzn-errortype", exception),
+            *response_headers(request_id_of(token_hex())),
+        ),
+        body=jsonio.dumps({"message": message}).encode(),
+    )

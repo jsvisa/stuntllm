@@ -188,20 +188,36 @@ def signed() -> dict[str, str]:
     return {"Authorization": SIGV4_IN_FORM}
 
 
-@pytest.fixture
-def bedrock(server_url: str) -> Iterator[Any]:
-    """boto3's Bedrock Runtime client, pointed at the in-process server with placeholder keys."""
+def boto(service: str, server_url: str) -> Any:
+    """boto3's client for one AWS service, pointed at the in-process server with placeholder
+    keys."""
     import boto3
     from botocore.config import Config
 
-    client = boto3.client(
-        "bedrock-runtime",
+    return boto3.client(
+        service,
         endpoint_url=server_url,
         region_name="us-east-1",
         aws_access_key_id="testing",
         aws_secret_access_key="testing",
         config=Config(retries={"max_attempts": 0}, connect_timeout=5, read_timeout=20),
     )
+
+
+@pytest.fixture
+def bedrock(server_url: str) -> Iterator[Any]:
+    """boto3's Bedrock Runtime client, pointed at the in-process server with placeholder keys."""
+    client = boto("bedrock-runtime", server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def bedrock_control(server_url: str) -> Iterator[Any]:
+    """boto3's Bedrock client, the service that runs model invocation jobs."""
+    client = boto("bedrock", server_url)
     try:
         yield client
     finally:

@@ -1,0 +1,475 @@
+{
+  "protocol": "bedrock_batch",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_CreateModelInvocationJob.html",
+    "pinned": false,
+    "note": "Written from the API reference as it was known on 2026-12-10 and from botocore's service model for the bedrock service, which lists every member, its type and whether it is required. The documentation was not re-read for this file. Not recorded from a real provider: the status a job reports right after its creation, the record counts, the default order of the list and every message text are placeholders."
+  },
+  "samples": [
+    {
+      "name": "created_then_completed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "nightly-summaries",
+              "clientRequestToken": "token-1",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": ["x-amzn-requestid", "content-type"],
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "headers": ["x-amzn-requestid"],
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "jobName": "nightly-summaries",
+              "clientRequestToken": "token-1",
+              "modelId": "anthropic.claude-test-v1:0",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "status": "Completed",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "lastModifiedTime": "2023-11-14T22:13:20Z",
+              "endTime": "2023-11-14T22:13:20Z",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "totalRecordCount": 1,
+              "processedRecordCount": 1,
+              "successRecordCount": 1,
+              "errorRecordCount": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_then_completed",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 1
+          },
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "pending-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "jobName": "pending-job",
+              "status": "InProgress",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "totalRecordCount": 0,
+              "processedRecordCount": 0,
+              "successRecordCount": 0,
+              "errorRecordCount": 0
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "status": "Completed",
+              "endTime": "2023-11-14T22:13:20Z",
+              "totalRecordCount": 1,
+              "successRecordCount": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "stopped",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 50
+          },
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "stopped-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job/{jobArn}/stop"
+          },
+          "response": {
+            "status": 200,
+            "body": {}
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "status": "Stopped",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "endTime": "2023-11-14T22:13:20Z",
+              "totalRecordCount": 1,
+              "processedRecordCount": 0,
+              "successRecordCount": 0,
+              "errorRecordCount": 0
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job/{jobArn}/stop"
+          },
+          "response": {
+            "status": 400,
+            "headers": ["x-amzn-errortype"],
+            "body": {
+              "message": "Job arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab is in status Stopped and can no longer be stopped."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "directive": {
+            "job": "fail",
+            "job_error": "The model could not be reached."
+          },
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "failed-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "status": "Failed",
+              "message": "The model could not be reached.",
+              "endTime": "2023-11-14T22:13:20Z",
+              "totalRecordCount": 1,
+              "processedRecordCount": 1,
+              "successRecordCount": 0,
+              "errorRecordCount": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "expired_by_time",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 50
+          },
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "expiring-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "timeoutDurationInHours": 24,
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "status": "InProgress",
+              "timeoutDurationInHours": 24,
+              "jobExpirationTime": "2023-11-15T22:13:20Z"
+            }
+          }
+        },
+        {
+          "directive": {
+            "job": "expire"
+          },
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/{jobArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+              "status": "Expired",
+              "endTime": "2023-11-15T22:13:20Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "listed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "first-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/model-invocation-job",
+            "json": {
+              "jobName": "second-job",
+              "roleArn": "arn:aws:iam::123456789012:role/service-role",
+              "modelId": "anthropic.claude-test-v1:0",
+              "inputDataConfig": {
+                "s3InputDataConfig": {
+                  "s3Uri": "s3://example-bucket/input/"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-jobs",
+            "params": {
+              "maxResults": "1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "nextToken": "page-1",
+              "invocationJobSummaries": [
+                {
+                  "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+                  "jobName": "second-job",
+                  "status": "Completed",
+                  "submitTime": "2023-11-14T22:13:20Z"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-jobs",
+            "params": {
+              "maxResults": "1",
+              "nextToken": "page-1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationJobSummaries": [
+                {
+                  "jobArn": "arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/0123456789ab",
+                  "jobName": "first-job",
+                  "status": "Completed"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "not_found",
+      "steps": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/model-invocation-job/arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/000000000000"
+          },
+          "response": {
+            "status": 404,
+            "headers": ["x-amzn-errortype"],
+            "body": {
+              "message": "The specified model invocation job 'arn:aws:bedrock:us-east-1:000000000000:model-invocation-job/000000000000' does not exist."
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
