@@ -12,6 +12,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(80))
 JPEG = b"\xff\xd8\xff\xe0" + bytes(60)
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + bytes(40)
 MP3 = b"ID3\x04\x00" + bytes(60)
+PDF = b"%PDF-1.4\n" + bytes(60)
 IMAGE_B64 = base64.b64encode(PNG).decode()
 TYPE = "multipart/form-data; boundary= stuntllm-boundary"
 
@@ -220,6 +221,40 @@ def test_the_keys_the_image_models_put_an_input_picture_under() -> None:
         "imageVariationParams": {"images": [described, described], "similarityStrength": 0.7},
         "inputImage": "https://example.example/a-picture.png",
     }
+
+
+def test_a_file_that_comes_as_an_array_of_bytes_is_replaced_too() -> None:
+    """Some clients write a blob as its byte values, not as base64 of them."""
+    png = {"content_type": "image/png", "size": len(PNG)}
+    body = {
+        "messages": [
+            {
+                "content": [
+                    {"image": {"format": "png", "source": {"bytes": list(PNG)}}},
+                    {"document": {"name": "a.pdf", "source": {"bytes": list(PDF)}}},
+                ]
+            }
+        ]
+    }
+    logged = bodies.without_binary(body)
+    content = logged["messages"][0]["content"]
+    assert content[0]["image"]["source"]["bytes"] == png
+    assert content[1]["document"]["source"]["bytes"] == {
+        "content_type": "application/pdf",
+        "size": len(PDF),
+    }
+    assert json.dumps(list(PNG)) not in json.dumps(logged)
+
+
+def test_a_short_list_of_numbers_is_data_not_a_file() -> None:
+    numbers = [1, 2, 3, 255]
+    assert bodies.without_binary({"data": numbers, "bytes": numbers}) == {
+        "data": numbers,
+        "bytes": numbers,
+    }
+    # One value out of range, or not a whole number, and it is not a byte array.
+    for not_bytes in ([0] * 40 + [256], [0.5] * 40, [True] * 40, ["1"] * 40):
+        assert bodies.without_binary({"blob": not_bytes}) == {"blob": not_bytes}
 
 
 def test_a_string_that_is_not_a_file_is_left_alone() -> None:

@@ -251,7 +251,8 @@ def without_binary(value: Any) -> Any:
     """A JSON value with every inline file replaced by what it is: its type and its size.
 
     A `data:` URL is a file wherever it sits. A string is one too when it sits under a key
-    that names binary data and reads as base64. Everything else is left as it is.
+    that names binary data and reads as base64, and so is a byte array under one of those
+    keys. Everything else is left as it is.
     """
     if isinstance(value, dict):
         hint = _hint_of(value)
@@ -267,9 +268,13 @@ def without_binary(value: Any) -> Any:
 def _without(text: Any, inline: str | None) -> Any:
     """A string with the file it may carry replaced; anything else read further.
 
-    A list under a key that holds files holds one file in each of its strings.
+    A list under a key that holds files is a file when it is a byte array, and otherwise holds
+    one file in each of its strings.
     """
     if isinstance(text, list) and inline is not None:
+        packed = _byte_array(text)
+        if packed is not None:
+            return describe(packed, None if inline == DEFAULT_TYPE else inline)
         return [_without(piece, inline) for piece in text]
     if not isinstance(text, str):
         return without_binary(text)
@@ -283,6 +288,21 @@ def _without(text: Any, inline: str | None) -> Any:
             return text
         return describe(data, inline if inline != DEFAULT_TYPE else None)
     return text
+
+
+def _byte_array(value: list[Any]) -> bytes | None:
+    """The bytes of a list that is a byte array, else None.
+
+    A byte array is whole numbers from 0 to 255, and enough of them to be a file: a short list
+    of numbers is data, not something uploaded.
+    """
+    if len(value) < MIN_INLINE:
+        return None
+    if not all(
+        isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= 255 for item in value
+    ):
+        return None
+    return bytes(value)
 
 
 def _hint_of(owner: dict[str, Any]) -> str | None:
