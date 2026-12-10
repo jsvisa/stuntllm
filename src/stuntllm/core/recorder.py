@@ -163,7 +163,7 @@ class Recorder:
                 "directive": resolved.directive.to_json(),
                 "status": status,
                 "duration_ms": max(0, int(duration)),
-                "usage": None if usage is None else usage.model_dump(),
+                "usage": None if usage is None else usage.to_json(),
             }
         )
         with self._lock:

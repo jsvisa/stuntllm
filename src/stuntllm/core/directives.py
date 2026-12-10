@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
 from stuntllm.core import models
 from stuntllm.core.faults import Failure, parse_failure
@@ -52,6 +52,9 @@ class Channel(StrEnum):
 Count = Annotated[int, Field(strict=True, ge=0)]
 """A token count or a duration: a whole number, not negative."""
 
+Seconds = Annotated[float, Field(strict=True, ge=0)]
+"""A duration in seconds: a whole number or a fraction, not negative."""
+
 
 class DirectiveError(ValueError):
     """A directive that could not be read. `channel` says where it was."""
@@ -69,6 +72,38 @@ class ToolCall(BaseModel):
 
     name: str
     input: dict[str, Any] = Field(default_factory=dict)
+
+
+class TextSpec(BaseModel):
+    """A text block of the reply, in the order the test lists it."""
+
+    model_config = models.STRICT
+
+    type: Literal["text"]
+    text: str
+
+
+class ThinkingSpec(BaseModel):
+    """A reasoning block of the reply, in the order the test lists it."""
+
+    model_config = models.STRICT
+
+    type: Literal["thinking"]
+    text: str
+
+
+class CallSpec(BaseModel):
+    """A tool call the reply makes, in the order the test lists it."""
+
+    model_config = models.STRICT
+
+    type: Literal["tool_call"]
+    name: str
+    input: dict[str, Any] = Field(default_factory=dict)
+
+
+BlockSpec = Annotated[TextSpec | ThinkingSpec | CallSpec, Field(discriminator="type")]
+"""One block of a `blocks` list."""
 
 
 class Iteration(BaseModel):
@@ -92,11 +127,13 @@ class Directive(BaseModel):
 
     Usage: `input`, `output`, `cache_read`, `cache_write`, `reasoning` are token counts;
     `cache` is `auto` to count the input side from the prompt instead; `iterations` lists the
-    inner inferences of a multi-inference answer. Content: `text` is the reply's text, `thinking`
-    its reasoning, `tool_calls` the calls it makes. Faults: `fault` names an error or a fault,
-    `retry_after` the 429's `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on`
-    the labels a fault applies to and `fail_times` how many requests it applies to. `tag` is
-    any label the request log keeps with the request.
+    inner inferences of a multi-inference answer; `images`, `seconds`, `characters` and
+    `search_units` are what a provider bills without counting tokens. Content: `text` is the
+    reply's text, `thinking` its reasoning, `tool_calls` the calls it makes, in that order;
+    `blocks` lists the reply's blocks in the order the test chooses instead. Faults: `fault`
+    names an error or a fault, `retry_after` the 429's `retry-after` seconds, `delay_ms` the
+    wait a fault uses, `fail_on` the labels a fault applies to and `fail_times` how many
+    requests it applies to. `tag` is any label the request log keeps with the request.
     """
 
     model_config = models.STRICT
@@ -108,10 +145,15 @@ class Directive(BaseModel):
     reasoning: Count = 0
     cache: Literal["auto"] | None = None
     iterations: tuple[Iteration, ...] = ()
+    images: Count = 0
+    seconds: Seconds = 0
+    characters: Count = 0
+    search_units: Count = 0
 
     text: str = DEFAULT_TEXT
     thinking: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    blocks: tuple[BlockSpec, ...] = ()
 
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
     retry_after: Count = 1
@@ -120,6 +162,18 @@ class Directive(BaseModel):
     fail_times: Count = 0
 
     tag: str = ""
+
+    @model_validator(mode="after")
+    def _blocks_replace_the_shorthand(self) -> Directive:
+        """`blocks` is the whole content: it may not be combined with the keys it replaces."""
+        shorthand = {"text", "thinking", "tool_calls"} & self.model_fields_set
+        if self.blocks and shorthand:
+            raise ValueError(
+                "blocks cannot be combined with "
+                + ", ".join(sorted(shorthand))
+                + ": it lists the whole content"
+            )
+        return self
 
     def to_json(self) -> dict[str, Any]:
         """The directive as the request log keeps it: the keys a test writes."""
@@ -132,9 +186,14 @@ class Directive(BaseModel):
             "reasoning": self.reasoning,
             "cache": self.cache,
             "iterations": [iteration.model_dump() for iteration in self.iterations],
+            "images": self.images,
+            "seconds": self.seconds,
+            "characters": self.characters,
+            "search_units": self.search_units,
             "text": self.text,
             "thinking": self.thinking,
             "tool_calls": [{"name": call.name, "input": call.input} for call in self.tool_calls],
+            "blocks": [block.model_dump() for block in self.blocks],
             "fault": fault,
             "retry_after": self.retry_after,
             "delay_ms": self.delay_ms,

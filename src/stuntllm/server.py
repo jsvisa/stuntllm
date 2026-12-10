@@ -30,7 +30,7 @@ from stuntllm.core.directives import (
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
-from stuntllm.core.plan import RequestDescription, build_plan
+from stuntllm.core.plan import RequestDescription, build_plan, counted
 from stuntllm.core.prompt_cache import PromptCache
 from stuntllm.core.recorder import Recorder
 from stuntllm.core.response import Response
@@ -346,13 +346,13 @@ class Stuntllm:
         prompt; None for every other directive."""
         if directive.cache is None or description.cache_style is None:
             return None
-        counted = self.prompt_cache.serve(label, description.prompt, description.cache_style)
-        return Usage(
-            input_tokens=counted.input_tokens,
+        served = self.prompt_cache.serve(label, description.prompt, description.cache_style)
+        return counted(
+            directive,
+            input_tokens=served.input_tokens,
             output_tokens=directive.output,
-            cache_read_tokens=counted.cache_read_tokens,
-            cache_write_tokens=counted.cache_write_tokens,
-            reasoning_tokens=directive.reasoning,
+            cache_read_tokens=served.cache_read_tokens,
+            cache_write_tokens=served.cache_write_tokens,
         )
 
     def route(self, method: str, path: str) -> Routed | None:

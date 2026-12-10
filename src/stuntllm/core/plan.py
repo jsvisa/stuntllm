@@ -17,9 +17,17 @@ from typing import Annotated, Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from stuntllm.core import models
-from stuntllm.core.directives import Channel, Directive, iteration_usage
+from stuntllm.core.directives import (
+    BlockSpec,
+    CallSpec,
+    Channel,
+    Directive,
+    TextSpec,
+    ThinkingSpec,
+    iteration_usage,
+)
 from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
-from stuntllm.core.usage import Usage
+from stuntllm.core.usage import MEASURES, Usage
 
 DELTA_SIZE = 4
 """How many characters a stream puts in one text or argument delta."""
@@ -190,14 +198,18 @@ def build_plan(
     if isinstance(failure, _Unset):
         failure = directive.fault
     blocks: list[TextBlock | ThinkingBlock | ToolCallBlock] = []
-    if directive.thinking and request.reasoning.enabled:
-        blocks.append(ThinkingBlock(id=token(), text=directive.thinking))
-    if directive.text:
-        blocks.append(TextBlock(id=token(), text=directive.text))
-    blocks.extend(
-        ToolCallBlock(id=token(), name=call.name, input=call.input) for call in directive.tool_calls
-    )
-    stop = StopReason.TOOL_CALLS if directive.tool_calls else StopReason.END_TURN
+    for spec in content_of(directive):
+        if isinstance(spec, ThinkingSpec):
+            # A provider returns reasoning only when the request turned the thinking on.
+            if request.reasoning.enabled:
+                blocks.append(ThinkingBlock(id=token(), text=spec.text))
+        elif isinstance(spec, TextSpec):
+            if spec.text:
+                blocks.append(TextBlock(id=token(), text=spec.text))
+        else:
+            blocks.append(ToolCallBlock(id=token(), name=spec.name, input=spec.input))
+    calls = any(isinstance(block, ToolCallBlock) for block in blocks)
+    stop = StopReason.TOOL_CALLS if calls else StopReason.END_TURN
 
     error: ErrorKind | None = None
     error_status: int | None = None
@@ -217,12 +229,12 @@ def build_plan(
 
     if usage is None:
         input_tokens, output_tokens, cache_read, cache_write = iteration_usage(directive)
-        usage = Usage(
+        usage = counted(
+            directive,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,
             cache_write_tokens=cache_write,
-            reasoning_tokens=directive.reasoning,
         )
     return ResponsePlan(
         request=request,
@@ -236,4 +248,44 @@ def build_plan(
         error=error,
         error_status=error_status,
         fault=fault,
+    )
+
+
+def content_of(directive: Directive) -> list[BlockSpec]:
+    """The reply's blocks, in the order the test lists them.
+
+    `blocks` is the whole content, in the order the test chose. Without it the shorthand keys
+    stand for thinking, then text, then the tool calls, in that order.
+    """
+    if directive.blocks:
+        return list(directive.blocks)
+    specs: list[BlockSpec] = []
+    if directive.thinking:
+        specs.append(ThinkingSpec(type="thinking", text=directive.thinking))
+    specs.append(TextSpec(type="text", text=directive.text))
+    specs.extend(
+        CallSpec(type="tool_call", name=call.name, input=call.input)
+        for call in directive.tool_calls
+    )
+    return specs
+
+
+def counted(
+    directive: Directive,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+) -> Usage:
+    """A usage whose token counts are given and whose other measures come from the directive.
+
+    For a count that comes from somewhere else, such as the prompt cache.
+    """
+    return Usage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        reasoning_tokens=directive.reasoning,
+        **{name: getattr(directive, name) for name, _ in MEASURES},
     )
