@@ -23,6 +23,7 @@ from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
 from stuntllm.protocols.openai_images.codec import OpenAIImagesCodec
 from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
 from stuntllm.protocols.rerank.codec import RerankCodec
+from stuntllm.protocols.vertex_ai.codec import VertexAICodec
 
 
 def default_codecs() -> Sequence[Codec]:
@@ -35,6 +36,7 @@ def default_codecs() -> Sequence[Codec]:
         BedrockInvokeCodec(),
         BedrockConverseCodec(),
         GeminiCodec(),
+        VertexAICodec(),
         OpenAIImagesCodec(),
         OpenAIAudioCodec(),
         AzureOpenAICodec(),

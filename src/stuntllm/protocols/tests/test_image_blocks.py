@@ -2,16 +2,20 @@
 
 The directive `{"blocks": [{"type": "image"}, {"type": "text", "text": "kept"}]}` asks for a
 picture and a line of text. The same directive goes to every text protocol: the ones whose
-answer has no place for a picture answer with the text alone.
+answer has no place for a picture answer with the text alone; Gemini and Vertex AI answer both,
+the picture as a part of the candidate.
 """
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 import pytest
+
+from stuntllm.transports import samples
 
 Body = Callable[[str], dict[str, Any]]
 
@@ -83,3 +87,34 @@ def test_the_log_keeps_the_blocks_as_the_test_wrote_them(http: httpx.Client) -> 
         {"type": "text", "text": "kept"},
     ]
     assert entry["status"] == 200
+
+
+# --- the protocols whose answer can carry a picture ---
+
+GOOGLE = [
+    ("/v1beta/models/gemini-test:generateContent", "gemini"),
+    (
+        "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-test:generateContent",
+        "vertex_ai",
+    ),
+]
+"""Gemini and Vertex AI answer a picture as a part of the candidate, beside the text."""
+
+
+@pytest.mark.parametrize(("path", "protocol"), GOOGLE)
+def test_gemini_and_vertex_ai_carry_the_picture_in_its_place(
+    http: httpx.Client, path: str, protocol: str
+) -> None:
+    body = {"contents": [{"role": "user", "parts": [{"text": f"hi {MARK}"}]}]}
+    response = http.post(path, json=body)
+    assert response.status_code == 200, response.text
+    parts = response.json()["candidates"][0]["content"]["parts"]
+    assert [next(key for key in ("text", "inlineData") if key in part) for part in parts] == [
+        "inlineData",
+        "text",
+    ]
+    assert base64.b64decode(parts[0]["inlineData"]["data"]) == samples.image().data
+    assert parts[0]["inlineData"]["mimeType"] == "image/png"
+    assert parts[1]["text"] == "kept"
+    (entry,) = http.get("/stuntllm/requests").json()["requests"]
+    assert entry["protocol"] == protocol

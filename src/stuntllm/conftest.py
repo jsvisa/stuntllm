@@ -190,6 +190,8 @@ def cohere_client(server_url: str) -> Iterator[ClientV2]:
 # --- Google's official SDK (`google-genai`), pointed at the in-process server ---
 
 GENAI_TIMEOUT_MS = 15_000
+GENAI_PROJECT = "stuntllm-tests"
+GENAI_LOCATION = "us-central1"
 
 
 def gemini_sdk(base_url: str, api_version: str = "v1beta") -> Any:
@@ -210,10 +212,46 @@ def gemini_sdk(base_url: str, api_version: str = "v1beta") -> Any:
     )
 
 
+def vertex_sdk(base_url: str, api_version: str = "v1") -> Any:
+    """The SDK pointed at the mock, for Vertex AI in its express mode, which takes an API key.
+
+    In express mode the SDK asks for nothing else. With a project and a location alone it would
+    look for credentials on this machine before the first request.
+    """
+    from google import genai
+
+    return genai.Client(
+        vertexai=True,
+        api_key=TEST_KEY,
+        project=GENAI_PROJECT,
+        location=GENAI_LOCATION,
+        http_options={
+            "base_url": base_url,
+            "api_version": api_version,
+            "timeout": GENAI_TIMEOUT_MS,
+        },
+    )
+
+
 @pytest.fixture
 def gemini_client(server_url: str) -> Iterator[Any]:
     """`google-genai` for the Gemini API, served by the in-process server."""
     client = gemini_sdk(server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def vertex_client(server_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """`google-genai` for Vertex AI, served by the in-process server.
+
+    For Vertex AI the SDK looks on the machine for a client certificate to present, unless the
+    variable below says not to: a set value is honoured before any file is read.
+    """
+    monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "false")
+    client = vertex_sdk(server_url)
     try:
         yield client
     finally:
