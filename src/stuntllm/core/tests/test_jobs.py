@@ -260,6 +260,18 @@ def test_drop_and_reset() -> None:
     assert len(jobs) == 0
 
 
+def test_a_job_counts_its_looks_and_one_nobody_asked_about_has_none() -> None:
+    jobs = board()
+    job = jobs.create("video", payload={"prompt": "a cat"})
+    assert job.looks == 0
+    jobs.look(job, parse_directive({"job": "pending"}))
+    assert (job.looks, job.state) == (1, JobState.IN_PROGRESS)
+    jobs.look(job)
+    assert (job.looks, job.state) == (2, JobState.COMPLETED)
+    jobs.look(job)
+    assert (job.looks, job.state) == (3, JobState.COMPLETED)
+
+
 def test_ids_are_tokens_by_default() -> None:
     job = JobBoard().create("batch")
     assert len(job.id) == 32

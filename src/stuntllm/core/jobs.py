@@ -87,6 +87,9 @@ class Job:
     """When the job entered each of its states, in seconds since the epoch."""
     course: tuple[str | int | None, ...] | None = None
     """The `job`, `polls` and `pending_ms` of the directive that last set the job's course."""
+    looks: int = 0
+    """How many status requests have looked at the job. A job nobody has asked about yet is
+    not started as far as a client can tell, whatever its state."""
 
     @property
     def ended(self) -> bool:
@@ -160,6 +163,7 @@ class JobBoard:
         spent, and its time has come, it becomes what it was heading for. A job that is still in
         progress at its expiry time expires, and one that was asked to cancel is cancelled.
         """
+        job.looks += 1
         if job.state is JobState.IN_PROGRESS:
             self._script(job, directive)
             if job.expires_at is not None and self._wall() >= job.expires_at:

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from stuntllm.core import formdata, jsonio
+from stuntllm.core.directives import Directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.response import Response
@@ -201,6 +202,18 @@ class Codec:
     def parse(self, request: IncomingRequest) -> RequestDescription:
         """Read a request into the common request description."""
         raise NotImplementedError
+
+    def settle(self, request: RequestDescription, directive: Directive) -> RequestDescription:
+        """Let the codec's state move now that the request's directive is known, and say what
+        the answer carries.
+
+        The server calls it after `parse` and before the plan is built, and only for a request
+        that gets an answer. What comes back is what the plan is built from: a codec whose
+        answer is metered in something it knows only once its state has moved, such as a video
+        that completes on this request, says so there through `seconds`. A codec that needs
+        nothing of the kind returns the request as it is.
+        """
+        return request
 
     def encode(self, plan: ResponsePlan) -> Response:
         """The non-streaming response."""

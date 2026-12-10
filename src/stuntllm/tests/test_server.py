@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from stuntllm.conftest import Running
+from stuntllm.core.directives import Directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.recorder import Recorder
@@ -414,6 +415,20 @@ class BrokenCodec(EchoCodec):
         raise RuntimeError("codec bug")
 
 
+class RenderingCodec(EchoCodec):
+    """A codec whose answer is metered in seconds, which it knows only once its state has moved
+    with the directive in hand."""
+
+    name: ClassVar[str] = "rendering"
+
+    def __init__(self) -> None:
+        self.settled: list[str | None] = []
+
+    def settle(self, request: RequestDescription, directive: Directive) -> RequestDescription:
+        self.settled.append(directive.job)
+        return request.model_copy(update={"carries_tokens": False, "seconds": 8})
+
+
 class PickyCodec(EchoCodec):
     name: ClassVar[str] = "picky"
 
@@ -451,6 +466,33 @@ def test_a_codec_may_refuse_a_request() -> None:
         "message": "that is not a credential this provider takes",
     }
     assert (entry["protocol"], entry["status"]) == ("picky", 401)
+
+
+def test_a_codec_settles_a_request_with_its_directive_and_meters_it_in_seconds() -> None:
+    """What the codec says in `settle` is what the plan is built from: an answer it says stands
+    for seconds of media is logged in those seconds and in no tokens."""
+    codec = RenderingCodec()
+    running = serve(codec)
+    try:
+        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+            answered = client.post("/v1/echo", json=echo_body(marker(job="complete")))
+            entry = client.get("/stuntllm/requests").json()["requests"][0]
+            refused = client.post("/v1/echo", json=echo_body(marker(fault=429)))
+            failed = client.get("/stuntllm/requests").json()["requests"][1]
+    finally:
+        running.stop()
+    usage = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 0,
+        "seconds": 8,
+    }
+    assert answered.json()["usage"] == usage
+    assert entry["usage"] == usage
+    # A request that gets an error instead of an answer does not move the codec's state.
+    assert (refused.status_code, failed["usage"], codec.settled) == (429, None, ["complete"])
 
 
 def test_a_websocket_is_closed(echo_app: Stuntllm) -> None:

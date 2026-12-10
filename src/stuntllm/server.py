@@ -484,11 +484,12 @@ class Stuntllm:
             fail_times=directive.fail_times,
             tag=directive.tag,
         )
-        usage = (
-            self._counted_usage(directive, description, routed.label)
-            if _is_answered(failure)
-            else None
-        )
+        usage = None
+        if _is_answered(failure):
+            # The codec's state moves with the directive in hand, and the plan is built from
+            # what it says the answer carries.
+            description = codec.settle(description, directive)
+            usage = self._counted_usage(directive, description, routed.label)
         plan = build_plan(
             directive, description, channel=resolved.channel, failure=failure, usage=usage
         )
