@@ -68,6 +68,34 @@ change should change it here first.
 | Tests | In each sub-package (`tests/` beside the codec), run against the server in the test process over a loopback socket. `socket` refuses anything that is not loopback for the whole suite. | The design's tree puts them there, and a suite that cannot reach a provider cannot send it a request. |
 | Counting tokens | Anthropic's `count_tokens` and Bedrock's `count-tokens` answer the directive's `input` (the whole prompt with `cache: "auto"`). | The mock has no tokenizer; a fixed default keeps the two endpoints consistent with the message's own usage. |
 
+## Decisions taken in phase 3
+
+Each of these settles something the design left open while files, batches, video,
+asynchronous invocation and Realtime were built.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Jobs | `core/jobs.py`: a `JobBoard` of `Job`s, each a state machine (in progress, then completed, failed or expired; cancelling, then cancelled). A directive moves a job with `job` (`complete`, `fail`, `expire`, `pending`), `polls` and `pending_ms`, and `job_error` is what a failure says; time moves it past its polls and its `pending_ms`. With no directive a job completes on the first request that asks for it. Asking again with the same three keys does not restart it. | A provider answers asynchronous work later and a test must not wait. The test says when the work is done, and otherwise it is done at once. The machine is one thing in `core`, and each codec maps its provider's words onto it. |
+| A job nobody asked about | `Job.looks` counts the status requests. A video no request has asked for yet is shown `queued`, whatever its state. | The answer to a create says queued, and a client that retrieves at once should see the same. |
+| A route tie by headers | `Codec.claims(headers) -> bool \| None`. A claim beats no opinion and no opinion beats a denial; among equals the codec registered first keeps the route. The method is matched first. | `/v1/files` is OpenAI's path and Anthropic's. Their SDK always sends an `anthropic-*` header, so the headers tell them apart without a codec importing another. |
+| Multipart | `core/formdata.py`, a byte-level reader of `multipart/form-data`. | The standard library's `email` parser cannot give back a file's bytes unchanged when they end in a newline, and a file must be read back byte for byte. |
+| Route grammar | A parameter may be followed by a verb (`{model}:generateContent`); a last rest parameter (`{jobArn...}`) captures an id with slashes; `Route.socket` marks a WebSocket route; `Route.literal` settles between routes of one length. `IncomingRequest` gained `form`, `session` and `header()`. | Google names operations with `:verbs`, an ARN has slashes in it, and a handshake is not a request for a body. |
+| `Codec.settle` | The server calls it after `parse` and before the plan is built, and only for a request that gets an answer. | An answer's ids come from a counter the codec and the plan share. When the answer changes the state (a job completing, an item added), the change has to take its tokens first, or the ids a test expects would depend on the order. A request that is refused or hangs changes nothing. |
+| Text an answer repeats | `without_markers` strips the markers from a request field the answer shows again: a session's instructions, an item's text, a video's prompt. | A marker is for the mock, and the client should get back what it sent without it. |
+| Shared stores | OpenAI Batch and OpenAI Files share one `FileStore`, made in `registry.default_codecs()` and handed to both. | A batch's input is a file and its output becomes files. A codec imports no other codec, so what they share is made where they are registered. |
+| A batch's answers | Each line is answered by the shared library of the API it names (`openai_compat`, `anthropic_compat`), never by calling a codec. A line's connection fault does nothing and `content_filter` is a success. | The architecture's rule, and a batch has no connection to break. |
+| Bedrock's asynchronous work | `bedrock_runtime/invocations.py`: the ARN, the list, the errors and the pagination that model invocation jobs and asynchronous invocation share. Two codecs: `bedrock_batch` and `bedrock_async_invoke`. | One codec is one wire shape. The control plane of batch jobs lives on the `bedrock` service, the invocation on `bedrock-runtime`. |
+| No S3 | The Bedrock batch job and the asynchronous invocation keep their state and nothing else: no input is read and no output is written. | The mock has no object store. The codecs' docstrings and the README say so. |
+| Sample media | `protocols/sample_files/`: small fixed files a codec reads by name. | Two codecs hand out a video. The bytes are kept once, in a shared package that no codec has to import another codec for. |
+| Usage in seconds | `MediaUsage` counts `seconds` and no tokens. `RequestDescription.seconds` and `counted_usage()` meter the request whose answer first finds the work done, once. No duration named, nothing metered. | A video is billed by the second. Metering every poll would count one video many times, and the mock does not guess a default. |
+| A binary body in the log | A body that is neither text nor JSON, and a multipart body, is kept as its size and its content type; a multipart's file parts by name, filename, type and size, its other parts as text. `Recorder.start(binary=True)` says a body is binary whatever its headers say. | The log keeps what it can show and never a file's content by accident. A binary WebSocket message was written to it decoded, with its unknown bytes replaced. |
+| A socket event is a request | Each event a client sends is handled and logged as one request of method `WS`. The handshake is logged as a `GET` with status 101, and over plain HTTP a socket route answers 426. `transports/websocket.py` keeps the framing, the `Channel` and the close codes; `Stuntllm` is its own ASGI application, extended for the websocket scope as it was for http. | The log is the record of requests, and a conversation is many requests. |
+| Where a job's directive sits | In the body only where the body is not itself a definition or a list of requests; otherwise in the URL or a header. The README has it per protocol. | A batch's body is its requests, each with its own directive, and a job definition has nowhere a marker would fit. |
+| Realtime's directive | A marker in an item's text is kept for the next `response.create`. One in that event's own `instructions` or `metadata` beats it. One in a setting of `session.update` directs every later response until that setting changes. The URL and the handshake's header direct every event. | `resolve_directive` reads the most specific place first, and the most direct instruction is the one on the event. The URL and the headers are sent once, and an event has no room for what it should not repeat. |
+| Realtime's usage | Input is counted as text, with `cache_read` as cached. Output counts as audio tokens only when the answer said something in audio. | The rule is the mock's own: no recording says how the provider counts, and the README lists it as unverified. |
+| Realtime's faults | An error is one `error` event and the conversation goes on. `content_filter` is a `response.done` whose status is `incomplete`. `cut`, `hang` and `reset` take the socket away, so no `response.done` comes. `midstream` is an `error` event after a few events, on a socket that stays. | The same directive means the same thing on every protocol, and on a socket there is no status line: an error is an event. |
+| Dotted paths in steps | A `{field}` in a step's path may be a dotted path into an earlier answer, as `{response.videos.0.uri}`. | A video's id exists only after its create, and a later step has to name it. |
+
 ## Protocols
 
 Text:
@@ -268,6 +296,43 @@ Fine for functional tests. Under load a single Python process has limited throug
 load test runs several workers. The request log lives in process memory, so with several
 workers it is split across them: load mode either runs one worker or turns the log off. No
 measurement has been made yet.
+
+### Measurement, phase 3 (2026-12-11)
+
+The paragraph above ended with "no measurement has been made yet". Here is one.
+
+- **Server**: one `stuntllm` worker, as the CLI runs it: `uvicorn` 0.56.0 on `h11` 0.16.0 with
+  the standard library's event loop, on CPython 3.11.16 (arm64, a Unix laptop of 14 logical
+  CPUs), reached over the loopback interface.
+- **Request**: `POST /v1/chat/completions`, not streamed: one short user message with a
+  directive in it. The answer is a fixed JSON of 453 bytes.
+- **Client**: a generator of raw `asyncio` that keeps its connections open and builds the
+  request bytes once. Against a bare `asyncio` responder that answers the same bytes it does
+  61,000 to 73,000 requests a second, so the server is what was measured.
+- **Runs**: two warm-up runs, then five measured runs per number; the median is given. Within
+  one configuration the five runs stayed within 4% of one another. Every server ran with `-q`,
+  except the last column.
+
+| Connections kept open | Request log off | Request log on | Log on, and a line per request |
+| --- | --- | --- | --- |
+| 1 | 1,671 req/s | 1,672 req/s | 1,673 req/s |
+| 4 | 2,207 req/s | 2,093 req/s | 1,999 req/s |
+| 16 | 2,204 req/s | 2,123 req/s | 2,003 req/s |
+
+What the numbers say:
+
+- One worker answers about 1,670 requests a second one at a time, 0.6 ms each, and saturates
+  near 2,200 with four or more in flight. The HTTP parsing and the answer are Python's work,
+  and one process cannot go past it: a load test that needs more runs several processes, on
+  several ports.
+- The request log costs 4% to 5% at saturation and nothing measurable one request at a time.
+  It keeps the last 1,000 requests, so it does not grow with the run.
+- A line per request costs a further 5%: one `logging` record for every request. A load run
+  passes `-q`, and `--no-log` as well when it does not read the log.
+
+Another machine gives other numbers; the ratios between the columns are what to compare
+against. The generator was a scratch script and is not kept in the repository: its method is
+described above in full.
 
 ## To verify before building
 

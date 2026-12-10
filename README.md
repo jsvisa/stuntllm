@@ -124,6 +124,9 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `fail_on` | every label | The labels a fault applies to. |
 | `fail_times` | every request | How many requests the fault applies to; a retry can then succeed. |
 | `tag` | `""` | Any label the request log keeps with the request. |
+| `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](#jobs-batches-files-video-and-asynchronous-calls). |
+| `polls`, `pending_ms` | `0`, `0`; `1` poll with `pending` | How many status requests find the job still in progress, and for how long at least. |
+| `job_error` | the mock's own text | What a failed job says. |
 
 With `cache: "auto"`, the request's prompt is counted one token per 4 bytes of its canonical
 JSON, so every count is reproducible. OpenAI's formats report the longest prefix shared with
@@ -202,6 +205,20 @@ split across them, so a load run uses one worker or `--no-log`.
 | OpenAI Embeddings | `/v1/embeddings`, `/embeddings` | never |
 | Amazon Bedrock Converse | `/model/{modelId}/converse`, `/converse-stream`, `/count-tokens` | AWS event stream |
 | Amazon Bedrock InvokeModel | `/model/{modelId}/invoke`, `/invoke-with-response-stream` | AWS event stream of `chunk`s |
+| OpenAI Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}`; the same under `/files` | never |
+| OpenAI Batch | `POST /v1/batches`, `GET /v1/batches`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`; the same under `/batches` | never |
+| OpenAI Videos | `POST /v1/videos` (multipart), `GET /v1/videos`, `GET /v1/videos/{video_id}`, `DELETE /v1/videos/{video_id}`, `GET /v1/videos/{video_id}/content`; the same under `/videos` | a fixed MP4 on download |
+| OpenAI Realtime | `GET /v1/realtime` (WebSocket) | JSON events over the socket |
+| Anthropic Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}` | never |
+| Anthropic Message Batches | `POST /v1/messages/batches`, `GET /v1/messages/batches`, `GET /v1/messages/batches/{batch_id}`, `GET /v1/messages/batches/{batch_id}/results`, `POST /v1/messages/batches/{batch_id}/cancel`, `DELETE /v1/messages/batches/{batch_id}` | `application/x-ndjson` from `results` |
+| Amazon Bedrock model invocation jobs | `POST /model-invocation-job`, `GET /model-invocation-jobs`, `GET /model-invocation-job/{jobArn}`, `POST /model-invocation-job/{jobArn}/stop` | never |
+| Amazon Bedrock asynchronous invocation | `POST /async-invoke`, `GET /async-invoke`, `GET /async-invoke/{invocationArn}` | never |
+| Gemini and Vertex AI video | `POST /v1beta/models/{model}:predictLongRunning`, `GET /v1beta/models/{model}/operations/{operation}`, `GET /v1beta/files/{file}:download`; Vertex AI: `POST /v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model}:predictLongRunning`, the same ending in `:fetchPredictOperation`, `GET /v1beta1/{resource}/operations/{operation}` | a fixed MP4 on download |
+
+`/v1/files` is OpenAI's path and Anthropic's: a request that carries an `anthropic-*` header,
+as their SDK always sends one, is Anthropic's, and every other is OpenAI's. The model invocation
+jobs are on the `bedrock` service and the asynchronous invocation on `bedrock-runtime`; each
+answers at the path of its endpoint, which is the path its SDK sends.
 
 A body marker may sit in the last user turn of each: the last user message for Anthropic and
 Converse, the last user or `tool` message for Chat Completions, the last user message or
@@ -210,6 +227,113 @@ looks in its own metadata field (`metadata`, or `requestMetadata` for Converse).
 
 Chat Completions sends its usage chunk only when the request asks for it with
 `stream_options.include_usage`. The other protocols always report their usage.
+
+## Jobs: batches, files, video and asynchronous calls
+
+A batch, a video to generate, an asynchronous invocation: the provider takes the work and
+answers later. The mock keeps each one in memory as a job that reports the provider's own
+states. A test moves it along with the `job`, `polls` and `pending_ms` keys, on the request
+that creates it or on any request that asks for it afterwards. With no directive a job
+completes on the first request that asks for it.
+
+- `job: "complete"`, `"fail"` or `"expire"` is where the job is heading; `"pending"` keeps it
+  in progress.
+- `polls` is how many status requests find it still in progress; `pending_ms` is how long at
+  least. With neither, a job that is asked to end does so on the first request that asks.
+- A cancel or stop request is answered with the job on its way to cancelled; the next request
+  that asks for it finds it cancelled.
+- `job_error` is what a failed job says. Without it each codec has its own text.
+- Asking again with the same `job`, `polls` and `pending_ms` does not restart the job, so a
+  client that polls with a directive in its URL or header sees it end after the polls asked for.
+
+Where the directive is read, since no body marker fits the same place twice:
+
+| Protocol | Where the directive sits |
+| --- | --- |
+| OpenAI Batch | The request's `metadata` on the request that creates the batch, or the URL or a header on any request that names it. Each line of the batch carries the directive for its own answer in its body. |
+| Anthropic Message Batches | The URL or a header: the body is the requests themselves, and each carries the directive for its own answer in its last user turn. |
+| OpenAI Videos | The prompt of the multipart request that creates the video, or the URL or a header on any request that names a video. |
+| Gemini and Vertex AI video | The prompt of `instances[0]` on the request that starts the operation, or the URL or a header on any request that names it. |
+| Bedrock model invocation jobs | The URL or a header only: a job's definition has nowhere a marker would fit. |
+| Bedrock asynchronous invocation | Anywhere in `modelInput` of the request that starts it, or the URL or a header on that request or on a lookup. |
+
+Once a batch has ended, each of its requests is answered the way the API it names would answer
+it, and the results are the provider's: OpenAI writes an output file and an error file, which
+`GET /v1/files/{file_id}/content` serves, and a completed batch's `usage` is the sum of what
+its lines' answers counted; Anthropic streams `results` as JSONL. A line whose directive names
+a connection fault (`cut`, `hang`, `reset`) is answered as if it named none: a batch has no
+connection to break. `content_filter` is a success too, with the stop reason the API gives it.
+
+Files are kept in memory and read back byte for byte until they expire or are deleted. OpenAI
+Files takes the `expires_after` policy of the upload, and keeps a file uploaded with
+`purpose=batch` for 30 days unless the upload says otherwise; Anthropic Files takes
+`expires_in_seconds`. `POST /stuntllm/reset` forgets every job and every file as well as every
+request.
+
+### Usage in seconds
+
+A video is metered in seconds, not tokens. OpenAI Videos takes the `seconds` the create
+request names (4, 8 or 12); Gemini and Vertex AI take `parameters.durationSeconds`. The first
+request whose answer finds the video completed is logged with that many seconds, and no
+request after it. A request that names no duration is not metered: the mock does not guess one.
+In the request log such an entry has a `seconds` field and token counts of 0.
+
+## Realtime over WebSocket
+
+`GET /v1/realtime?model=...` is a WebSocket. Each event is one JSON text message, named by its
+`type`. Over plain HTTP the route answers 426. The openai SDK reaches it with
+`client.realtime.connect(model=...)`; its `connect()` returns as soon as the socket is open,
+and the mock's handshake follows as two events, `session.created` and `conversation.created`.
+
+```python
+with gpt.realtime.connect(model="gpt-realtime") as socket:
+    socket.session.update(session={"output_modalities": ["text"]})
+    socket.recv()  # session.updated
+    socket.response.create(
+        response={"instructions": '[[stuntllm:{"text": "Hello!", "input": 7, "output": 3}]]'}
+    )
+    while (event := socket.recv()).type != "response.done":
+        pass
+    assert event.response.usage.input_tokens == 7
+```
+
+What the mock serves:
+
+- `session.update` replaces each setting it names, as a whole, and answers `session.updated`.
+- `conversation.item.create` keeps the item and answers `conversation.item.created`,
+  `conversation.item.added` and `conversation.item.done`.
+- `response.create` answers a run of events that ends with `response.done`, which carries the
+  response's `usage`: `input` and `cache_read` on the input side, `output` on the output side.
+  A response speaks one modality, `audio` by default: audio as a transcript delta with a
+  piece of audio beside it, text as `response.output_text.delta`. A `response.create` may
+  name its own `output_modalities` for that response alone. Function calls follow the message
+  as their own items, their arguments in deltas.
+- Any other client event is answered with one `error` event, and the conversation goes on.
+
+Where the directive sits on a socket, where the URL and the headers are sent once:
+
+- A marker in the text of an item is kept for the next `response.create`.
+- A marker in a `response.create`'s own `instructions` or `metadata` wins over the kept one.
+- A marker in a setting of `session.update` directs every later response, until that setting
+  changes. It does not direct the `session.update` itself, and an item's marker does not
+  direct the item's own answer.
+- The URL query (`?stuntllm=...`) and the `x-stuntllm` header of the handshake direct every
+  event of the conversation. A body marker beats both.
+
+The faults read as the Realtime API reads them:
+
+| `fault` | What the client gets |
+| --- | --- |
+| An error (`429`, `server_error`, ...) | One `error` event: `type` `invalid_request_error` for the 4xx kinds and `server_error` for the rest, with the provider's own text. The conversation goes on. |
+| `content_filter` | A `response.done` whose status is `incomplete`, with no output. |
+| `cut` | The socket is closed in the middle of the answer: no `response.done`. |
+| `hang` | Nothing, then the socket is closed after `delay_ms`. |
+| `reset` | The socket is closed before anything is answered. |
+| `midstream` | The events up to the cut, then an `error` event with `type` `server_error`. The socket stays. |
+
+In the request log the handshake is one entry, method `GET` with status `101`, and each event
+the client sends is an entry of its own, with method `WS` and the event as its body. Only a
+`response.create` has usage. A binary frame is logged as any binary body is, by its size.
 
 ## What is verified, and what is not
 
@@ -244,6 +368,54 @@ were written, so these are the shapes to check first against a recorded response
 Optional fields a real response may carry (`service_tier`, `system_fingerprint` beyond the
 mock's own, logprobs, annotations) are left out.
 
+### Phase 3: files, batches, video and Realtime
+
+None of these is recorded from a real provider either. Each sample file says what it was
+written from. To check first against a recorded response:
+
+- OpenAI Files and Batch, Anthropic Files and Message Batches: the ids and times of a file and
+  of a batch, the request counts and the error texts are placeholders or the documentation's
+  remembered examples.
+- OpenAI Videos: the status right after a create, the progress a status request reports, the
+  error codes of a failed video, the default order of the list, and what a download of a video
+  that is not completed is answered. The SDK (3.66.0) marks `create`, `list`, `delete` and
+  `download_content` deprecated, with the notice that the API is scheduled to shut down on
+  September 24, 2026.
+- Gemini and Vertex AI video: the operation's id and times, the `@type` of the metadata and of
+  the response, the error of a failed operation and the text of a refused request. The Gemini
+  API form was never sent by the SDK, which refuses the call outside Vertex AI mode: its shape
+  is what the SDK's reader of an operation takes, and the `uri` it gives a video names a
+  download route of the mock's own (`/v1beta/files/{file}:download`), not one read from the
+  provider.
+- Bedrock model invocation jobs: the control plane only. There is no S3, so no input is read
+  and no output is written, and a job stands for one record. The status a job reports right
+  after its creation and the other `status` values, the record counts, the default order of
+  the list, every message text, the `page-<offset>` pagination tokens and the default page of
+  100 are placeholders. The account in a job's ARN is `000000000000` and the region is the one
+  the request's SigV4 credential names. `tags` are not kept, `sortBy` is ignored, and the
+  constraints on a job's members are not validated.
+- Bedrock asynchronous invocation: the status an invocation reports right after it starts, the
+  failure messages, the default order of the list, and what an unknown ARN is answered (a
+  `ValidationException`, the mock's choice, as the service model lists no not-found error).
+  There is no S3, so there is no output to fetch and no usage is reported.
+- The sample media: the video, the thumbnail and the spritesheet are small fixed files made
+  for the mock, not made by a model.
+- Realtime: every shape is the openai SDK's model of it (3.66.0). In particular: the three item
+  events that follow an item a client creates, and which client events are served at all; the
+  `type`, `code` and text of an error event, whose `event_id` is null; the id prefixes
+  (`sess_`, `conv_`, `item_`, `resp_`, `call_`, `evt_`); which settings a session shows and
+  their values, the default voice `alloy`, and one modality at a time, `audio` by default;
+  how `session.update` replaces a setting as a whole; a created response's `status_details`
+  and `usage` being null; what a filtered response looks like; the usage rule below; the
+  audio, which is noise that stands for speech; and how many deltas a text or a function
+  call's arguments arrive in. The SDK marks `gpt-realtime` deprecated, with a shutdown date of
+  2027-01-20.
+
+The Realtime usage rule is the mock's own: the input is counted as text tokens, with
+`cache_read` as `cached_tokens`; the output counts as audio tokens only when the answer said
+something in audio, so a response of function calls alone in an audio session, and a filtered
+response, count their output as text tokens.
+
 ## Development
 
 ```sh
@@ -263,6 +435,9 @@ placeholder key.
 docker build -t stuntllm .
 docker run --rm -p 8000:8000 stuntllm
 ```
+
+Checked on 2026-12-11: the image builds, the server starts in it as an ordinary user, and a
+Chat Completions request is answered with its directive's text and usage.
 
 ## License
 
