@@ -15,6 +15,11 @@ the content is scripted.
 This is phase 1: text and embeddings. Gemini, Azure, images, audio, video, batch and files
 come later. See `docs/design.md` for the design.
 
+Phase 3 adds to that OpenAI Files, Batch, Videos and the Realtime API, Anthropic Files and
+Message Batches, Amazon Bedrock's model invocation jobs and asynchronous invocation, and video
+generation on the Gemini API and Vertex AI: see [Jobs](#jobs-batches-files-video-and-asynchronous-calls)
+and [Realtime over WebSocket](#realtime-over-websocket) below.
+
 ## Quick start
 
 ### Run it
@@ -259,10 +264,11 @@ Where the directive is read, since no body marker fits the same place twice:
 
 Once a batch has ended, each of its requests is answered the way the API it names would answer
 it, and the results are the provider's: OpenAI writes an output file and an error file, which
-`GET /v1/files/{file_id}/content` serves, and a completed batch's `usage` is the sum of what
-its lines' answers counted; Anthropic streams `results` as JSONL. A line whose directive names
-a connection fault (`cut`, `hang`, `reset`) is answered as if it named none: a batch has no
-connection to break. `content_filter` is a success too, with the stop reason the API gives it.
+`GET /v1/files/{file_id}/content` serves, and OpenAI's completed batch shows a `usage` that is
+the sum of what its lines' answers counted; Anthropic streams `results` as JSONL. A line whose
+directive names a timing or a connection fault (`slow`, `cut`, `hang`, `reset`) gets its answer
+anyway, with the rest of its directive: a batch has no connection to break. `content_filter` is
+a success too, with the stop reason the API gives it.
 
 Files are kept in memory and read back byte for byte until they expire or are deleted. OpenAI
 Files takes the `expires_after` policy of the upload, and keeps a file uploaded with
@@ -287,6 +293,8 @@ and the mock's handshake follows as two events, `session.created` and `conversat
 
 ```python
 with gpt.realtime.connect(model="gpt-realtime") as socket:
+    socket.recv()  # session.created
+    socket.recv()  # conversation.created
     socket.session.update(session={"output_modalities": ["text"]})
     socket.recv()  # session.updated
     socket.response.create(
