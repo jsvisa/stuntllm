@@ -264,6 +264,42 @@ def test_the_handshake_and_each_event_are_logged(chat: tuple[Running, ChatCodec]
     assert all(entry["headers"]["host"].startswith("127.0.0.1") for entry in log)
 
 
+def test_a_binary_message_is_logged_by_its_size_and_its_type(
+    chat: tuple[Running, ChatCodec],
+) -> None:
+    """A binary message is a binary body, whatever it holds: the log keeps its size and the
+    type that says it is binary, never its bytes nor a text made of them. The codec answers it
+    as it answers what the message holds."""
+    running, _ = chat
+    noise = bytes(range(256)) * 6
+    held = json.dumps({"type": "say", "text": marker(text="hello")}).encode()
+    with connect(running) as socket:
+        read(socket, 2)
+        socket.send(noise)
+        assert read(socket, 1)[0]["error"]["message"] == "an event must be a JSON object"
+        # A binary message that holds an event is answered, and logged the same way.
+        socket.send(held)
+        read(socket, 4)
+        # A text message is still logged as what it says.
+        say(socket, marker(text="again"))
+        read(socket, 4)
+    log = log_of(running)[1:]
+
+    def kept(size: int) -> dict[str, Any]:
+        return {"size": size, "content_type": "application/octet-stream"}
+
+    assert [(entry["body"], entry["status"]) for entry in log] == [
+        (kept(len(noise)), 400),
+        (kept(len(held)), 200),
+        ({"type": "say", "text": marker(text="again")}, 200),
+    ]
+    assert log[1]["directive"]["text"] == "hello"
+    # A message carries no content type of its own: what is logged of the headers is the
+    # handshake's, as it was sent, whatever came after it.
+    assert log[0]["headers"] == log[1]["headers"] == log[2]["headers"]
+    assert "content-type" not in log[0]["headers"]
+
+
 def test_the_directive_comes_from_the_event_then_the_url_then_the_handshake_header(
     chat: tuple[Running, ChatCodec],
 ) -> None:

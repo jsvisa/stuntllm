@@ -45,6 +45,10 @@ BODY_LIMIT = 256 * 1024
 CAPACITY = 1000
 """How many requests the log keeps."""
 
+UNNAMED_BINARY_TYPE = "application/octet-stream"
+"""The content type the log gives a binary body that carries none of its own: a binary message
+of a WebSocket conversation."""
+
 
 def is_credential_header(name: str) -> bool:
     """Whether a header's name says it carries a credential."""
@@ -193,8 +197,13 @@ class Recorder:
         protocol: str,
         headers: Sequence[tuple[str, str]],
         body: bytes,
+        binary: bool = False,
     ) -> Arrival:
-        """Note a request's arrival. Credential headers are redacted here and never kept."""
+        """Note a request's arrival. Credential headers are redacted here and never kept.
+
+        `binary` says the body is a binary one whatever type the headers name, for a message
+        that carries no content type of its own; its type is then unknown.
+        """
         with self._lock:
             identifier = self._next_id
             self._next_id += 1
@@ -206,7 +215,7 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body, _content_type(headers)),
+            **self._bounded_body(body, UNNAMED_BINARY_TYPE if binary else _content_type(headers)),
         )
 
     def finish(

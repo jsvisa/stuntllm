@@ -4,11 +4,15 @@ The Realtime API and its like exchange events: each message is one JSON object, 
 `type`. This is the framing with no protocol in it. `encode` and `decode` move one event across,
 `Channel` is an open connection as a conversation sees it, and the close codes are the ones with
 which a server ends a conversation.
+
+A text message is an event. A binary one is a binary body like any other: the server hands it
+to the codec as bytes and the request log keeps its size alone, never its content.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from stuntllm.core import jsonio
@@ -34,6 +38,14 @@ def decode(data: bytes | str | None) -> dict[str, Any] | None:
     return jsonio.object_of(data or b"")
 
 
+@dataclass(frozen=True)
+class Message:
+    """A message of the client as it came: its bytes, and whether it was a binary message."""
+
+    body: bytes
+    binary: bool
+
+
 class Channel:
     """An ASGI WebSocket connection, as a conversation sees it."""
 
@@ -48,11 +60,12 @@ class Channel:
             message["subprotocol"] = subprotocol
         await self.send(message)
 
-    async def next(self) -> str | None:
-        """The next message as text, or None when the client went away.
+    async def read(self) -> Message | None:
+        """The next message as it came, or None when the client went away.
 
-        The message with which the server offers the connection is not one of the client's, so
-        it is passed over.
+        A text message is not binary, whatever its content type; a binary one is, and the
+        server logs it by its size alone. The message with which the server offers the
+        connection is not one of the client's, so it is passed over.
         """
         while True:
             message = await self.receive()
@@ -63,10 +76,21 @@ class Channel:
                 return None
             text = message.get("text")
             if text is not None:
-                return str(text)
+                return Message(str(text).encode(), binary=False)
             data = message.get("bytes")
             if data:
-                return bytes(data).decode("utf-8", "replace")
+                return Message(bytes(data), binary=True)
+
+    async def next(self) -> str | None:
+        """The next message as text, or None when the client went away.
+
+        A binary message is text with every byte that is not UTF-8 replaced.
+
+        The message with which the server offers the connection is not one of the client's, so
+        it is passed over.
+        """
+        message = await self.read()
+        return None if message is None else message.body.decode("utf-8", "replace")
 
     async def write(self, text: str) -> None:
         """One message as text."""

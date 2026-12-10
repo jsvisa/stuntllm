@@ -202,6 +202,31 @@ def test_an_empty_body_is_null() -> None:
     assert arrival.body_bytes == 0
 
 
+def test_a_body_known_to_be_binary_is_kept_by_its_size_whatever_the_headers_say() -> None:
+    """A message of a WebSocket conversation carries no content type of its own: the server
+    says it is binary, and the log keeps what it keeps of any binary body."""
+    recorder = Recorder()
+    headers = [("content-type", "application/json")]
+    arrival = recorder.start(
+        method="WS", path="/", label="", protocol="", headers=headers, body=b"\xff\x00\xfe"
+    )
+    assert arrival.body == "\ufffd\x00\ufffd"  # not said to be binary: kept as text
+    arrival = recorder.start(
+        method="WS",
+        path="/",
+        label="",
+        protocol="",
+        headers=headers,
+        body=b"\xff\x00\xfe",
+        binary=True,
+    )
+    assert (arrival.body, arrival.body_bytes) == (
+        {"size": 3, "content_type": "application/octet-stream"},
+        3,
+    )
+    assert arrival.to_json()["headers"] == {"content-type": "application/json"}
+
+
 def test_a_body_over_the_limit_is_cut_and_flagged() -> None:
     recorder = Recorder(body_limit=8)
     body = b'{"input": "0123456789"}'

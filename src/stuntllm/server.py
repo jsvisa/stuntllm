@@ -365,8 +365,8 @@ class Stuntllm:
                 connection,
             )
             while answered:
-                text = await channel.next()
-                if text is None:
+                message = await channel.read()
+                if message is None:
                     break
                 answered = await self._exchange(
                     codec,
@@ -374,8 +374,9 @@ class Stuntllm:
                     path,
                     query,
                     headers,
-                    replace(handshake, method="WS", body=text.encode(), session=session),
+                    replace(handshake, method="WS", body=message.body, session=session),
                     connection,
+                    binary=message.binary,
                 )
         except ClientDisconnected:
             pass  # The client went away: nothing more can be answered.
@@ -389,11 +390,13 @@ class Stuntllm:
         headers: tuple[tuple[str, str], ...],
         incoming: IncomingRequest,
         connection: SocketConnection,
+        binary: bool = False,
     ) -> bool:
         """Answer one request of a socket conversation and log it.
 
         The handshake is logged as the GET it is, with the status 101; an event as a request
-        of its own. Says whether the socket is still there for the next one.
+        of its own. A binary message is logged as any binary body is, by its size and its
+        type. Says whether the socket is still there for the next one.
         """
         arrival = self.recorder.start(
             method=incoming.method,
@@ -402,6 +405,7 @@ class Stuntllm:
             protocol=codec.name,
             headers=headers,
             body=incoming.body,
+            binary=binary,
         )
         status = 0
         outcome = _Outcome()
