@@ -663,9 +663,12 @@ docker build -t stuntllm .
 docker run --rm -p 8000:8000 stuntllm
 ```
 
-Checked on 2026-12-11: the image builds, the server starts in it as an ordinary user, a Chat
-Completions request is answered with its directive's text and usage, and the Realtime route
-takes a WebSocket conversation and answers 426 to plain HTTP.
+Checked on 2026-12-11: the image builds, the server starts in it as an ordinary user, and
+`GET /stuntllm/health` answers with the version and the twenty-three protocols. Through the
+published port, a Chat Completions request, a Gemini `generateContent` request and a batch
+created from an uploaded file are each answered as the tests expect, the mock's twelve fixed
+media files are in the image as in the repository, and the Realtime route takes a WebSocket
+conversation and answers 426 to plain HTTP.
 
 ## License
 
