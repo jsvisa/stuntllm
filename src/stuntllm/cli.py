@@ -1,21 +1,34 @@
-"""The `stuntllm` command: the mock server on a port."""
+"""The `stuntllm` command: the mock server on a port.
+
+Each flag has a built-in default, and an optional configuration file (`--config`, or the file
+`STUNTLLM_CONFIG` names) can hold what the flags hold. A flag given on the command line beats
+the file, and the file beats the built-in default: so a flag that was not given is None here
+until the two are combined, by `settings_for`.
+"""
 
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import uvicorn
 
 from stuntllm import __version__
+from stuntllm.config import (
+    DEFAULT_HOST,
+    DEFAULT_LOG_LEVEL,
+    DEFAULT_PORT,
+    LEVELS,
+    ConfigError,
+    Settings,
+    config_path,
+    load_config,
+)
 from stuntllm.core.recorder import Recorder
 from stuntllm.server import Stuntllm, build_app
-
-DEFAULT_HOST = "127.0.0.1"
-"""The server listens on loopback unless told otherwise: its log keeps request bodies."""
-DEFAULT_PORT = 8000
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,42 +38,87 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
+        "--config",
+        metavar="FILE",
+        help=(
+            "a TOML file with the options below and a [defaults] table for every request "
+            "(STUNTLLM_CONFIG names one too)"
+        ),
+    )
+    parser.add_argument(
         "--host",
-        default=DEFAULT_HOST,
+        default=None,
         help=f"the address to listen on (default: {DEFAULT_HOST})",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=DEFAULT_PORT,
+        default=None,
         help=f"the port to listen on, 0 for a free one (default: {DEFAULT_PORT})",
     )
     parser.add_argument(
         "--no-log",
         action="store_true",
+        default=None,
         help="keep no request log (for load runs; GET /stuntllm/requests then stays empty)",
     )
-    parser.add_argument("-q", "--quiet", action="store_true", help="print no line per request")
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        default=None,
+        help="print no line per request",
+    )
     parser.add_argument(
         "--log-level",
-        default="warning",
-        choices=["critical", "error", "warning", "info", "debug", "trace"],
-        help="the server's own log level (default: warning)",
+        default=None,
+        choices=list(LEVELS),
+        help=f"the server's own log level (default: {DEFAULT_LOG_LEVEL})",
     )
     return parser
 
 
+def settings_for(config: Mapping[str, Any] | None, args: argparse.Namespace) -> Settings:
+    """What the command runs with, once the command line and the file are combined.
+
+    `config` is what `load_config` read, or None when no file was named. A flag that was
+    given beats the file's key for it; one that was not given is None in `args` and leaves the
+    file's key, or the built-in default, in place.
+    """
+    file = Settings(**config) if config else Settings()
+    return Settings(
+        host=file.host if args.host is None else args.host,
+        port=file.port if args.port is None else args.port,
+        log=file.log if args.no_log is None else not args.no_log,
+        log_capacity=file.log_capacity,
+        quiet=file.quiet if args.quiet is None else args.quiet,
+        log_level=file.log_level if args.log_level is None else args.log_level,
+        defaults=file.defaults,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    path = config_path(args.config)
+    try:
+        loaded = load_config(path) if path is not None else None
+    except ConfigError as error:
+        print(f"stuntllm: {error}", file=sys.stderr)
+        return 2
+    settings = settings_for(loaded, args)
     logging.basicConfig(
-        level=logging.INFO if not args.quiet else logging.WARNING, format="%(message)s"
+        level=logging.INFO if not settings.quiet else logging.WARNING, format="%(message)s"
     )
-    app: Stuntllm = build_app(recorder=Recorder(enabled=not args.no_log), access_log=not args.quiet)
+    app: Stuntllm = build_app(
+        recorder=Recorder(enabled=settings.log, capacity=settings.log_capacity),
+        access_log=not settings.quiet,
+        defaults=settings.defaults,
+    )
     config = uvicorn.Config(
         app,
-        host=args.host,
-        port=args.port,
-        log_level=args.log_level,
+        host=settings.host,
+        port=settings.port,
+        log_level=settings.log_level,
         access_log=False,
         timeout_graceful_shutdown=1,
     )
@@ -68,7 +126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     listener = config.bind_socket()
     port = listener.getsockname()[1]
     print(
-        f"stuntllm {__version__} listening on http://{args.host}:{port}",
+        f"stuntllm {__version__} listening on http://{settings.host}:{port}",
         file=sys.stderr,
         flush=True,
     )

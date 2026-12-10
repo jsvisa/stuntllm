@@ -313,7 +313,7 @@ class OpenAIBatchCodec(Codec):
         error: list[dict[str, Any]] = []
         counted = Usage(input_tokens=0, output_tokens=0)
         for line in job.payload.lines:
-            answered, usage, ok = answer_line(line)
+            answered, usage, ok = answer_line(line, self.defaults)
             (output if ok else error).append(answered)
             if usage is not None:
                 counted = Usage(
@@ -407,11 +407,14 @@ def read_lines(data: bytes) -> tuple[Any, ...]:
     return tuple(lines)
 
 
-def answer_line(line: Any) -> tuple[dict[str, Any], Usage | None, bool]:
+def answer_line(
+    line: Any, defaults: Mapping[str, object] | None = None
+) -> tuple[dict[str, Any], Usage | None, bool]:
     """Answer one line of an input file as a request to its endpoint would be answered.
 
     Returns the line to write to the batch's files, the usage it counts, and whether it
-    succeeded: a success goes to the output file, anything else to the error file.
+    succeeded: a success goes to the output file, anything else to the error file. `defaults`
+    is the server's, merged under the line's own directive.
     """
     if not isinstance(line, dict):
         return _broken("The line is not a JSON object."), None, False
@@ -424,7 +427,7 @@ def answer_line(line: Any) -> tuple[dict[str, Any], Usage | None, bool]:
             None,
             False,
         )
-    plan = _plan_for(line, endpoint)
+    plan = _plan_for(line, endpoint, defaults)
     if isinstance(plan, tuple):
         kind, text = plan
         refused = endpoint.error_body(kind, text)
@@ -438,14 +441,16 @@ def answer_line(line: Any) -> tuple[dict[str, Any], Usage | None, bool]:
     return _failed(custom_id, status or endpoint.table[plan.error][0], error), None, False
 
 
-def _plan_for(line: Mapping[str, Any], endpoint: _Endpoint) -> ResponsePlan | tuple[ErrorKind, str]:
+def _plan_for(
+    line: Mapping[str, Any], endpoint: _Endpoint, defaults: Mapping[str, object] | None = None
+) -> ResponsePlan | tuple[ErrorKind, str]:
     """The plan for a line, or the error that stopped it from being read."""
     body = line.get("body")
     try:
         description = endpoint.describe(
             endpoint.name, endpoint.operation, body if isinstance(body, dict) else {}
         )
-        resolved = resolve_directive(body=description.body_markers)
+        resolved = resolve_directive(body=description.body_markers, defaults=defaults)
         return build_plan(resolved.directive, description, channel=resolved.channel)
     except RefusedError as exc:
         return exc.kind, exc.message

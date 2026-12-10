@@ -115,7 +115,64 @@ def test_a_gateway_is_asked_for_a_model(stuntllm):
 
 `running()` takes what the command is run with: `log=False` keeps no request log, as
 `--no-log` does; `log_capacity` is how many requests it keeps; `quiet=True` prints no line
-per request, as `-q` does; `log_level` is the server's own log level.
+per request, as `-q` does; `log_level` is the server's own log level. And `defaults=` takes
+what a configuration file's `[defaults]` table holds:
+
+```python
+with running(defaults={"input": 100, "text": "pong"}) as mock:
+    ...
+```
+
+### A configuration file
+
+What the command takes as flags can live in a TOML file instead, and the file can hold one
+thing no flag holds: keys for every request.
+
+```toml
+# stuntllm.toml
+port = 8000
+quiet = true
+
+[defaults]
+input = 100
+text = "pong"
+```
+
+```sh
+stuntllm --config stuntllm.toml
+```
+
+The environment variable `STUNTLLM_CONFIG` names the file when `--config` does not. A flag
+given on the command line beats the file, so this listens on 9000 and not on 8000:
+`stuntllm --config stuntllm.toml --port 9000`.
+
+| Key | What it holds | The flag |
+| --- | --- | --- |
+| `host` | The address to listen on. | `--host` |
+| `port` | The port to listen on, `0` for a free one. | `--port` |
+| `log` | Whether the request log is kept. | `--no-log` |
+| `log_capacity` | How many requests the log keeps, 1000 by default. | none |
+| `quiet` | Whether a line is printed per request. | `-q` |
+| `log_level` | The server's own log level. | `--log-level` |
+
+A key the file leaves out keeps its default.
+
+A `[defaults]` table holds the keys of a directive. Every request gets them wherever its own
+directive lacks a key: a request that carries no directive gets all of them, and one that
+carries a directive keeps its own value for each key it names. With the file above, a request
+with no directive is answered `pong` and counts 100 input tokens, and a request whose
+directive says `{"input": 7}` is answered `pong` and counts 7. A line of a batch gets them
+too. In the request log the `channel` of a request answered from the table alone is
+`defaults`.
+
+A key the file does not know is an error that names it. So is an unknown key under
+`[defaults]`, in the words a directive uses, and a value that is not what its key takes. The
+command exits with `2` before it listens, and says what is wrong in one line:
+
+```text
+stuntllm: stuntllm.toml: unknown key 'logg'
+stuntllm: stuntllm.toml: [defaults]: nope: Extra inputs are not permitted
+```
 
 ## The directive
 
@@ -146,6 +203,10 @@ A value that starts with `[`, `{` or `"` is JSON, so a tool call is
 
 A directive that cannot be read is a 400 in the provider's own error format, and its message
 names the key and the channel.
+
+Outside the request there is one more place: the `[defaults]` table of a
+[configuration file](#a-configuration-file). It holds keys that every request gets wherever
+its own directive lacks them, on any of the three channels.
 
 ### Keys
 

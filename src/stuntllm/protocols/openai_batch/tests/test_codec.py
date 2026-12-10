@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from stuntllm.core.directives import Directive, parse_directive
+from stuntllm.core.directives import Directive, parse_defaults, parse_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import FileStore, JobBoard
 from stuntllm.core.plan import ResponsePlan, build_plan
@@ -219,6 +219,26 @@ def test_a_line_is_answered_as_its_endpoint_answers_a_request() -> None:
         "Hello!",
     )
     assert body["usage"]["prompt_tokens"] == 9
+
+
+def test_a_line_gets_the_server_s_defaults_where_its_own_directive_lacks_a_key() -> None:
+    """The server sets `defaults` on the codec. Each line is resolved here, with no server call
+    in between, so the codec reads them from itself."""
+    codec = make()
+    codec.defaults = parse_defaults({"input": 100, "text": "pong"})
+    batch = create(
+        codec,
+        line("plain"),
+        line("own-input", messages=[{"role": "user", "content": 'hi [[stuntllm:{"input": 7}]]'}]),
+        chat_line("own-text", "Hello!"),
+    )
+    done = retrieve(codec, batch)
+    bodies = [item["response"]["body"] for item in written(codec, done)]
+    said = [
+        (body["choices"][0]["message"]["content"], body["usage"]["prompt_tokens"])
+        for body in bodies
+    ]
+    assert said == [("pong", 100), ("pong", 7), ("Hello!", 100)]
 
 
 def test_lines_to_the_other_apis_are_answered_their_own_way() -> None:

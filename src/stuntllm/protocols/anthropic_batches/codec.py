@@ -12,7 +12,7 @@ cannot sit in the body, which is the requests themselves: each has its own.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, ClassVar
 
 from pydantic import BaseModel
@@ -108,11 +108,16 @@ def batch_object(job: Job) -> dict[str, Any]:
     return body
 
 
-def answer_request(custom_id: str | None, params: dict[str, Any] | None) -> dict[str, Any]:
+def answer_request(
+    custom_id: str | None,
+    params: dict[str, Any] | None,
+    defaults: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
     """Answer one request of a batch as the Messages API would answer it.
 
     The line is `{"custom_id": ..., "result": ...}`: a succeeded result carries the Message, an
-    errored one the error the request asked for.
+    errored one the error the request asked for. `defaults` is the server's, merged under the
+    line's own directive.
     """
     if params is None:
         return _errored(custom_id, "invalid_request_error", "The request has no parameters.")
@@ -121,7 +126,7 @@ def answer_request(custom_id: str | None, params: dict[str, Any] | None) -> dict
         description = describe(
             "anthropic_messages", "messages", model if isinstance(model, str) else "", params
         )
-        resolved = resolve_directive(body=description.body_markers)
+        resolved = resolve_directive(body=description.body_markers, defaults=defaults)
         plan = build_plan(resolved.directive, description, channel=resolved.channel)
     except RefusedError as exc:
         return _errored(custom_id, message.ERRORS[exc.kind][1], exc.message)
@@ -274,7 +279,10 @@ class AnthropicBatchesCodec(Codec):
         if job.result is None:
             requests = job.payload.requests
             if job.state is JobState.COMPLETED:
-                lines = [answer_request(custom_id, params) for custom_id, params in requests]
+                lines = [
+                    answer_request(custom_id, params, self.defaults)
+                    for custom_id, params in requests
+                ]
             elif job.state is JobState.FAILED:
                 text = job.error or FAILED_MESSAGE
                 lines = [_errored(custom_id, "api_error", text) for custom_id, _ in requests]

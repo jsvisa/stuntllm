@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import Any
 
@@ -172,6 +172,7 @@ def running(
     log_capacity: int = CAPACITY,
     quiet: bool = False,
     log_level: str = DEFAULT_LOG_LEVEL,
+    defaults: Mapping[str, object] | None = None,
 ) -> Running:
     """The mock on a free port of the loopback, on a thread of this process.
 
@@ -179,11 +180,17 @@ def running(
     the command is run with: `log` keeps the request log or not, as `--no-log` turns it off,
     and `log_capacity` is how many requests it keeps; `quiet` prints no line per request, as
     `-q` does; `log_level` is uvicorn's own log level, as `--log-level` sets it.
+
+    `defaults` is what a configuration file's `[defaults]` table holds: the directive keys a
+    request gets wherever its own directive lacks one. They are checked here, so a bad key
+    is reported where the mock is started and not by the first request. A bad key raises
+    `DirectiveError`.
     """
     app = build_app(
         codecs,
         recorder=Recorder(enabled=log, capacity=log_capacity),
         access_log=not quiet,
+        defaults=defaults,
     )
     return Running(app, log_level=log_level)
 

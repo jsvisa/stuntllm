@@ -10,20 +10,41 @@ import httpx
 import pytest
 
 from stuntllm import __version__
-from stuntllm.cli import build_parser
+from stuntllm.cli import build_parser, settings_for
+from stuntllm.config import Settings, config_path
 
 
 def test_the_default_options() -> None:
+    """A flag that was not given is None, so that a configuration file can fill its place."""
     args = build_parser().parse_args([])
-    assert (args.host, args.port, args.log_level) == ("127.0.0.1", 8000, "warning")
-    assert (args.no_log, args.quiet) == (False, False)
+    assert (args.host, args.port, args.log_level, args.config) == (None, None, None, None)
+    assert (args.no_log, args.quiet) == (None, None)
+    # With no file named, the command runs with its built-in defaults.
+    assert settings_for(None, args) == Settings()
+    assert config_path(args.config, {}) is None
 
 
 def test_every_option() -> None:
     args = build_parser().parse_args(
-        ["--host", "0.0.0.0", "--port", "0", "--no-log", "-q", "--log-level", "debug"]
+        [
+            "--config",
+            "stuntllm.toml",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "0",
+            "--no-log",
+            "-q",
+            "--log-level",
+            "debug",
+        ]
     )
-    assert (args.host, args.port, args.log_level) == ("0.0.0.0", 0, "debug")
+    assert (args.host, args.port, args.log_level, args.config) == (
+        "0.0.0.0",
+        0,
+        "debug",
+        "stuntllm.toml",
+    )
     assert (args.no_log, args.quiet) == (True, True)
 
 
@@ -35,7 +56,9 @@ def test_version_and_help(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
         build_parser().parse_args(["--help"])
     assert raised.value.code == 0
-    assert "--port" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert "--port" in shown
+    assert "--config" in shown
 
 
 def test_the_command_serves_until_it_is_terminated() -> None:

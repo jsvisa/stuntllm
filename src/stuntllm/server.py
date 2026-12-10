@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
@@ -31,6 +31,7 @@ from stuntllm.core.directives import (
     Directive,
     DirectiveError,
     Resolved,
+    parse_defaults,
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
@@ -265,6 +266,7 @@ class Stuntllm:
         control_path: str = CONTROL_PATH,
         max_body_bytes: int = MAX_BODY_BYTES,
         access_log: bool = True,
+        defaults: Mapping[str, object] | None = None,
     ) -> None:
         self.codecs: tuple[Codec, ...] = (
             tuple(codecs) if codecs is not None else tuple(default_codecs())
@@ -275,6 +277,10 @@ class Stuntllm:
         self.control_path = "/" + control_path.strip("/")
         self.max_body_bytes = max_body_bytes
         self.access_log = access_log
+        # Checked here, where they are given, and not by the first request that lacks a key.
+        self.defaults = parse_defaults(defaults) if defaults else None
+        for codec in self.codecs:
+            codec.defaults = self.defaults
         self.routes: tuple[tuple[Codec, Route], ...] = tuple(
             (codec, route) for codec in self.codecs for route in codec.routes()
         )
@@ -517,7 +523,11 @@ class Stuntllm:
         outcome = _Outcome(model=description.model, stream=description.stream)
         try:
             resolved = resolve_directive(
-                body=description.body_markers, path=routed.prefix, query=query, headers=headers
+                body=description.body_markers,
+                path=routed.prefix,
+                query=query,
+                headers=headers,
+                defaults=self.defaults,
             )
         except DirectiveError as exc:
             response = codec.error(ErrorKind.INVALID_REQUEST, str(exc))

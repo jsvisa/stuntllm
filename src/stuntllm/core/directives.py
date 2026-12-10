@@ -13,6 +13,10 @@ Outside the marker's braces a directive may also be written as a `key=value` lis
 easier to fit in a path or a header: ``input=10; output=20`` or ``fault=429, retry_after=7``.
 Without a directive on any channel the server answers with a fixed default.
 
+A server may also be given default keys, as a configuration file's `[defaults]` table. They are
+a directive that a request gets wherever its own lacks a key, key by key; a request that
+carries no directive gets all of them.
+
 The directive's keys are the same on every protocol and a key means the same thing everywhere:
 `core` turns a directive into a `ResponsePlan` once, and each protocol encodes that plan.
 """
@@ -43,11 +47,13 @@ DEFAULT_TEXT = "ok"
 
 
 class Channel(StrEnum):
-    """Where a directive came from."""
+    """Where a directive came from: one of the request's three places, or the server's
+    defaults when the request itself carried none."""
 
     BODY = "body"
     URL = "url"
     HEADER = "header"
+    DEFAULTS = "defaults"
 
 
 Count = Annotated[int, Field(strict=True, ge=0)]
@@ -429,11 +435,25 @@ def last_turn(messages: object, roles: Sequence[str] = ("user",)) -> object | No
 class Resolved:
     """The directive a request carries and the channel it came on.
 
-    `channel` is None when no channel had one: the answer is the fixed default.
+    `channel` is None when neither the request nor the server's defaults had one: the answer
+    is the fixed default. It is `defaults` when only the server's did.
     """
 
     directive: Directive = field(default_factory=Directive)
     channel: Channel | None = None
+
+
+def parse_defaults(raw: object) -> dict[str, Any]:
+    """The keys a request gets wherever its own directive lacks one, as a mapping.
+
+    They are checked here, where they are configured, so that a bad key is reported there and
+    not by the first request that lacks a key of its own. They are not made a `Directive` yet:
+    they are merged with each request's own directive, and the two are validated together.
+    """
+    if not isinstance(raw, Mapping):
+        raise DirectiveError("the directive must be a JSON object", Channel.DEFAULTS)
+    _validate(dict(raw), Channel.DEFAULTS)
+    return dict(raw)
 
 
 def resolve_directive(
@@ -442,6 +462,7 @@ def resolve_directive(
     path: Sequence[str] = (),
     query: Sequence[tuple[str, str]] = (),
     headers: Sequence[tuple[str, str]] = (),
+    defaults: Mapping[str, object] | None = None,
 ) -> Resolved:
     """Find the request's directive: body, then URL, then header.
 
@@ -449,18 +470,28 @@ def resolve_directive(
     user turn, then the request's metadata); the first place with a marker is used and its
     last marker wins. `path` holds the segments of the label prefix and `query` and `headers`
     the request's name-value pairs, names lower-cased.
+
+    `defaults` is what `parse_defaults` read. A key of it goes under the request's own
+    directive, which keeps its channel; a request that carries none gets all of them, and the
+    channel `defaults`.
     """
+    under: Mapping[str, object] = defaults if defaults is not None else {}
     for source in body:
         found = [marker for text in strings_of(source) for marker in markers_in(text)]
         if found:
-            return Resolved(parse_directive_text(found[-1], Channel.BODY), Channel.BODY)
+            own = _raw_directive(found[-1], Channel.BODY)
+            return Resolved(_validate({**under, **own}, Channel.BODY), Channel.BODY)
     in_path = [segment[len(URL_NAME) + 1 :] for segment in path if _is_named(segment)]
     in_query = [value for name, value in query if name == URL_NAME]
     if in_path or in_query:
-        return Resolved(_merged([*in_path, *in_query], Channel.URL), Channel.URL)
+        own = _pieces([*in_path, *in_query], Channel.URL)
+        return Resolved(_validate({**under, **own}, Channel.URL), Channel.URL)
     in_headers = [value for name, value in headers if name == HEADER_NAME]
     if in_headers:
-        return Resolved(_merged(in_headers, Channel.HEADER), Channel.HEADER)
+        own = _pieces(in_headers, Channel.HEADER)
+        return Resolved(_validate({**under, **own}, Channel.HEADER), Channel.HEADER)
+    if under:
+        return Resolved(_validate(dict(under), Channel.DEFAULTS), Channel.DEFAULTS)
     return Resolved(Directive())
 
 
@@ -468,12 +499,14 @@ def _is_named(segment: str) -> bool:
     return segment.startswith(URL_NAME + "=")
 
 
-def _merged(pieces: Iterable[str], channel: Channel) -> Directive:
+def _pieces(pieces: Iterable[str], channel: Channel) -> dict[str, Any]:
+    """The directive of pieces of one channel, read and not yet validated: a later value
+    wins per key."""
     raw: dict[str, Any] = {}
     for piece in pieces:
         if piece.strip():
             raw.update(_raw_directive(piece, channel))
-    return _validate(raw, channel)
+    return raw
 
 
 def iteration_usage(directive: Directive) -> tuple[int, int, int, int]:
@@ -510,6 +543,7 @@ __all__ = [
     "iteration_usage",
     "last_turn",
     "markers_in",
+    "parse_defaults",
     "parse_directive",
     "parse_directive_text",
     "resolve_directive",

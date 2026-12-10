@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from stuntllm.core.directives import Directive, parse_directive
+from stuntllm.core.directives import Directive, parse_defaults, parse_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import JobBoard
 from stuntllm.core.plan import ResponsePlan, build_plan
@@ -162,6 +162,35 @@ def test_a_request_is_answered_as_the_messages_api_answers_it() -> None:
     assert message["content"] == [{"type": "text", "text": "Hello!"}]
     assert (message["usage"]["input_tokens"], message["usage"]["output_tokens"]) == (9, 12)
     assert message["id"].startswith("msg_")
+
+
+def test_a_request_of_a_batch_gets_the_server_s_defaults_where_its_own_lacks_a_key() -> None:
+    """The server sets `defaults` on the codec. Each request is resolved here, with no server
+    call in between, so the codec reads them from itself."""
+    codec, _ = make()
+    codec.defaults = parse_defaults({"input": 100, "text": "pong"})
+    plain = {
+        "custom_id": "plain",
+        "params": {
+            "model": "claude-sonnet-4-5",
+            "max_tokens": 64,
+            "messages": [{"role": "user", "content": "What do you say?"}],
+        },
+    }
+    own_input = {
+        "custom_id": "own-input",
+        "params": {
+            **plain["params"],
+            "messages": [{"role": "user", "content": f"What do you say? {marker(input=7)}"}],
+        },
+    }
+    batch = create(codec, plain, own_input, request("own-text", "Hello!"))
+    retrieve(codec, batch)
+    messages = [result["result"]["message"] for result in results_of(codec, batch)]
+    said = [
+        (message["content"][0]["text"], message["usage"]["input_tokens"]) for message in messages
+    ]
+    assert said == [("pong", 100), ("pong", 7), ("Hello!", 100)]
 
 
 def test_a_request_that_asks_for_an_error_is_errored() -> None:

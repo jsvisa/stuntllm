@@ -142,6 +142,8 @@ asynchronous invocation and Realtime were built.
 | Dotted paths in steps | A `{field}` in a step's path may be a dotted path into an earlier answer, as `{response.videos.0.uri}`. | A video's id exists only after its create, and a later step has to name it. |
 | The mock in a test process | `stuntllm/testing/`: `running()` starts the server on a free port of the loopback, on a thread of the caller's process, and returns a `Running` with `url`, `requests()`, `reset()` and `stop()`. It takes what the command is run with. The pytest fixture `stuntllm` is in `pytest_plugin.py`, a module of the package's top level. | A test needs no process, no port and no runner of its own. pytest loads the plugin at the start of every run through an entry point, so it is a module that imports pytest and nothing else of the package until a test asks for a mock: importing the server costs a quarter of a second. It is named as its module, so `-p stuntllm.pytest_plugin` loads it too. |
 | An answer read before it is logged | `AsgiConnection` keeps back the last message of an answer and sends it from `finish()`, `drop()` or `reset()`, after `ending` has noted the request (`Recorder.sent`). The entry is written when the answer is done. `Running.requests()` and `reset()` wait for `Recorder.pending` to be nothing. | The server writes the entry on its own thread after sending the answer, and a client on another thread can return in between: a log read then would miss the request. A client that has the whole answer is always behind the note. As the length is declared, a client has the whole answer once it has the body, so the note comes before the last bytes and not only before the final message. A request still in progress is never noted, so a read never waits for a slow answer. |
+| A configuration file | `stuntllm --config file.toml`, or the file `STUNTLLM_CONFIG` names, holds the keys of the flags (`host`, `port`, `log`, `log_capacity`, `quiet`, `log_level`) and a `[defaults]` table. A flag given on the command line beats the file, and the file beats the built-in default. A key the file does not know, a value of the wrong kind, a file that cannot be read: the command exits with 2, in one line that names the file and the key. `running(defaults=...)` takes the same table. | A run that wants one answer from every request should not have to put a directive on each, and a flag is the more specific instruction, so it wins. An unknown key is refused as a directive's is: a typo should fail at start and not be ignored. `tomllib` is in the standard library from 3.11, the package's floor, so the file costs no dependency. |
+| The server's defaults | `[defaults]` is merged under the request's own directive, as raw keys, and the two are validated together as one `Directive` (`parse_defaults`, `defaults=` on `resolve_directive`). The log's `channel` is the request's own when it carries a directive, `defaults` when only the table applied, and `null` when neither did. `Stuntllm` sets `Codec.defaults`, and a batch codec, which resolves a line with no server call in between, reads it from itself. | A key means the same thing wherever it is written, and a directive is checked as a whole, so the two are merged before they are validated. The defaults are checked where they are given, so a bad key is reported at start and not by the first request that lacks a key of its own. |
 
 ## Protocols
 
@@ -187,7 +189,9 @@ change. Three channels, highest priority first:
 2. the path prefix or query of `api_base`;
 3. a header.
 
-Without a directive the server returns a fixed default response.
+Without a directive the server returns a fixed default response, unless it was started with
+defaults: a configuration file's `[defaults]` table holds keys that every request gets
+wherever its own directive lacks one.
 
 The channels take this form (the full reference is the README):
 
@@ -287,6 +291,7 @@ stuntllm/
     bedrock_embeddings/  # library modules of bedrock_invoke's families, as bedrock_images/
   server.py           # builds the ASGI app from the registry
   cli.py
+  config.py          # the optional configuration file: the flags' keys and [defaults]
   testing/            # the mock in a test process: running() and Running
   pytest_plugin.py    # the pytest fixture `stuntllm`: the one module that imports pytest
 ```

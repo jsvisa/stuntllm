@@ -11,6 +11,7 @@ from stuntllm.core.directives import (
     ToolCall,
     iteration_usage,
     markers_in,
+    parse_defaults,
     parse_directive,
     parse_directive_text,
     resolve_directive,
@@ -258,6 +259,48 @@ def test_without_a_directive_the_answer_is_the_default() -> None:
     )
     assert resolved.directive == Directive()
     assert resolved.channel is None
+
+
+# --- the server's defaults ---
+
+
+def test_defaults_go_under_the_request_s_own_directive_on_every_channel() -> None:
+    """A request keeps what it names, and gets the default for what it does not."""
+    defaults = parse_defaults({"input": 100, "text": "pong"})
+    marker = ['[[stuntllm:{"input": 7}]]']
+    for given, channel in (
+        ({"body": marker}, Channel.BODY),
+        ({"path": ["stuntllm=input=7"]}, Channel.URL),
+        ({"query": [("stuntllm", "input=7")]}, Channel.URL),
+        ({"headers": [("x-stuntllm", "input=7")]}, Channel.HEADER),
+    ):
+        resolved = resolve_directive(**given, defaults=defaults)
+        assert (resolved.directive.input, resolved.directive.text) == (7, "pong")
+        assert resolved.channel is channel
+
+
+def test_a_request_with_no_directive_gets_every_default() -> None:
+    resolved = resolve_directive(
+        path=["dep-a"], defaults=parse_defaults({"input": 100, "text": "pong"})
+    )
+    assert resolved.directive == Directive(input=100, text="pong")
+    assert resolved.channel is Channel.DEFAULTS
+
+
+def test_no_defaults_and_an_empty_table_are_the_fixed_default() -> None:
+    assert resolve_directive().channel is None
+    resolved = resolve_directive(defaults={})
+    assert (resolved.directive, resolved.channel) == (Directive(), None)
+
+
+def test_defaults_are_checked_where_they_are_given() -> None:
+    assert parse_defaults({"input": 100}) == {"input": 100}
+    for bad in ({"nope": 1}, {"input": "many"}, ["input"]):
+        with pytest.raises(DirectiveError, match="defaults channel") as raised:
+            parse_defaults(bad)
+        assert raised.value.channel is Channel.DEFAULTS
+    with pytest.raises(DirectiveError, match=r"defaults channel\): nope: "):
+        parse_defaults({"nope": 1})
 
 
 def test_a_bad_directive_on_a_later_channel_is_not_reached() -> None:

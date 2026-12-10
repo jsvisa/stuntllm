@@ -8,7 +8,7 @@ another codec; what several protocols share lives in a library module (see `open
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -196,6 +196,12 @@ class Codec:
     rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = ()
     """The provider's rate-limit response headers, each with what it limits. A test's
     `rate_limits` replaces the values of these; a protocol that reports none lists none."""
+
+    defaults: Mapping[str, object] | None = None
+    """The keys a request gets wherever its own directive lacks one, as `parse_defaults` read
+    them. The server sets it on each codec. A codec that resolves a directive with no server
+    call in between, as a batch codec does for each of its lines, merges them itself.
+    None when the server was given none."""
 
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
