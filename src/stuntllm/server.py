@@ -267,8 +267,8 @@ class Stuntllm:
             await self._control(request, send)
             return
         connection = AsgiConnection(send, receive)
-        routed = self.route(method, path)
         headers = _headers(scope)
+        routed = self.route(method, path, headers)
         body = await self._read_body(request)
         codec = routed.codec if routed is not None and routed.method_allowed else None
         arrival = self.recorder.start(
@@ -336,7 +336,8 @@ class Stuntllm:
         events with the plan's fault applied. A path no socket route serves is refused.
         """
         path = scope.get("path", "")
-        routed = self.route("GET", path)
+        headers = _headers(scope)
+        routed = self.route("GET", path, headers)
         codec = (
             routed.codec
             if routed is not None and routed.method_allowed and routed.route.socket
@@ -347,7 +348,6 @@ class Stuntllm:
             await channel.close(websocket.CLOSE_REFUSED)
             return
         query = _query(scope)
-        headers = _headers(scope)
         try:
             subprotocols = scope.get("subprotocols") or []
             await channel.accept(subprotocols[0] if subprotocols else None)
@@ -511,16 +511,21 @@ class Stuntllm:
             reasoning_tokens=directive.reasoning,
         )
 
-    def route(self, method: str, path: str) -> Routed | None:
+    def route(
+        self, method: str, path: str, headers: Sequence[tuple[str, str]] = ()
+    ) -> Routed | None:
         """The route a path names, with any prefix in front of it.
 
         When more than one route fits, the longer one wins; among those of one length the one
-        with fewer path parameters, and among those the one with more literal characters. A
-        route that fits but takes another method is returned with `method_allowed` False.
+        with fewer path parameters, and among those the one with more literal characters. Routes
+        that tie belong to codecs serving one path on two providers, and what each says of the
+        request's headers decides. A route that fits but takes another method is returned with
+        `method_allowed` False.
         """
         segments = path_segments(path)
         best: Routed | None = None
         best_score = (-1, 0, 0)
+        tied: list[Routed] = []
         for codec, route in self.routes:
             pattern = route.segments
             if not pattern or len(pattern) > len(segments):
@@ -533,11 +538,19 @@ class Stuntllm:
                 params = route.matches(segments[start:])
                 if params is None:
                     continue
-                score = (len(pattern), -route.parameters, route.literal)
-                if score > best_score:
-                    best = Routed(codec, route, params, segments[:start], method == route.method)
-                    best_score = score
+                scored = (len(pattern), -route.parameters, route.literal)
+                routed = Routed(codec, route, params, segments[:start], method == route.method)
+                if scored > best_score:
+                    best, best_score, tied = routed, scored, []
+                elif scored == best_score and best is not None:
+                    tied.append(routed)
                 break
+        if tied and best is not None:
+            # A tie is settled by what the codecs say of the headers: a claim beats no opinion
+            # and no opinion beats a denial, so the answer does not depend on the order the
+            # codecs were registered in.
+            rank = {True: 0, None: 1, False: 2}
+            return min([best, *tied], key=lambda routed: rank[routed.codec.claims(headers)])
         return best
 
     async def _read_body(self, request: Request) -> bytes | None:

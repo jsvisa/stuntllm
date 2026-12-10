@@ -1,5 +1,7 @@
 """base.Route: a parameter, a parameter with a verb, and one that takes the rest of the path."""
 
+from collections.abc import Callable, Sequence
+
 import pytest
 
 from stuntllm.protocols.base import Codec, Route
@@ -86,19 +88,31 @@ def test_a_socket_route_is_reached_by_a_get() -> None:
 
 
 class Named(Codec):
-    """A codec that serves the routes it is given and is known by its name."""
+    """A codec that serves the routes it is given, is known by its name, and says of a request
+    what `verdict` says of its headers."""
 
-    def __init__(self, name: str, *routes: Route) -> None:
+    def __init__(
+        self,
+        name: str,
+        *routes: Route,
+        verdict: Callable[[Sequence[tuple[str, str]]], bool | None] = lambda headers: None,
+    ) -> None:
         self.name = name  # type: ignore[misc]
         self._routes = routes
+        self._verdict = verdict
 
     def routes(self) -> tuple[Route, ...]:
         return self._routes
 
+    def claims(self, headers: Sequence[tuple[str, str]]) -> bool | None:
+        return self._verdict(headers)
 
-def route_of(app: Stuntllm, method: str, path: str) -> Routed:
+
+def route_of(
+    app: Stuntllm, method: str, path: str, headers: Sequence[tuple[str, str]] = ()
+) -> Routed:
     """The route a path is given; there must be one."""
-    routed = app.route(method, path)
+    routed = app.route(method, path, headers)
     assert routed is not None, path
     return routed
 
@@ -138,6 +152,43 @@ def test_the_rest_of_the_path_is_taken_after_the_label() -> None:
         )
     assert route_of(app, "GET", "/async-invoke").route.operation == "list"
     assert route_of(app, "GET", "/async-invoke/").route.operation == "list"
+
+
+def test_between_codecs_that_serve_one_path_the_headers_decide() -> None:
+    """`/v1/files` is OpenAI's and Anthropic's at once; the SDK's own header says which."""
+
+    def anthropic(headers: Sequence[tuple[str, str]]) -> bool:
+        return any(name.startswith("anthropic-") for name, _ in headers)
+
+    files = Route("GET", "/v1/files/{file_id}", "retrieve")
+    openai = Named("openai", files, verdict=lambda headers: not anthropic(headers))
+    claude = Named("anthropic", files, verdict=anthropic)
+    signed = (("anthropic-version", "2023-06-01"), ("authorization", "Bearer x"))
+    plain = (("authorization", "Bearer x"),)
+    for order in ([openai, claude], [claude, openai]):
+        app = Stuntllm(order)
+        assert route_of(app, "GET", "/v1/files/f", signed).codec.name == "anthropic"
+        assert route_of(app, "GET", "/v1/files/f", plain).codec.name == "openai"
+        assert route_of(app, "GET", "/v1/files/f").codec.name == "openai"
+    # A claim, no opinion and a denial rank in that order; among equals the first registered
+    # keeps the route.
+    files_no_opinion = [Named("a", files), Named("b", files)]
+    assert route_of(Stuntllm(files_no_opinion), "GET", "/v1/files/f", plain).codec.name == "a"
+    saying_yes = [
+        Named("a", files, verdict=lambda h: True),
+        Named("b", files, verdict=lambda h: True),
+    ]
+    assert route_of(Stuntllm(saying_yes), "GET", "/v1/files/f", plain).codec.name == "a"
+    mixed = [
+        Named("no", files, verdict=lambda h: False),
+        Named("maybe", files),
+        Named("yes", files, verdict=lambda h: True),
+    ]
+    for order in (mixed, mixed[::-1]):
+        app = Stuntllm(order)
+        assert route_of(app, "GET", "/v1/files/f", plain).codec.name == "yes"
+        without = [codec for codec in order if codec.name != "yes"]
+        assert route_of(Stuntllm(without), "GET", "/v1/files/f", plain).codec.name == "maybe"
 
 
 def test_between_rest_routes_the_longer_one_wins() -> None:

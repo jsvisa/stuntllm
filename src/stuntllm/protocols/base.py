@@ -241,6 +241,17 @@ class Codec:
         """Forget every stateful thing the codec keeps between requests, such as jobs and
         files. The reset endpoint calls it on every codec."""
 
+    def claims(self, headers: Sequence[tuple[str, str]]) -> bool | None:
+        """Whether a request is this codec's when its route ties with another codec's.
+
+        Two providers can serve one path, as `/v1/files` is served by OpenAI and by Anthropic,
+        and on one mock the headers say which of them a client means. True is "it is mine",
+        False "it is not mine", None no opinion; a claim beats an opinion and an opinion beats a
+        denial, and among equals the codec registered first keeps the route. A codec that never
+        ties needs none of this.
+        """
+        return None
+
 
 def json_response(
     body: object, headers: Sequence[tuple[str, str]] = (), status: int = 200
