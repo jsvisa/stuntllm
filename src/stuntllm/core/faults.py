@@ -5,18 +5,26 @@ An *error* is an HTTP response in the provider's own format. Every codec gives t
 the stream instead of a complete answer: it is late, cut, replaced by the provider's in-stream
 error, never sent, or reset.
 
-`FaultBook` keeps the `fail_times` budget.
+`answer()` sends one plan over a connection and applies the plan's fault on the way. It knows
+no protocol (the encoder belongs to the codec) and no server (the connection is implemented
+for ASGI in `server.py`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from enum import StrEnum
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import BaseModel, Field
 
 from stuntllm.core import models
+
+if TYPE_CHECKING:
+    from stuntllm.core.plan import ResponsePlan
+    from stuntllm.core.response import Encoder, Response
 
 
 class ErrorKind(StrEnum):
@@ -165,3 +173,71 @@ class FaultBook:
 def cut_point(count: int) -> int:
     """How many of `count` frames or events a cut answer still delivers."""
     return max(2, count // 2)
+
+
+class Connection(Protocol):
+    """What `answer()` needs from a connection."""
+
+    async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None: ...
+    async def write(self, data: bytes) -> None: ...
+    async def finish(self) -> None: ...
+    async def drop(self) -> None: ...
+    async def reset(self) -> None: ...
+
+
+async def answer(
+    plan: ResponsePlan,
+    encoder: Encoder,
+    connection: Connection,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> int:
+    """Send one answer over the connection, applying the plan's fault.
+
+    Returns the status the client was given, or 0 when the connection went away first.
+    `sleep` is what waits for a delay; a test may replace it.
+    """
+    fault = plan.fault
+    if fault is not None:
+        if fault.kind is FaultKind.RESET:
+            await connection.reset()
+            return 0
+        if fault.kind is FaultKind.HANG:
+            await sleep(fault.delay_ms / 1000)
+            await connection.drop()
+            return 0
+        if fault.kind is FaultKind.SLOW:
+            await sleep(fault.delay_ms / 1000)
+    if plan.error is not None:
+        response = encoder.error(plan.error, plan.error_message, plan.error_status)
+        await _send(response, connection)
+        return response.status
+    if not plan.request.stream:
+        response = encoder.encode(plan)
+        if fault is not None and fault.kind is FaultKind.CUT:
+            await connection.start(response.status, response.headers)
+            await connection.write(response.body[: len(response.body) // 2])
+            await connection.drop()
+        else:
+            await _send(response, connection)
+        return response.status
+    events = [event async for event in encoder.stream(plan)]
+    kind = fault.kind if fault is not None else None
+    if kind is FaultKind.CUT:
+        events = events[: cut_point(len(events))]
+    elif kind is FaultKind.MIDSTREAM:
+        kept = events[: cut_point(len(events))]
+        events = [*kept, encoder.stream_error(ErrorKind.OVERLOADED)]
+    await connection.start(200, encoder.stream_headers(plan))
+    for event in events:
+        await connection.write(event)
+    if kind is FaultKind.CUT:
+        await connection.drop()
+    else:
+        await connection.finish()
+    return 200
+
+
+async def _send(response: Response, connection: Connection) -> None:
+    await connection.start(response.status, response.headers)
+    await connection.write(response.body)
+    await connection.finish()

@@ -1,0 +1,234 @@
+"""The response plan: what one answer contains, before any protocol shapes it.
+
+`core` turns a directive into a `ResponsePlan` once: an ordered list of content blocks, the
+usage, and the error or fault to apply. The plan knows nothing about any protocol. A codec
+then encodes it, so the same directive means the same answer on every protocol.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections.abc import Callable
+from enum import StrEnum
+from typing import Annotated, Any, Final, Literal
+
+from pydantic import BaseModel, Field
+
+from stuntllm.core import models
+from stuntllm.core.directives import Channel, Directive, iteration_usage
+from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
+from stuntllm.core.usage import Usage
+
+DELTA_SIZE = 4
+"""How many characters a stream puts in one text or argument delta."""
+
+
+class StopReason(StrEnum):
+    """Why the answer ended."""
+
+    END_TURN = "end_turn"
+    TOOL_CALLS = "tool_calls"
+    CONTENT_FILTER = "content_filter"
+
+
+class TextBlock(BaseModel):
+    model_config = models.STRICT
+
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ThinkingBlock(BaseModel):
+    """The answer's reasoning text."""
+
+    model_config = models.STRICT
+
+    type: Literal["thinking"] = "thinking"
+    text: str
+
+
+class ToolCallBlock(BaseModel):
+    """One call to a tool: `input` is the call's arguments as an object."""
+
+    model_config = models.STRICT
+
+    type: Literal["tool_call"] = "tool_call"
+    id: str
+    name: str
+    input: dict[str, Any]
+
+    @property
+    def arguments(self) -> str:
+        """The arguments as the JSON text a protocol sends them as."""
+        return json.dumps(self.input, separators=(",", ":"), ensure_ascii=False)
+
+
+Block = Annotated[TextBlock | ThinkingBlock | ToolCallBlock, Field(discriminator="type")]
+
+
+class CacheStyle(StrEnum):
+    """How a vendor's prompt cache decides what it cached."""
+
+    PREFIX = "prefix"
+    """The longest prefix this prompt shares with one served before (OpenAI)."""
+    BREAKPOINTS = "breakpoints"
+    """Up to the breakpoints the request marks (Anthropic)."""
+
+
+class PromptPart(BaseModel):
+    """One unit of a prompt as a prompt cache sees it.
+
+    `breakpoint` is set when the request asks to cache everything up to the end of this part;
+    it means nothing to a cache of style `PREFIX`.
+    """
+
+    model_config = models.STRICT
+
+    text: str
+    breakpoint: bool = False
+
+
+class ReasoningRequest(BaseModel):
+    """How the request asked for reasoning output."""
+
+    model_config = models.STRICT
+
+    enabled: bool = False
+    """The request turned the model's thinking on, so the answer may contain a thinking block."""
+    summary: bool = False
+    """The request asked for a summary of the reasoning."""
+
+
+class RequestDescription(BaseModel):
+    """What a codec reads from one request that `core` and every encoder may know.
+
+    A codec that needs more than this subclasses it with its own fields.
+
+    `prompt` is the prompt as the vendor's cache reads it, used only when the directive says
+    `cache: "auto"`; `cache_style` says which kind of cache that is.
+    """
+
+    model_config = models.STRICT
+
+    protocol: str
+    operation: str = ""
+    """Which of the codec's routes was hit, such as `messages` or `count_tokens`."""
+    model: str = ""
+    stream: bool = False
+    include_usage: bool = False
+    """The stream should carry its usage only because the request asked for it."""
+    reasoning: ReasoningRequest = Field(default_factory=ReasoningRequest)
+    prompt: tuple[PromptPart, ...] = ()
+    cache_style: CacheStyle | None = None
+
+
+class ResponsePlan(BaseModel):
+    """One answer: the blocks to send, the usage to report, and how the answer can fail.
+
+    `error` is the error answer to send instead of the blocks; `fault` is what happens to the
+    connection or the stream on the way. `id` and `created_at` are the answer's identity, which
+    each codec writes in its own format.
+    """
+
+    model_config = models.STRICT
+
+    request: RequestDescription
+    directive: Directive
+    channel: Channel | None = None
+    blocks: tuple[Block, ...] = ()
+    usage: Usage = Field(default_factory=Usage)
+    stop: StopReason = StopReason.END_TURN
+    id: str = ""
+    created_at: int = 0
+    error: ErrorKind | None = None
+    error_status: int | None = None
+    error_message: str | None = None
+    fault: Fault | None = None
+
+
+def token_hex() -> str:
+    """A fresh id token: 32 hex characters."""
+    return uuid.uuid4().hex
+
+
+def pieces(text: str, size: int = DELTA_SIZE) -> list[str]:
+    """`text` cut into the deltas a stream sends it in."""
+    return [text[at : at + size] for at in range(0, len(text), size)]
+
+
+class _Unset:
+    """The marker for "no failure was passed": the plan then uses the directive's own fault."""
+
+
+UNSET: Final = _Unset()
+
+
+def build_plan(
+    directive: Directive,
+    request: RequestDescription,
+    *,
+    channel: Channel | None = None,
+    failure: Failure | _Unset | None = UNSET,
+    usage: Usage | None = None,
+    now: int | None = None,
+    token: Callable[[], str] = token_hex,
+) -> ResponsePlan:
+    """Turn a directive into the plan for one request.
+
+    `failure` is the failure the plan carries. By default it is the directive's own fault; the
+    server passes what `FaultBook` decides, which is None once the fault's budget is spent.
+    `usage` replaces the directive's counts, for a count that comes from somewhere else (the
+    prompt cache).
+    """
+    if isinstance(failure, _Unset):
+        failure = directive.fault
+    blocks: list[TextBlock | ThinkingBlock | ToolCallBlock] = []
+    if directive.thinking and request.reasoning.enabled:
+        blocks.append(ThinkingBlock(text=directive.thinking))
+    if directive.text:
+        blocks.append(TextBlock(text=directive.text))
+    blocks.extend(
+        ToolCallBlock(id=token(), name=call.name, input=call.input) for call in directive.tool_calls
+    )
+    stop = StopReason.TOOL_CALLS if directive.tool_calls else StopReason.END_TURN
+
+    error: ErrorKind | None = None
+    error_status: int | None = None
+    fault: Fault | None = None
+    if failure is not None:
+        kind = failure.kind
+        if isinstance(kind, ErrorKind):
+            if kind is ErrorKind.CONTENT_FILTER:
+                blocks, stop = [], StopReason.CONTENT_FILTER
+            else:
+                error, error_status, blocks = kind, failure.status, []
+        elif kind is FaultKind.MIDSTREAM and not request.stream:
+            error, blocks = ErrorKind.SERVER_ERROR, []
+        else:
+            delay = directive.delay_ms
+            fault = Fault(kind=kind, delay_ms=DEFAULT_DELAY_MS[kind] if delay is None else delay)
+
+    if usage is None:
+        input_tokens, output_tokens, cache_read, cache_write = iteration_usage(directive)
+        usage = Usage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
+            reasoning_tokens=directive.reasoning,
+        )
+    return ResponsePlan(
+        request=request,
+        directive=directive,
+        channel=channel,
+        blocks=tuple(blocks),
+        usage=usage,
+        stop=stop,
+        id=token(),
+        created_at=now if now is not None else int(time.time()),
+        error=error,
+        error_status=error_status,
+        fault=fault,
+    )
