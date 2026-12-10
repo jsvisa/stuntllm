@@ -221,8 +221,13 @@ def test_midstream_raises_the_services_exception(bedrock: Any) -> None:
     stream = bedrock.converse_stream(
         modelId=MODEL_ID, messages=[ask(text="abcdefghijkl", fault="midstream")]
     )["stream"]
-    with pytest.raises(botocore.exceptions.EventStreamError) as caught:
-        list(stream)
+    try:
+        with pytest.raises(botocore.exceptions.EventStreamError) as caught:
+            list(stream)
+    finally:
+        # The error ends the reading and leaves the stream open: its connection is let go only
+        # when the stream is closed.
+        stream.close()
     assert "serviceUnavailableException" in str(caught.value)
     assert "temporarily unavailable" in str(caught.value)
 

@@ -10,7 +10,7 @@ import httpx
 import pytest
 from cohere import ClientV2
 
-from stuntllm.conftest import TEST_KEY
+from stuntllm.conftest import TEST_KEY, close_cohere
 
 DOCUMENTS = [
     "The Eiffel Tower is in Paris.",
@@ -170,6 +170,10 @@ def test_reset_is_a_connection_error(cohere_client: ClientV2) -> None:
 
 def test_the_label_in_front_of_the_route(server_url: str, http: httpx.Client) -> None:
     client = ClientV2(base_url=f"{server_url}/gw/dep-a", api_key=TEST_KEY, timeout=15)
-    client.rerank(model=MODEL, query=f"{QUERY} {marker(tag='labelled')}", documents=DOCUMENTS)
+    try:
+        client.rerank(model=MODEL, query=f"{QUERY} {marker(tag='labelled')}", documents=DOCUMENTS)
+    finally:
+        # A client of its own, so it is let go here as the shared fixture lets go of its own.
+        close_cohere(client)
     entry = http.get("/stuntllm/requests", params={"tag": "labelled"}).json()["requests"][0]
     assert (entry["label"], entry["path"]) == ("gw/dep-a", "/gw/dep-a/v2/rerank")

@@ -176,6 +176,13 @@ def openai_client(server_url: str) -> Iterator[OpenAI]:
         client.close()
 
 
+def close_cohere(client: ClientV2) -> None:
+    """Let a Cohere client go. The client has no close of its own: its HTTP client is the thing
+    to close, and a test that makes a client of its own calls this once it is done with it, or
+    the connection warns when the garbage collector finds it."""
+    client._client_wrapper.httpx_client.httpx_client.close()  # type: ignore[attr-defined]
+
+
 @pytest.fixture
 def cohere_client(server_url: str) -> Iterator[ClientV2]:
     """Cohere's official client for its v2 API, pointed at the in-process server."""
@@ -183,8 +190,7 @@ def cohere_client(server_url: str) -> Iterator[ClientV2]:
     try:
         yield client
     finally:
-        # The client has no close of its own; its HTTP client is the thing to let go.
-        client._client_wrapper.httpx_client.httpx_client.close()  # type: ignore[attr-defined]
+        close_cohere(client)
 
 
 # --- Google's official SDK (`google-genai`), pointed at the in-process server ---
