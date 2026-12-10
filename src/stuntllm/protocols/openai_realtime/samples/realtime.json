@@ -1,0 +1,1783 @@
+{
+  "protocol": "openai_realtime",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/realtime",
+    "pinned": false,
+    "note": "Written from the openai SDK (3.66.0): its models of the server events and what its client sends and reads. The documentation was not re-read for this file, and nothing here is recorded from a real provider. Placeholders: every id, the settings a session shows besides the defaults the SDK's documentation names, the default voice, the audio (noise that stands for speech), how many deltas a text or a function call's arguments arrive in, the codes and the texts of errors, what a response reports before it is done, and which item events follow a client's `conversation.item.create`."
+  },
+  "samples": [
+    {
+      "name": "opened_updated_and_answered_in_text",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "session.update",
+              "session": {
+                "type": "realtime",
+                "instructions": "You are a pirate.",
+                "output_modalities": [
+                  "text"
+                ]
+              }
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "session.updated",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "You are a pirate.",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "text"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "conversation.item.create",
+              "item": {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_text",
+                    "text": "Hello there"
+                  }
+                ]
+              }
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "conversation.item.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Hello there"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "conversation.item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Hello there"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "conversation.item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Hello there"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create"
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "text"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "status": "in_progress"
+                }
+              },
+              {
+                "type": "response.content_part.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "text",
+                  "text": ""
+                }
+              },
+              {
+                "type": "response.output_text.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "ok"
+              },
+              {
+                "type": "response.output_text.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "text": "ok"
+              },
+              {
+                "type": "response.content_part.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "text",
+                  "text": "ok"
+                }
+              },
+              {
+                "type": "response.output_item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "ok"
+                    }
+                  ],
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [
+                    {
+                      "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "type": "message",
+                      "role": "assistant",
+                      "content": [
+                        {
+                          "type": "output_text",
+                          "text": "ok"
+                        }
+                      ],
+                      "status": "completed"
+                    }
+                  ],
+                  "output_modalities": [
+                    "text"
+                  ],
+                  "status": "completed",
+                  "status_details": null,
+                  "usage": {
+                    "input_tokens": 10,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 10
+                    },
+                    "output_tokens": 5,
+                    "output_token_details": {
+                      "audio_tokens": 0,
+                      "text_tokens": 5
+                    },
+                    "total_tokens": 15
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an_answer_in_audio",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create",
+              "response": {
+                "instructions": "[[stuntllm:text=Hello; input=21; output=9]]"
+              }
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "status": "in_progress"
+                }
+              },
+              {
+                "type": "response.content_part.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": ""
+                }
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "Hell"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "o"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "transcript": "Hello"
+              },
+              {
+                "type": "response.output_audio.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0
+              },
+              {
+                "type": "response.content_part.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": "Hello"
+                }
+              },
+              {
+                "type": "response.output_item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_audio",
+                      "transcript": "Hello"
+                    }
+                  ],
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [
+                    {
+                      "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "type": "message",
+                      "role": "assistant",
+                      "content": [
+                        {
+                          "type": "output_audio",
+                          "transcript": "Hello"
+                        }
+                      ],
+                      "status": "completed"
+                    }
+                  ],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "completed",
+                  "status_details": null,
+                  "usage": {
+                    "input_tokens": 21,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 21
+                    },
+                    "output_tokens": 9,
+                    "output_token_details": {
+                      "audio_tokens": 9,
+                      "text_tokens": 0
+                    },
+                    "total_tokens": 30
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_marker_in_an_items_text_names_the_next_response",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "conversation.item.create",
+              "item": {
+                "type": "message",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "input_text",
+                    "text": "What is the weather in Paris? [[stuntllm:{\"text\": \"\", \"tool_calls\": [{\"name\": \"get_weather\", \"input\": {\"city\": \"Paris\"}}]}]]"
+                  }
+                ]
+              }
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "conversation.item.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "What is the weather in Paris? "
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "conversation.item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "What is the weather in Paris? "
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "conversation.item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "previous_item_id": null,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "What is the weather in Paris? "
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create"
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "function_call",
+                  "status": "in_progress",
+                  "arguments": "",
+                  "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "name": "get_weather"
+                }
+              },
+              {
+                "type": "response.function_call_arguments.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "delta": "{\"ci"
+              },
+              {
+                "type": "response.function_call_arguments.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "delta": "ty\":"
+              },
+              {
+                "type": "response.function_call_arguments.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "delta": "\"Par"
+              },
+              {
+                "type": "response.function_call_arguments.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "delta": "is\"}"
+              },
+              {
+                "type": "response.function_call_arguments.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "arguments": "{\"city\":\"Paris\"}",
+                "name": "get_weather"
+              },
+              {
+                "type": "response.output_item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "function_call",
+                  "status": "completed",
+                  "arguments": "{\"city\":\"Paris\"}",
+                  "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "name": "get_weather"
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [
+                    {
+                      "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "type": "function_call",
+                      "status": "completed",
+                      "arguments": "{\"city\":\"Paris\"}",
+                      "call_id": "call_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "name": "get_weather"
+                    }
+                  ],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "completed",
+                  "status_details": null,
+                  "usage": {
+                    "input_tokens": 10,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 10
+                    },
+                    "output_tokens": 5,
+                    "output_token_details": {
+                      "audio_tokens": 0,
+                      "text_tokens": 5
+                    },
+                    "total_tokens": 15
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_filtered_response_is_incomplete",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create",
+              "response": {
+                "instructions": "[[stuntllm:fault=content_filter]]"
+              }
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "incomplete",
+                  "status_details": {
+                    "type": "incomplete",
+                    "reason": "content_filter"
+                  },
+                  "usage": {
+                    "input_tokens": 10,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 10
+                    },
+                    "output_tokens": 5,
+                    "output_token_details": {
+                      "audio_tokens": 0,
+                      "text_tokens": 5
+                    },
+                    "total_tokens": 15
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an_unserved_event_is_an_error",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "input_audio_buffer.append",
+              "audio": "AAAA"
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "error",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "error": {
+                  "type": "invalid_request_error",
+                  "code": null,
+                  "message": "the mock does not serve 'input_audio_buffer.append' events",
+                  "event_id": null,
+                  "param": null
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "cut_closes_the_socket_in_the_middle_of_an_answer",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create",
+              "response": {
+                "instructions": "[[stuntllm:text=abcdefgh; fault=cut]]"
+              }
+            }
+          },
+          "response": {
+            "close": true,
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "status": "in_progress"
+                }
+              },
+              {
+                "type": "response.content_part.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": ""
+                }
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "abcd"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "efgh"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "hang_never_answers",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create",
+              "response": {
+                "instructions": "[[stuntllm:fault=hang; delay_ms=100]]"
+              }
+            }
+          },
+          "response": {
+            "close": true,
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_header_of_the_handshake_reaches_every_response",
+      "connect": {
+        "params": {
+          "model": "gpt-realtime"
+        },
+        "headers": {
+          "x-stuntllm": "text=from the header; input=3; output=4"
+        }
+      },
+      "steps": [
+        {
+          "response": {
+            "events": [
+              {
+                "type": "session.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "session": {
+                  "id": "sess_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.session",
+                  "type": "realtime",
+                  "model": "gpt-realtime",
+                  "instructions": "",
+                  "tools": [],
+                  "tool_choice": "auto",
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "audio": {
+                    "input": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "turn_detection": {
+                        "type": "server_vad",
+                        "threshold": 0.5,
+                        "prefix_padding_ms": 300,
+                        "silence_duration_ms": 500
+                      }
+                    },
+                    "output": {
+                      "format": {
+                        "type": "audio/pcm",
+                        "rate": 24000
+                      },
+                      "voice": "alloy"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "conversation.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "conversation": {
+                  "id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.conversation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create"
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "status": "in_progress"
+                }
+              },
+              {
+                "type": "response.content_part.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": ""
+                }
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "from"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": " the"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": " hea"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "der"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "transcript": "from the header"
+              },
+              {
+                "type": "response.output_audio.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0
+              },
+              {
+                "type": "response.content_part.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": "from the header"
+                }
+              },
+              {
+                "type": "response.output_item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_audio",
+                      "transcript": "from the header"
+                    }
+                  ],
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [
+                    {
+                      "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "type": "message",
+                      "role": "assistant",
+                      "content": [
+                        {
+                          "type": "output_audio",
+                          "transcript": "from the header"
+                        }
+                      ],
+                      "status": "completed"
+                    }
+                  ],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "completed",
+                  "status_details": null,
+                  "usage": {
+                    "input_tokens": 3,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 3
+                    },
+                    "output_tokens": 4,
+                    "output_token_details": {
+                      "audio_tokens": 4,
+                      "text_tokens": 0
+                    },
+                    "total_tokens": 7
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "event": {
+              "type": "response.create"
+            }
+          },
+          "response": {
+            "events": [
+              {
+                "type": "response.created",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "in_progress",
+                  "status_details": null,
+                  "usage": null
+                }
+              },
+              {
+                "type": "response.output_item.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "status": "in_progress"
+                }
+              },
+              {
+                "type": "response.content_part.added",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": ""
+                }
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "from"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": " the"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": " hea"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "der"
+              },
+              {
+                "type": "response.output_audio.delta",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "delta": "<base64 of PCM>"
+              },
+              {
+                "type": "response.output_audio_transcript.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "transcript": "from the header"
+              },
+              {
+                "type": "response.output_audio.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0
+              },
+              {
+                "type": "response.content_part.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item_id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "content_index": 0,
+                "part": {
+                  "type": "audio",
+                  "transcript": "from the header"
+                }
+              },
+              {
+                "type": "response.output_item.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response_id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "output_index": 0,
+                "item": {
+                  "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_audio",
+                      "transcript": "from the header"
+                    }
+                  ],
+                  "status": "completed"
+                }
+              },
+              {
+                "type": "response.done",
+                "event_id": "evt_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                "response": {
+                  "id": "resp_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "object": "realtime.response",
+                  "conversation_id": "conv_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                  "metadata": {},
+                  "output": [
+                    {
+                      "id": "item_4fpNHhgAZ5KfUVfdSZqTmxUqW",
+                      "type": "message",
+                      "role": "assistant",
+                      "content": [
+                        {
+                          "type": "output_audio",
+                          "transcript": "from the header"
+                        }
+                      ],
+                      "status": "completed"
+                    }
+                  ],
+                  "output_modalities": [
+                    "audio"
+                  ],
+                  "status": "completed",
+                  "status_details": null,
+                  "usage": {
+                    "input_tokens": 3,
+                    "input_token_details": {
+                      "audio_tokens": 0,
+                      "cached_tokens": 0,
+                      "image_tokens": 0,
+                      "text_tokens": 3
+                    },
+                    "output_tokens": 4,
+                    "output_token_details": {
+                      "audio_tokens": 4,
+                      "text_tokens": 0
+                    },
+                    "total_tokens": 7
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
