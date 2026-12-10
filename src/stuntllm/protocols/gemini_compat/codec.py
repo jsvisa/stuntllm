@@ -2,8 +2,8 @@
 
 The two APIs put the same methods on different paths, and only Vertex AI serves `predict`.
 Each of them is a codec of a few lines around this class (`protocols.gemini` and
-`protocols.vertex_ai`), which names its routes, what its answers carry and the methods it
-serves. This is a library class: no instance of it is registered.
+`protocols.vertex_ai`), naming its routes and the methods it serves. This is a library
+class: no instance of it is registered.
 """
 
 from __future__ import annotations
@@ -52,8 +52,6 @@ class GoogleCodec(Codec):
     """The `generateContent` family of methods, as both of Google's APIs serve them."""
 
     name: ClassVar[str] = ""
-    style: ClassVar[response.Style] = response.Style()
-    """What the answers of this API carry besides the candidate and the usage."""
     methods: ClassVar[tuple[str, ...]] = METHODS
     """The methods this API serves on a model."""
     parameter: ClassVar[str] = "resource"
@@ -107,10 +105,10 @@ class GoogleCodec(Codec):
             return embeddings.batch_body(plan)
         if operation == "predict":
             return embeddings.predict_body(plan)
-        return response.body_of(plan, self.style)
+        return response.body_of(plan)
 
     async def stream(self, plan: ResponsePlan) -> AsyncIterator[bytes]:
-        chunks = response.chunks_of(plan, self.style)
+        chunks = response.chunks_of(plan)
         if _as_array(plan):
             # Without `alt=sse` a stream is one JSON array, written as it is made.
             yield b"["

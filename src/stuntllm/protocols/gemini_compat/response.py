@@ -2,7 +2,8 @@
 
 An answer has one candidate whose parts are the reply's blocks in the plan's order: text, a
 thought (a text part marked `thought`), a function call or a picture. The usage comes in
-`usageMetadata`, and the candidate ends with a finish reason.
+`usageMetadata`, the candidate ends with a finish reason, and a complete answer says which
+model gave it and has an id of its own.
 
 A stream is a list of the same answers: each carries one part of the candidate, and the last
 one carries no part, the finish reason and the usage.
@@ -16,7 +17,6 @@ started an answer that safety cut short: one candidate whose finish reason is `S
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
 from typing import Any, Final
 
 from stuntllm.core.faults import ErrorKind
@@ -47,14 +47,6 @@ FILTERED: Final[tuple[dict[str, Any], ...]] = (
     {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "probability": "NEGLIGIBLE"},
 )
 """The safety ratings of a filtered answer: one category was blocked, the others were not."""
-
-
-@dataclass(frozen=True)
-class Style:
-    """What one of the two APIs adds to an answer."""
-
-    response_id: bool = False
-    """The Gemini API identifies an answer with `responseId`; Vertex AI does not."""
 
 
 def sign(seed: str) -> str:
@@ -160,14 +152,19 @@ def _candidate(plan: ResponsePlan, parts: list[dict[str, Any]], *, index: bool) 
     return candidate
 
 
-def _identity(plan: ResponsePlan, style: Style) -> dict[str, Any]:
+def _identity(plan: ResponsePlan, *, complete: bool) -> dict[str, Any]:
+    """What an answer carries besides the candidate and the usage.
+
+    A complete answer is identified by `responseId`, for a client to quote about one answer;
+    the answers of a stream carry none.
+    """
     body: dict[str, Any] = {"modelVersion": plan.request.model}
-    if style.response_id:
+    if complete:
         body["responseId"] = plan.id
     return body
 
 
-def body_of(plan: ResponsePlan, style: Style = Style()) -> dict[str, Any]:
+def body_of(plan: ResponsePlan) -> dict[str, Any]:
     """A complete answer."""
     if prompt_was_blocked(plan):
         return {
@@ -180,11 +177,11 @@ def body_of(plan: ResponsePlan, style: Style = Style()) -> dict[str, Any]:
     return {
         "candidates": [_candidate(plan, parts_of(plan), index=False)],
         "usageMetadata": usage_of(plan.usage, image_output=carries_only_pictures(plan)),
-        **_identity(plan, style),
+        **_identity(plan, complete=True),
     }
 
 
-def chunks_of(plan: ResponsePlan, style: Style = Style()) -> list[dict[str, Any]]:
+def chunks_of(plan: ResponsePlan) -> list[dict[str, Any]]:
     """The answers of a stream, in the order the API sends them.
 
     Text and thoughts arrive in parts of a few characters, a thought signed on its first;
@@ -192,7 +189,7 @@ def chunks_of(plan: ResponsePlan, style: Style = Style()) -> list[dict[str, Any]
     the finish reason and the usage.
     """
     if prompt_was_blocked(plan):
-        return [body_of(plan, style)]
+        return [body_of(plan)]
     protocol = plan.request.protocol
     stream: list[dict[str, Any]] = []
     for block in plan.blocks:
@@ -211,7 +208,7 @@ def chunks_of(plan: ResponsePlan, style: Style = Style()) -> list[dict[str, Any]
         {
             "candidates": [_candidate(plan, [], index=True)],
             "usageMetadata": usage_of(plan.usage, image_output=carries_only_pictures(plan)),
-            **_identity(plan, style),
+            **_identity(plan, complete=False),
         }
     )
     return stream

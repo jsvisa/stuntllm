@@ -416,12 +416,13 @@ own error for an `error` object inside a stream, which is the shape sent for `mi
 Most worth checking first against a recorded response:
 
 - **Gemini API and Vertex AI**: the texts of the errors and Google's status names; whether a
-  429 sends `retry-after`; `responseId`, which the Gemini API sends and Vertex AI is taken not
-  to; `usageMetadata` in the embeddings answers; `candidatesTokensDetails` on an answer of
-  pictures alone; whether the answers before the last of a stream carry a usage; a function
-  call, sent whole with neither an `id` nor a signature; the thought signature, which is the
-  mock's own; `safetyRatings`, sent only with a filtered answer; the default lengths of the
-  vectors; `predict`'s `predictions` and `safetyAttributes`.
+  429 sends `retry-after`; `responseId`, a 32-digit id of the mock's own, sent with a complete
+  answer and with none of a stream's; `usageMetadata` in the embeddings answers;
+  `candidatesTokensDetails` on an answer of pictures alone; whether the answers before the
+  last of a stream carry a usage; a function call, sent whole with neither an `id` nor a
+  signature; the thought signature, which is the mock's own; `safetyRatings`, sent only with a
+  filtered answer; the default lengths of the vectors; `predict`'s `predictions` and
+  `safetyAttributes`.
 - **Azure OpenAI**: what the content filter results decide and say; the texts and the `code`s
   of the errors; `apim-request-id` and `x-ms-region`.
 - **OpenAI-compatible providers**: DeepSeek has no client library of its own, so its usage

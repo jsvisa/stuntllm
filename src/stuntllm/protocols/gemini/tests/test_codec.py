@@ -408,7 +408,6 @@ def test_count_tokens_answers_the_whole_prompt() -> None:
 
 
 def test_a_stream_sends_one_part_at_a_time_and_then_the_end() -> None:
-    plan = plan_for({"contents": "hi"}, text(text="abcdefghijkl", input=7, output=6))
     assert chunks_of(text(text="abcdefghijkl", input=7, output=6)) == [
         {"candidates": [{"content": {"parts": [{"text": "abcd"}], "role": "model"}, "index": 0}]},
         {"candidates": [{"content": {"parts": [{"text": "efgh"}], "role": "model"}, "index": 0}]},
@@ -423,7 +422,6 @@ def test_a_stream_sends_one_part_at_a_time_and_then_the_end() -> None:
                 "totalTokenCount": 13,
             },
             "modelVersion": MODEL,
-            "responseId": plan.id,
         },
     ]
 
@@ -450,9 +448,9 @@ def test_the_usage_and_the_finish_reason_come_in_the_last_answer() -> None:
         ],
         "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 4, "totalTokenCount": 7},
         "modelVersion": MODEL,
-        "responseId": chunks[1]["responseId"],
     }
-    assert len(chunks[1]["responseId"]) == 32
+    # A stream's answers are not identified one by one: the id is a complete answer's.
+    assert "responseId" not in chunks[1]
 
 
 def test_a_call_and_a_picture_arrive_whole_and_a_thought_in_parts() -> None:

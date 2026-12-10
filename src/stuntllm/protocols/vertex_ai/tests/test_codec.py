@@ -96,16 +96,13 @@ def test_a_request_names_its_model_without_the_publisher() -> None:
     )
 
 
-def test_an_answer_of_vertex_ai_has_no_response_id() -> None:
-    body = {"contents": "hi"}
-    plan = plan_for(body)
+def test_both_apis_answer_in_one_shape() -> None:
+    """The same plan through both codecs gives the same answer: the shape is the library's."""
+    plan = plan_for({"contents": "hi"})
     vertex = answer_of(plan)
-    assert list(vertex) == ["candidates", "usageMetadata", "modelVersion"]
-    # The same plan through the Gemini API's codec differs by that one field.
-    sent = json.loads(GeminiCodec().encode(plan).body)
-    assert list(sent) == ["candidates", "usageMetadata", "modelVersion", "responseId"]
-    assert sent.pop("responseId") == plan.id
-    assert sent == vertex
+    assert list(vertex) == ["candidates", "usageMetadata", "modelVersion", "responseId"]
+    assert vertex["responseId"] == plan.id
+    assert json.loads(GeminiCodec().encode(plan).body) == vertex
 
 
 def test_a_stream_of_vertex_ai() -> None:
@@ -117,6 +114,7 @@ def test_a_stream_of_vertex_ai() -> None:
         ["candidates"],
         ["candidates", "usageMetadata", "modelVersion"],
     ]
+    # A stream's answers are not identified one by one: the id is a complete answer's.
     assert "responseId" not in chunks[-1]
 
 

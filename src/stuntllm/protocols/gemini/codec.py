@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import ClassVar
 
 from stuntllm.protocols.base import Route
-from stuntllm.protocols.gemini_compat import response
 from stuntllm.protocols.gemini_compat.codec import GoogleCodec
 from stuntllm.protocols.gemini_compat.request import METHODS, PREDICT
 
@@ -26,7 +25,6 @@ class GeminiCodec(GoogleCodec):
     """The Gemini API: `generateContent`, `streamGenerateContent`, `countTokens` and embeddings."""
 
     name: ClassVar[str] = "gemini"
-    style: ClassVar[response.Style] = response.Style(response_id=True)
     methods: ClassVar[tuple[str, ...]] = tuple(method for method in METHODS if method != PREDICT)
 
     def routes(self) -> tuple[Route, ...]:

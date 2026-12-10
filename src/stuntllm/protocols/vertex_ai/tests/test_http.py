@@ -97,7 +97,6 @@ def test_a_stream_in_both_framings(http: httpx.Client) -> None:
         ["candidates"],
         ["candidates", "usageMetadata", "modelVersion"],
     ]
-    assert "responseId" not in chunks[-1]
     array = http.post(STREAM, json=ask(text="ok", input=7, output=2)).json()
     assert array == chunks
 
