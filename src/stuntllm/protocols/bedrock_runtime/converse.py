@@ -9,6 +9,8 @@ from stuntllm.core import jsonio
 from stuntllm.core.directives import last_turn
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import (
+    CacheStyle,
+    PromptPart,
     ReasoningRequest,
     RequestDescription,
     ResponsePlan,
@@ -58,6 +60,8 @@ def describe(
         model=model,
         stream=stream,
         reasoning=ReasoningRequest(enabled=thinking_enabled(body)),
+        prompt=prompt_parts(body),
+        cache_style=CacheStyle.BREAKPOINTS,
         body_markers=(last_turn(body.get("messages")), body.get("requestMetadata")),
     )
 
@@ -170,3 +174,51 @@ def count_tokens_of(plan: ResponsePlan) -> dict[str, Any]:
 def stream_exception(kind: ErrorKind) -> bytes:
     """The exception a Converse stream raises in the middle of itself."""
     return http.stream_exception(kind)
+
+
+BREAKPOINT = "cachePoint"
+"""The block, or the key of a tool, with which a Converse request marks a cache breakpoint."""
+
+
+def prompt_parts(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
+    """The prompt as Bedrock caches it: tools, then system, then the messages, one part per
+    content block. A `cachePoint` on a tool marks that tool; as a block it marks the block
+    before it."""
+    parts: list[PromptPart] = []
+    tool_config = body.get("toolConfig")
+    tools = tool_config.get("tools") if isinstance(tool_config, Mapping) else None
+    parts.extend(
+        PromptPart(text=jsonio.canonical(_unmarked(tool)), breakpoint=BREAKPOINT in tool)
+        for tool in tools or []
+        if isinstance(tool, Mapping)
+    )
+    system = body.get("system")
+    parts.extend(
+        PromptPart(text=jsonio.canonical(_unmarked(block)), breakpoint=BREAKPOINT in block)
+        for block in (system if isinstance(system, list) else [])
+        if isinstance(block, Mapping)
+    )
+    messages = body.get("messages")
+    for number, message in enumerate(messages if isinstance(messages, list) else []):
+        content = message.get("content") if isinstance(message, Mapping) else None
+        role = message.get("role") if isinstance(message, Mapping) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, Mapping):
+                continue
+            if set(block) == {BREAKPOINT}:
+                # The point itself is not content: it marks what comes before it.
+                if parts:
+                    parts[-1] = PromptPart(text=parts[-1].text, breakpoint=True)
+                continue
+            where = {"m": number, "role": role, **_unmarked(block)}
+            parts.append(PromptPart(text=jsonio.canonical(where), breakpoint=BREAKPOINT in block))
+    return tuple(parts)
+
+
+def _unmarked(value: Any) -> Any:
+    """A block without its breakpoints: the mark says what to cache, it is not prompt content."""
+    if isinstance(value, Mapping):
+        return {key: _unmarked(item) for key, item in value.items() if key != BREAKPOINT}
+    if isinstance(value, list):
+        return [_unmarked(item) for item in value]
+    return value

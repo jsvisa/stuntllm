@@ -22,9 +22,16 @@ from starlette.types import Receive, Scope, Send
 
 from stuntllm import __version__
 from stuntllm.core import jsonio
-from stuntllm.core.directives import URL_NAME, DirectiveError, Resolved, resolve_directive
-from stuntllm.core.faults import ErrorKind, FaultBook, answer
-from stuntllm.core.plan import build_plan
+from stuntllm.core.directives import (
+    URL_NAME,
+    Directive,
+    DirectiveError,
+    Resolved,
+    resolve_directive,
+)
+from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
+from stuntllm.core.plan import RequestDescription, build_plan
+from stuntllm.core.prompt_cache import PromptCache
 from stuntllm.core.recorder import Recorder
 from stuntllm.core.response import Response
 from stuntllm.core.usage import Usage
@@ -186,6 +193,7 @@ class Stuntllm:
         *,
         recorder: Recorder | None = None,
         fault_book: FaultBook | None = None,
+        prompt_cache: PromptCache | None = None,
         control_path: str = CONTROL_PATH,
         max_body_bytes: int = MAX_BODY_BYTES,
         access_log: bool = True,
@@ -195,6 +203,7 @@ class Stuntllm:
         )
         self.recorder = recorder if recorder is not None else Recorder()
         self.faults = fault_book if fault_book is not None else FaultBook()
+        self.prompt_cache = prompt_cache if prompt_cache is not None else PromptCache()
         self.control_path = "/" + control_path.strip("/")
         self.max_body_bytes = max_body_bytes
         self.access_log = access_log
@@ -318,10 +327,33 @@ class Stuntllm:
             fail_times=directive.fail_times,
             tag=directive.tag,
         )
-        plan = build_plan(directive, description, channel=resolved.channel, failure=failure)
+        usage = (
+            self._counted_usage(directive, description, routed.label)
+            if _is_answered(failure)
+            else None
+        )
+        plan = build_plan(
+            directive, description, channel=resolved.channel, failure=failure, usage=usage
+        )
         status = await answer(plan, codec, connection)
         outcome.usage = plan.usage if 0 < status < 400 else None
         return status, outcome
+
+    def _counted_usage(
+        self, directive: Directive, description: RequestDescription, label: str
+    ) -> Usage | None:
+        """The usage of a `cache: "auto"` directive, whose input side is counted from the
+        prompt; None for every other directive."""
+        if directive.cache is None or description.cache_style is None:
+            return None
+        counted = self.prompt_cache.serve(label, description.prompt, description.cache_style)
+        return Usage(
+            input_tokens=counted.input_tokens,
+            output_tokens=directive.output,
+            cache_read_tokens=counted.cache_read_tokens,
+            cache_write_tokens=counted.cache_write_tokens,
+            reasoning_tokens=directive.reasoning,
+        )
 
     def route(self, method: str, path: str) -> Routed | None:
         """The route a path names, with any prefix in front of it.
@@ -388,9 +420,21 @@ class Stuntllm:
         """Forget every request received and every fault spent."""
         self.recorder.reset()
         self.faults.reset()
+        self.prompt_cache.reset()
 
     def _routes(self) -> list[str]:
         return sorted({f"{route.method} {route.path}" for _, route in self.routes})
+
+
+def _is_answered(failure: Failure | None) -> bool:
+    """Whether the request gets an answer rather than an error.
+
+    A prompt is served only by an answered request, so only an answered one can be cached.
+    """
+    if failure is None:
+        return True
+    kind = failure.kind
+    return not isinstance(kind, ErrorKind) or kind is ErrorKind.CONTENT_FILTER
 
 
 def _headers(scope: Scope) -> tuple[tuple[str, str], ...]:

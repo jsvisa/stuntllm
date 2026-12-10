@@ -213,5 +213,10 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
 
 
 def count_tokens_body(plan: ResponsePlan) -> dict[str, Any]:
-    """What `count_tokens` answers: the input count of the plan's usage."""
-    return {"input_tokens": plan.usage.input_tokens}
+    """What `count_tokens` answers: the whole prompt, cached parts included."""
+    counted = plan.usage
+    return {
+        "input_tokens": counted.input_tokens
+        + counted.cache_read_tokens
+        + counted.cache_write_tokens
+    }

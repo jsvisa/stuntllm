@@ -7,8 +7,9 @@ from typing import Any
 
 from pydantic import Field
 
+from stuntllm.core import jsonio
 from stuntllm.core.directives import last_turn, strings_of
-from stuntllm.core.plan import ReasoningRequest, RequestDescription
+from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
 
 TURN_ROLES = ("user", "tool")
 """In Chat Completions a tool's result is a message of its own role, after the user's turn."""
@@ -44,6 +45,8 @@ def chat_description(protocol: str, operation: str, body: Mapping[str, Any]) -> 
         model=model_of(body),
         stream=bool(body.get("stream")),
         include_usage=include_usage,
+        prompt=chat_prompt(body),
+        cache_style=CacheStyle.PREFIX,
         body_markers=(chat_turn(body), body.get("metadata")),
     )
 
@@ -103,6 +106,8 @@ def responses_description(
         model=model_of(body),
         stream=bool(body.get("stream")),
         reasoning=ReasoningRequest(enabled=True, summary=summary),
+        prompt=responses_prompt(body),
+        cache_style=CacheStyle.PREFIX,
         body_markers=(responses_turn(body), body.get("metadata")),
         echo=echo,
     )
@@ -143,3 +148,17 @@ def embeddings_description(
         else DEFAULT_DIMENSIONS,
         encoding_format=encoding_format if encoding_format in ENCODING_FORMATS else "float",
     )
+
+
+def chat_prompt(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
+    """The prompt as OpenAI's prefix cache sees it: tools, then the conversation, in order."""
+    prompt = jsonio.canonical([body.get("tools") or [], body.get("messages") or []])
+    return (PromptPart(text=prompt),)
+
+
+def responses_prompt(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
+    """The prompt as OpenAI's prefix cache sees it: tools, the instructions, then the input."""
+    raw = body.get("input")
+    items = raw if isinstance(raw, list) else [{"role": "user", "content": raw}]
+    prompt = jsonio.canonical([body.get("tools") or [], body.get("instructions") or "", items])
+    return (PromptPart(text=prompt),)
