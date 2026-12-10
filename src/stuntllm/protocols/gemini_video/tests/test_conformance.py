@@ -6,6 +6,9 @@ The SDK takes `generate_videos` only on Vertex AI, where it polls an operation b
 Gemini API form is asked for by raw HTTP and read with the SDK's reader of an operation, the one
 its own client would use.
 
+Vertex AI is reached on two paths. With a project and a location the path names both; with an
+API key and neither, the SDK sends `publishers/google/models/{model}` alone.
+
 `prompt` is deprecated in the SDK in favour of `source`; both send the same body, so the tests
 use `source` and stay clear of the SDK's deprecation notice.
 """
@@ -23,6 +26,8 @@ from stuntllm.transports import samples
 
 PROJECT, LOCATION, MODEL = "proj-1", "us-central1", "veo-3.1-generate-001"
 RESOURCE = f"projects/{PROJECT}/locations/{LOCATION}/publishers/google/models/{MODEL}"
+BARE_RESOURCE = f"publishers/google/models/{MODEL}"
+"""The same model on the path of a client that names no project or location."""
 
 NO_TOKENS = {
     "input_tokens": 0,
@@ -48,6 +53,24 @@ def genai(server_url: str) -> Iterator[Client]:
         location=LOCATION,
         api_key="stuntllm-test-key",
         http_options={"base_url": server_url},
+    )
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def bare_genai(server_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Client]:
+    """The SDK pointed at the mock, as a client of Vertex AI with an API key and no project or
+    location.
+
+    The variable keeps the SDK from looking on this machine for a client certificate, as the
+    shared `vertex_client` fixture does.
+    """
+    monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "false")
+    client = Client(
+        vertexai=True, api_key="stuntllm-test-key", http_options={"base_url": server_url}
     )
     try:
         yield client
@@ -166,6 +189,75 @@ def test_the_request_that_finds_the_operation_done_is_logged_in_its_seconds(
     assert genai.operations.get(operation).done is True
     assert logged(http)[-1]["usage"] is None
     assert {entry["headers"]["x-goog-api-key"] for entry in logged(http)} == {"<redacted>"}
+
+
+def test_vertex_ai_with_no_project_in_the_path_is_served_end_to_end(
+    bare_genai: Client, http: httpx.Client
+) -> None:
+    """A client of Vertex AI with an API key and no project or location names its model as
+    `publishers/google/models/{model}`. The SDK starts an operation on that path, asks for it
+    there until it is done and reads the video; the request that finds it done is logged in its
+    seconds, and no credential is."""
+    operation = start(
+        bare_genai,
+        'A cat walking [[stuntllm:{"job": "pending", "polls": 2}]]',
+        duration_seconds=8,
+    )
+    assert operation.name.startswith(BARE_RESOURCE + "/operations/")
+    assert re.fullmatch(r"\d{19}", identifier_of(operation)), operation.name
+    assert (operation.done, operation.metadata["model"]) == (False, BARE_RESOURCE)
+    # The loop the SDK documents: ask until the operation is done.
+    seen = []
+    while not operation.done:
+        operation = bare_genai.operations.get(operation)
+        seen.append(operation.done)
+    assert seen == [False, False, True]
+    video = operation.response.generated_videos[0].video
+    assert (video.video_bytes, video.mime_type) == (SAMPLE, "video/mp4")
+    entries = logged(http)
+    # What went over the wire: four requests, each on the path with no project, naming the
+    # model by what the path gives. The seconds are on the third ask, the request that found it
+    # done.
+    model = f"/v1beta1/{BARE_RESOURCE}"
+    assert [entry["path"].removeprefix(model) for entry in entries] == [
+        ":predictLongRunning",
+        ":fetchPredictOperation",
+        ":fetchPredictOperation",
+        ":fetchPredictOperation",
+    ]
+    assert {entry["protocol"] for entry in entries} == {"gemini_video"}
+    assert [entry["model"] for entry in entries] == [MODEL, "", "", ""]
+    assert [entry["usage"] for entry in entries] == [
+        None,
+        None,
+        None,
+        {**NO_TOKENS, "seconds": 8},
+    ]
+    assert {entry["headers"]["x-goog-api-key"] for entry in entries} == {"<redacted>"}
+    # An operation no request started is not found on that path either.
+    unstarted = types.GenerateVideosOperation(name=BARE_RESOURCE + "/operations/0")
+    with pytest.raises(errors.ClientError) as caught:
+        bare_genai.operations.get(unstarted)
+    assert (caught.value.code, BARE_RESOURCE in str(caught.value)) == (404, True)
+
+
+def test_the_operation_of_a_path_with_no_project_is_found_by_a_get_of_its_name(
+    server_url: str,
+) -> None:
+    """The SDK asks by `fetchPredictOperation`. A GET of the operation's name, on the same path,
+    finds it too, and the SDK's reader of Vertex AI takes the answer."""
+    started = httpx.post(
+        f"{server_url}/v1beta1/{BARE_RESOURCE}:predictLongRunning",
+        json={"instances": [{"prompt": "A cat walking"}], "parameters": {"durationSeconds": 4}},
+    )
+    assert started.status_code == 200
+    operation = types.GenerateVideosOperation.from_api_response(started.json(), is_vertex_ai=True)
+    assert operation.name == f"{BARE_RESOURCE}/operations/{identifier_of(operation)}"
+    assert (operation.done, operation.metadata["model"]) == (False, BARE_RESOURCE)
+    answered = httpx.get(f"{server_url}/v1beta1/{operation.name}")
+    done = types.GenerateVideosOperation.from_api_response(answered.json(), is_vertex_ai=True)
+    assert (answered.status_code, done.done, done.name) == (200, True, operation.name)
+    assert done.response.generated_videos[0].video.video_bytes == SAMPLE
 
 
 def test_the_gemini_api_form_is_read_by_the_sdks_reader(server_url: str) -> None:

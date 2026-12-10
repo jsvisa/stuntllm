@@ -242,7 +242,7 @@ split across them, so a load run uses one worker or `--no-log`.
 | Anthropic Message Batches | `POST /v1/messages/batches`, `GET /v1/messages/batches`, `GET /v1/messages/batches/{batch_id}`, `GET /v1/messages/batches/{batch_id}/results`, `POST /v1/messages/batches/{batch_id}/cancel`, `DELETE /v1/messages/batches/{batch_id}` | `application/x-ndjson` from `results` |
 | Amazon Bedrock model invocation jobs | `POST /model-invocation-job`, `GET /model-invocation-jobs`, `GET /model-invocation-job/{jobArn}`, `POST /model-invocation-job/{jobArn}/stop` | never |
 | Amazon Bedrock asynchronous invocation | `POST /async-invoke`, `GET /async-invoke`, `GET /async-invoke/{invocationArn}` | never |
-| Gemini and Vertex AI video | `POST /v1beta/models/{model}:predictLongRunning`, `GET /v1beta/models/{model}/operations/{operation}`, `GET /v1beta/files/{file}:download`; Vertex AI: `POST /v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model}:predictLongRunning`, the same ending in `:fetchPredictOperation`, `GET /v1beta1/{resource}/operations/{operation}` | a fixed MP4 on download |
+| Gemini and Vertex AI video | `POST /v1beta/models/{model}:predictLongRunning`, `GET /v1beta/models/{model}/operations/{operation}`, `GET /v1beta/files/{file}:download`; Vertex AI: `POST /v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model}:predictLongRunning`, the same ending in `:fetchPredictOperation`, `GET /v1beta1/{resource}/operations/{operation}`, and both methods again on `/v1beta1/publishers/google/models/{model}` for a client that names no project | a fixed MP4 on download |
 
 `/v1/files` is OpenAI's path and Anthropic's: a request that carries an `anthropic-*` header,
 as their SDK always sends one, is Anthropic's, and every other is OpenAI's. The model invocation
@@ -613,7 +613,9 @@ written from. To check first against a recorded response:
   API form was never sent by the SDK, which refuses the call outside Vertex AI mode: its shape
   is what the SDK's reader of an operation takes, and the `uri` it gives a video names a
   download route of the mock's own (`/v1beta/files/{file}:download`), not one read from the
-  provider.
+  provider. Vertex AI's form is served on two paths, with a project and a location and with
+  neither, which is what the SDK sends for a client with an API key alone; both are driven by
+  the SDK. Under `v1` and `v1beta` the mock serves none of the video methods.
 - Bedrock model invocation jobs: the control plane only. There is no S3, so no input is read
   and no output is written, and a job stands for one record. The status a job reports right
   after its creation and the other `status` values, the record counts, the default order of

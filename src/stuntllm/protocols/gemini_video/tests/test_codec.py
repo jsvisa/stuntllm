@@ -13,6 +13,7 @@ from stuntllm.core.plan import ResponsePlan, build_plan
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import IncomingRequest, RefusedError
 from stuntllm.protocols.gemini_video.codec import FAILURE, GeminiVideoCodec, OperationRequest
+from stuntllm.server import build_app
 from stuntllm.tests.helpers import counter
 from stuntllm.transports import samples
 
@@ -27,6 +28,8 @@ NO_USAGE = {
 }
 MODEL = "veo-3.1-generate-001"
 VERTEX = f"projects/proj-1/locations/us-central1/publishers/google/models/{MODEL}"
+BARE = f"publishers/google/models/{MODEL}"
+"""Vertex AI's model with no project or location in front of it."""
 GEMINI = f"models/{MODEL}"
 ENCODED = base64.b64encode(samples.video().data).decode()
 VERTEX_TYPES = (
@@ -38,6 +41,17 @@ GEMINI_TYPES = (
     "type.googleapis.com/google.ai.generativelanguage.v1alpha.PredictLongRunningResponse",
 )
 FILTERED = {"raiMediaFilteredCount": 0, "raiMediaFilteredReasons": []}
+FORMS: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
+    # An address form: the prefix of the routes that start and fetch an operation in it, the
+    # parameters those routes give, and those a GET of an operation's name gives.
+    "vertex": (
+        "/v1beta1/projects/",
+        {"project": "proj-1", "location": "us-central1", "model": MODEL},
+        {"resource": VERTEX},
+    ),
+    "bare": ("/v1beta1/publishers/", {"model": MODEL}, {"resource": BARE}),
+    "gemini": ("/v1beta/", {"model": MODEL}, {"model": MODEL}),
+}
 
 
 class Clock:
@@ -63,26 +77,27 @@ def incoming(
     operation: str, body: bytes = b"", *, form: str = "vertex", identifier: str = ""
 ) -> IncomingRequest:
     """A request to one operation of one address form, as the codec sees it once routed.
-    `identifier` is the operation's id for a poll, and the file for a download."""
-    vertex = form == "vertex"
+    `form` is `vertex` for a model in a project and a location, `bare` for Vertex AI's with no
+    project, and `gemini` for the Gemini API's. `identifier` is the operation's id for a poll,
+    and the file for a download."""
+    prefix, of_start, of_poll = FORMS[form]
+    # The download belongs to neither form: it is the one route under the Gemini API's
+    # prefix that both may be asked for. A GET of an operation's name is one route for both
+    # of Vertex AI's forms.
+    if operation == "download":
+        prefix = "/v1beta/"
+    elif operation == "poll":
+        prefix = "/v1beta/" if form == "gemini" else "/v1beta1/"
     route = next(
         item
         for item in CODEC.routes()
-        if item.operation == operation
-        # The download belongs to neither form: it is the one route under the Gemini API's
-        # prefix that both may be asked for.
-        and (operation == "download" or item.path.startswith("/v1beta1/" if vertex else "/v1beta/"))
+        if item.operation == operation and item.path.startswith(prefix)
     )
-    params: dict[str, str] = {}
+    params: dict[str, str]
     if operation in ("start", "fetch"):
-        params = (
-            {"project": "proj-1", "location": "us-central1", "model": MODEL}
-            if vertex
-            else {"model": MODEL}
-        )
+        params = of_start
     elif operation == "poll":
-        params = {"resource": VERTEX} if vertex else {"model": MODEL}
-        params["operation"] = identifier
+        params = {**of_poll, "operation": identifier}
     else:
         params = {"file": identifier}
     return IncomingRequest(route.method, route.path, operation, params, (), JSON, body)
@@ -169,15 +184,95 @@ def dones(codec: GeminiVideoCodec, operation: dict[str, Any], asks: int, **way: 
 
 def test_routes() -> None:
     models = "/v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model}"
+    bare = "/v1beta1/publishers/google/models/{model}"
     assert [(route.method, route.path) for route in CODEC.routes()] == [
         ("POST", models + ":predictLongRunning"),
         ("POST", models + ":fetchPredictOperation"),
+        ("POST", bare + ":predictLongRunning"),
+        ("POST", bare + ":fetchPredictOperation"),
         ("GET", "/v1beta1/{resource...}/operations/{operation}"),
         ("POST", "/v1beta/models/{model}:predictLongRunning"),
         ("GET", "/v1beta/models/{model}/operations/{operation}"),
         ("GET", "/v1beta/files/{file}:download"),
     ]
     assert CODEC.name == "gemini_video"
+
+
+def test_the_path_with_no_project_is_this_codecs_and_not_vertex_ais() -> None:
+    """`vertex_ai` serves a publisher's model with no project in the path too, for
+    `generateContent` and its siblings. On that path a video method is this codec's, with more
+    of the path written out, and the text methods stay where they were."""
+    app = build_app()
+    model = "/v1beta1/publishers/google/models/" + MODEL
+    for method, path in (
+        ("POST", model + ":predictLongRunning"),
+        ("POST", model + ":fetchPredictOperation"),
+        ("GET", model + "/operations/123"),
+        ("GET", "label/" + model + "/operations/123"),
+    ):
+        routed = app.route(method, path)
+        assert routed is not None, path
+        assert routed.codec.name == "gemini_video", path
+    text = app.route("POST", model + ":generateContent")
+    assert text is not None
+    assert text.codec.name == "vertex_ai"
+
+
+def test_vertex_ai_with_no_project_in_the_path_takes_the_same_answers() -> None:
+    """An operation started on the path with no project is named by what that path says, and
+    `fetchPredictOperation` and a GET of its name both find it there."""
+    codec, _ = make()
+    operation = start(codec, form="bare", durationSeconds=8)
+    identifier = operation["name"].rpartition("/")[2]
+    assert operation == {
+        "name": f"{BARE}/operations/{identifier}",
+        "done": False,
+        "metadata": {
+            "@type": VERTEX_TYPES[0],
+            "model": BARE,
+            "genericMetadata": {
+                "createTime": "2023-11-14T22:13:20Z",
+                "updateTime": "2023-11-14T22:13:20Z",
+            },
+        },
+    }
+    response, plan = served(
+        codec,
+        incoming("fetch", json.dumps({"operationName": operation["name"]}).encode(), form="bare"),
+    )
+    done = body_of(response)
+    assert (done["name"], done["done"], done["metadata"]["model"]) == (
+        operation["name"],
+        True,
+        BARE,
+    )
+    assert done["response"]["@type"] == VERTEX_TYPES[1]
+    assert base64.b64decode(done["response"]["videos"][0]["bytesBase64Encoded"]) == (
+        samples.video().data
+    )
+    # The request that finds the operation done is the one its seconds are logged on.
+    assert logged(plan) == {**NO_USAGE, "seconds": 8}
+    response, plan = served(codec, incoming("poll", form="bare", identifier=identifier))
+    assert (body_of(response), logged(plan)) == (done, None)
+    # It moves like any operation: a pending one stays for the polls asked for, by either way.
+    codec, _ = make()
+    operation = start(codec, form="bare", prompt="a [[stuntllm:job=pending, polls=2]]")
+    assert dones(codec, operation, 3, form="bare") == [False, False, True]
+    codec, _ = make()
+    operation = start(codec, form="bare", header="job=pending, polls=2")
+    assert dones(codec, operation, 3, form="bare", by="poll") == [False, False, True]
+
+
+def test_an_operation_is_found_by_the_whole_of_its_name_whatever_the_path_started_it() -> None:
+    """An operation started on one of Vertex AI's paths is not found on the other by its id."""
+    for started, asked in (("bare", VERTEX), ("vertex", BARE)):
+        codec, _ = make()
+        operation = start(codec, form=started)
+        identifier = operation["name"].rpartition("/")[2]
+        wrong = f"{asked}/operations/{identifier}"
+        request = incoming("fetch", json.dumps({"operationName": wrong}).encode(), form=started)
+        response = served(codec, request)[0]
+        assert (response.status, body_of(response)["error"]) == (404, not_found(wrong))
 
 
 def test_a_start_is_read_from_its_body() -> None:
@@ -465,13 +560,24 @@ def test_a_download_hands_out_the_sample_video_of_a_done_operation() -> None:
 
 UNSTARTED = "models/none/operations/0"
 """An operation whose name no request ever started."""
+UNSTARTED_BARE = "publishers/google/models/none/operations/0"
+"""The same on Vertex AI's path with no project."""
 
 
 def test_an_operation_the_mock_never_started_is_not_found() -> None:
     for request, named in (
         (incoming("poll", identifier="0"), f"{VERTEX}/operations/0"),
+        (incoming("poll", form="bare", identifier="0"), f"{BARE}/operations/0"),
         (incoming("poll", form="gemini", identifier="0"), f"{GEMINI}/operations/0"),
         (incoming("fetch", b'{"operationName": "models/none/operations/0"}'), UNSTARTED),
+        (
+            incoming(
+                "fetch",
+                b'{"operationName": "publishers/google/models/none/operations/0"}',
+                form="bare",
+            ),
+            UNSTARTED_BARE,
+        ),
         (incoming("download", identifier="0"), "0"),
     ):
         response = served(CODEC, request)[0]

@@ -1,11 +1,12 @@
 """Gemini and Vertex video generation: `predictLongRunning`, and the operation it starts.
 
 A video is made by a long-running operation. A client starts one with `predictLongRunning`, asks
-for the operation until it is done, and reads the video from the operation. Two address forms
+for the operation until it is done, and reads the video from the operation. Three address forms
 reach the mock's operations: Vertex AI's
-`projects/{project}/locations/{location}/publishers/google/models/{model}` and the Gemini API's
-`models/{model}`. The operation's name is what the answer to the start request says, and what a
-later request names it by.
+`projects/{project}/locations/{location}/publishers/google/models/{model}`, the same with no
+project or location, `publishers/google/models/{model}`, and the Gemini API's `models/{model}`.
+The two of Vertex AI take the same answers. The operation's name is what the answer to the start
+request says, and what a later request names it by.
 
 The answer to the request that starts an operation says it is not done. Each request that asks
 for it then moves it like a job: `fetchPredictOperation`, a GET of its name, and in the Gemini
@@ -48,7 +49,15 @@ VIDEO = samples.video()
 """The one sample video a done operation answers with."""
 
 VERTEX_MODEL = "publishers/google/models/{model}"
-"""The model of a Vertex request, as its path names it after the project and the location."""
+"""A publisher's model, as Vertex AI's path names it after the project and the location, and as
+it names it when the path has neither."""
+
+PLACED = "/v1beta1/projects/{project}/locations/{location}/" + VERTEX_MODEL
+"""A model of Vertex AI in a project and a location: the global endpoint's path."""
+
+BARE = "/v1beta1/" + VERTEX_MODEL
+"""The same with no project or location in the path: what the SDK of google-genai sends for
+Vertex AI with an API key and neither of them."""
 
 API_TYPES: dict[str, tuple[str, str]] = {
     "vertex": (
@@ -215,10 +224,11 @@ class GeminiVideoCodec(Codec):
         self.jobs = jobs if jobs is not None else JobBoard(token=operation_id)
 
     def routes(self) -> tuple[Route, ...]:
-        vertex = "/v1beta1/projects/{project}/locations/{location}/" + VERTEX_MODEL
         return (
-            Route("POST", vertex + ":predictLongRunning", "start"),
-            Route("POST", vertex + ":fetchPredictOperation", "fetch"),
+            Route("POST", PLACED + ":predictLongRunning", "start"),
+            Route("POST", PLACED + ":fetchPredictOperation", "fetch"),
+            Route("POST", BARE + ":predictLongRunning", "start"),
+            Route("POST", BARE + ":fetchPredictOperation", "fetch"),
             Route("GET", "/v1beta1/{resource...}/operations/{operation}", "poll"),
             Route("POST", "/v1beta/models/{model}:predictLongRunning", "start"),
             Route("GET", "/v1beta/models/{model}/operations/{operation}", "poll"),
@@ -360,6 +370,11 @@ class GeminiVideoCodec(Codec):
             form = "vertex"
             place = f"projects/{request.params['project']}/locations/{request.params['location']}"
             resource = f"{place}/{VERTEX_MODEL.format(model=request.params['model'])}"
+        elif request.path.startswith(BARE):
+            # `path` is the route's own pattern, and it tells Vertex AI's path with no project
+            # from the Gemini API's, which names the model alone as it does.
+            form = "vertex"
+            resource = VERTEX_MODEL.format(model=request.params["model"])
         else:
             form = "gemini"
             resource = f"models/{request.params['model']}"
