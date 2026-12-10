@@ -71,10 +71,68 @@ def test_pending_with_polls_stays_in_progress_for_that_many_looks() -> None:
     ]
 
 
-def test_pending_alone_is_one_more_look() -> None:
+def test_pending_alone_holds_a_job_until_it_is_given_another_course() -> None:
+    """A `pending` with neither `polls` nor `pending_ms` holds a job: it heads nowhere, and
+    however many requests ask for it, with no directive or with the same one again, it stays in
+    progress until a directive says how it ends."""
     jobs = board()
     job = jobs.create("batch", directive=parse_directive({"job": "pending"}))
-    assert states(jobs, job, 2) == [JobState.IN_PROGRESS, JobState.COMPLETED]
+    assert (job.destination, job.polls_left, job.ready_at) == (None, 0, None)
+    assert states(jobs, job, 5) == [JobState.IN_PROGRESS] * 5
+    assert states(jobs, job, 3, {"job": "pending"}) == [JobState.IN_PROGRESS] * 3
+    assert states(jobs, job, 1, {"job": "fail", "job_error": "quota"}) == [JobState.FAILED]
+    assert (job.error, job.ended) == ("quota", True)
+    # The other course may be asked for with polls of its own.
+    job = jobs.create("batch", directive=parse_directive({"job": "pending"}))
+    assert states(jobs, job, 2, {"job": "complete", "polls": 2}) == [JobState.IN_PROGRESS] * 2
+    assert states(jobs, job, 1) == [JobState.COMPLETED]
+
+
+def test_pending_alone_holds_a_job_from_the_request_that_carries_it() -> None:
+    """Given on a status request, `pending` alone holds the job from that request on, whatever
+    it was heading for."""
+    jobs = board()
+    job = jobs.create("batch")
+    assert states(jobs, job, 1, {"job": "pending"}) == [JobState.IN_PROGRESS]
+    assert states(jobs, job, 3) == [JobState.IN_PROGRESS] * 3
+    assert states(jobs, job, 1, {"job": "expire"}) == [JobState.EXPIRED]
+    # A job heading for an ending, with polls to come, is held by it in the same way.
+    job = jobs.create("batch", directive=parse_directive({"job": "fail", "polls": 3}))
+    assert states(jobs, job, 1, {"job": "pending"}) == [JobState.IN_PROGRESS]
+    assert states(jobs, job, 4) == [JobState.IN_PROGRESS] * 4
+    assert job.destination is None
+
+
+def test_a_count_or_a_time_on_a_held_job_is_waited_for_and_the_job_stays_held() -> None:
+    """`polls` and `pending_ms` keep their meaning on a job that is heading nowhere: the job
+    waits for them as any other does, and when they are spent it is heading nowhere still."""
+    clock = Clock(10.0)
+    jobs = board(clock)
+    job = jobs.create("batch", directive=parse_directive({"job": "pending"}))
+    assert states(jobs, job, 1, {"job": "pending", "polls": 2}) == [JobState.IN_PROGRESS]
+    assert (job.polls_left, job.destination) == (1, None)
+    assert states(jobs, job, 3) == [JobState.IN_PROGRESS] * 3
+    asked = {"job": "pending", "pending_ms": 500}
+    assert states(jobs, job, 1, asked) == [JobState.IN_PROGRESS]
+    assert (job.ready_at, job.destination) == (10.5, None)
+    clock.advance(60)
+    assert states(jobs, job, 2) == [JobState.IN_PROGRESS] * 2
+
+
+def test_a_held_job_can_be_cancelled_and_still_expires() -> None:
+    """A cancel ends a job that no directive would, and so does an expiry time the board was
+    given."""
+    jobs = board()
+    job = jobs.create("batch", directive=parse_directive({"job": "pending"}))
+    assert states(jobs, job, 3) == [JobState.IN_PROGRESS] * 3
+    assert jobs.cancel(job).state is JobState.CANCELLING
+    assert states(jobs, job, 1) == [JobState.CANCELLED]
+    wall = Clock(1_000)
+    jobs = board(wall=wall)
+    job = jobs.create("batch", directive=parse_directive({"job": "pending"}), expires_at=2_000)
+    assert states(jobs, job, 2) == [JobState.IN_PROGRESS] * 2
+    wall.advance(1_000)
+    assert states(jobs, job, 1) == [JobState.EXPIRED]
 
 
 def test_polls_alone_means_nothing() -> None:
@@ -264,7 +322,7 @@ def test_a_job_counts_its_looks_and_one_nobody_asked_about_has_none() -> None:
     jobs = board()
     job = jobs.create("video", payload={"prompt": "a cat"})
     assert job.looks == 0
-    jobs.look(job, parse_directive({"job": "pending"}))
+    jobs.look(job, parse_directive({"job": "complete", "polls": 1}))
     assert (job.looks, job.state) == (1, JobState.IN_PROGRESS)
     jobs.look(job)
     assert (job.looks, job.state) == (2, JobState.COMPLETED)

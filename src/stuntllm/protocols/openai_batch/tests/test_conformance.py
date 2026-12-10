@@ -111,6 +111,29 @@ def test_polling_finds_a_pending_batch_in_progress_for_the_polls_asked(
         client.close()
 
 
+def test_a_pending_with_no_polls_and_no_time_holds_a_batch_until_a_request_ends_it(
+    openai_client: OpenAI,
+) -> None:
+    """`job=pending` alone: the batch is `validating` right after its create, and `in_progress`
+    on every request that asks for it, with the same directive and with none, until a request
+    gives it another course. A held batch can be cancelled like any other."""
+    held = {"x-stuntllm": "job=pending"}
+    batch = create(openai_client, chat_line("request-1", "Held!"), extra_headers=held)
+    assert batch.status == "validating"
+    ask = openai_client.batches.retrieve
+    assert [ask(batch.id).status for _ in range(5)] == ["in_progress"] * 5
+    assert [ask(batch.id, extra_headers=held).status for _ in range(3)] == ["in_progress"] * 3
+    done = ask(batch.id, extra_headers={"x-stuntllm": "job=complete"})
+    assert (done.status, done.request_counts.completed) == ("completed", 1)
+    (written,) = read(openai_client, done.output_file_id)
+    completion = openai.types.chat.ChatCompletion.model_validate(written["response"]["body"])
+    assert completion.choices[0].message.content == "Held!"
+    other = create(openai_client, chat_line("request-2"), extra_headers=held)
+    assert ask(other.id).status == "in_progress"
+    assert openai_client.batches.cancel(other.id).status == "cancelling"
+    assert ask(other.id).status == "cancelled"
+
+
 def test_a_directive_on_one_request_decides_what_that_request_finds(openai_client: OpenAI) -> None:
     batch = create(
         openai_client,

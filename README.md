@@ -138,7 +138,7 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
 | `tag` | `""` | Any label the request log keeps with the request. |
 | `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](#jobs-batches-files-video-and-asynchronous-calls). |
-| `polls`, `pending_ms` | `0`, `0`; `1` poll with `pending` | How many status requests find the job still in progress, and for how long at least. |
+| `polls`, `pending_ms` | `0`, `0`; `1` poll for `pending` with a time alone | How many status requests find the job still in progress, and for how long at least. `pending` with neither holds the job until a later directive gives it another course. |
 | `job_error` | the mock's own text | What a failed job says. |
 
 With `cache: "auto"`, the request's prompt is counted one token per 4 bytes of its canonical
@@ -422,10 +422,16 @@ states. A test moves it along with the `job`, `polls` and `pending_ms` keys, on 
 that creates it or on any request that asks for it afterwards. With no directive a job
 completes on the first request that asks for it.
 
-- `job: "complete"`, `"fail"` or `"expire"` is where the job is heading; `"pending"` keeps it
-  in progress.
+- `job: "complete"`, `"fail"` or `"expire"` is where the job is heading. With no `polls` and
+  no `pending_ms`, it gets there on the first request that asks for it.
+- `job: "pending"` with neither `polls` nor `pending_ms` holds the job: every request that
+  asks for it finds it in progress, however many there are and whether they carry the same
+  directive again, until a later directive gives it another course or it is cancelled. An
+  OpenAI batch created this way is `validating` and then `in_progress` on every status
+  request, until one carries `job: "complete"`, `"fail"` or `"expire"`.
 - `polls` is how many status requests find it still in progress; `pending_ms` is how long at
-  least. With neither, a job that is asked to end does so on the first request that asks.
+  least. A job waits for both and then ends where it is heading; one that `pending` alone
+  holds is heading nowhere, so it waits for them and stays in progress.
 - A cancel or stop request is answered with the job on its way to cancelled; the next request
   that asks for it finds it cancelled.
 - `job_error` is what a failed job says. Without it each codec has its own text.

@@ -13,7 +13,9 @@ cancelled. Two things move it:
 - time. Once its polls and its time are spent a job becomes what it was heading for, and one
   still in progress at its expiry time expires.
 
-With no directive a job completes on the first request that asks for it.
+With no directive a job completes on the first request that asks for it. A `pending` with
+neither `polls` nor `pending_ms` holds a job: it stays in progress until a later directive
+gives it another course or it is cancelled.
 
 Files are state too: an upload is kept and can be read back until it expires or is deleted.
 """
@@ -69,8 +71,10 @@ class Job:
     created_at: int
     """When the job was created, in seconds since the epoch."""
     state: JobState = JobState.IN_PROGRESS
-    destination: JobState = JobState.COMPLETED
-    """Where the job is heading while it is in progress."""
+    destination: JobState | None = JobState.COMPLETED
+    """Where the job is heading while it is in progress. None when it is heading nowhere, which
+    a `pending` with neither `polls` nor `pending_ms` makes of it: nothing then ends it but a
+    directive, a cancel or its expiry time."""
     polls_left: int = 0
     """How many more status requests find the job in progress."""
     ready_at: float | None = None
@@ -160,8 +164,9 @@ class JobBoard:
         """One status request's view of a job: what a directive does to it, then what time has.
 
         A job still in progress is shown in progress while it has polls left. Once they are
-        spent, and its time has come, it becomes what it was heading for. A job that is still in
-        progress at its expiry time expires, and one that was asked to cancel is cancelled.
+        spent, and its time has come, it becomes what it was heading for; one that is heading
+        nowhere stays. A job that is still in progress at its expiry time expires, and one that
+        was asked to cancel is cancelled.
         """
         job.looks += 1
         if job.state is JobState.IN_PROGRESS:
@@ -170,7 +175,9 @@ class JobBoard:
                 self._enter(job, JobState.EXPIRED)
             elif job.polls_left > 0:
                 job.polls_left -= 1
-            elif job.ready_at is None or self._clock() >= job.ready_at:
+            elif job.destination is not None and (
+                job.ready_at is None or self._clock() >= job.ready_at
+            ):
                 self._enter(job, job.destination)
         elif job.state is JobState.CANCELLING:
             self._enter(job, JobState.CANCELLED)
@@ -205,9 +212,14 @@ class JobBoard:
         if job.course == course:
             return
         job.course = course
-        if directive.job == "pending":
-            # Not done yet: the job keeps its course, and stays in progress for one more look
-            # unless the directive says how many or how long.
+        if directive.job == "pending" and directive.polls is None and directive.pending_ms is None:
+            # A pending with neither a count nor a time holds the job: it heads nowhere, so it
+            # stays in progress until a directive gives it another course or it is cancelled.
+            job.destination = None
+            polls = 0
+        elif directive.job == "pending":
+            # Not done yet: the job keeps where it was heading. It stays in progress for the
+            # count and until the time; a time alone comes with one look.
             polls = 1 if directive.polls is None else directive.polls
         else:
             job.destination = STATE_OF[directive.job]

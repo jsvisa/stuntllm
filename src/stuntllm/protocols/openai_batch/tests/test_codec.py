@@ -363,8 +363,10 @@ def test_a_directive_on_a_poll_decides_what_the_poll_finds() -> None:
     batch = create(codec, chat_line("a"), directive={"job": "pending", "polls": 50})
     assert retrieve(codec, batch, {"job": "complete"})["status"] == "completed"
     batch = create(codec, chat_line("a"), directive={"job": "pending", "polls": 50})
+    # `pending` alone on a poll holds the batch from there on, until a request says how it ends.
     assert retrieve(codec, batch, {"job": "pending"})["status"] == "in_progress"
-    assert retrieve(codec, batch)["status"] == "completed"
+    assert retrieve(codec, batch)["status"] == "in_progress"
+    assert retrieve(codec, batch, {"job": "complete"})["status"] == "completed"
 
 
 def test_a_failed_batch_says_why() -> None:
