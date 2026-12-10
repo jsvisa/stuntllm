@@ -68,6 +68,47 @@ change should change it here first.
 | Tests | In each sub-package (`tests/` beside the codec), run against the server in the test process over a loopback socket. `socket` refuses anything that is not loopback for the whole suite. | The design's tree puts them there, and a suite that cannot reach a provider cannot send it a request. |
 | Counting tokens | Anthropic's `count_tokens` and Bedrock's `count-tokens` answer the directive's `input` (the whole prompt with `cache: "auto"`). | The mock has no tokenizer; a fixed default keeps the two endpoints consistent with the message's own usage. |
 
+## Decisions taken in phase 2
+
+Phase 2 added Gemini / Vertex, Azure OpenAI, the OpenAI-compatible providers, images, audio,
+rerank, Bedrock's embeddings, the usage that is not counted in tokens, rate-limit headers and
+blocks in a chosen order. Each row settles something the design left open, in the manner of
+the rows of phase 1.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Libraries of phase 2 | `gemini_compat` holds the `generateContent` shape, and `gemini` and `vertex_ai` are codecs of a few lines around it. `bedrock_runtime.families` names, by a model's id, the library module that reads another family's body through `InvokeModel`: `bedrock_embeddings`, `bedrock_images`. | The shape is one and the routes are two, as Converse and InvokeModel are two codecs. A family served through another codec's route is a library module, because a codec imports no other codec. |
+| An image among the blocks | `blocks` lists a `{"type": "image"}` block. The plan carries it as an `ImageBlock`, and a codec sends it only where its answer can hold a picture: Gemini and Vertex AI, as an `inlineData` part. | The design lists a binary block among a plan's content. The other text protocols have nowhere to put one, as Chat Completions has nowhere for reasoning text. |
+| A model's path | A route's parameter is the model's whole segment (`gemini-2.5-flash:generateContent`). The codec splits it at the last colon, and refuses what names no method it serves. | A path parameter is one segment, and the method is part of it. |
+| Gemini's streams | `streamGenerateContent?alt=sse` is server-sent events. Without `alt=sse` it is one JSON array, written as it is made; an in-stream error closes the array as its last item. Only the last answer of a stream carries the usage. | Both framings are what the APIs answer. Whether the answers before the last carry a usage depends on the model, and a client that reads the last one is right on every model. |
+| Gemini's content filter | Two shapes, chosen by the directive. With `output: 0` the prompt was blocked: the answer is a `promptFeedback` object and no candidate. Otherwise one candidate ends with `SAFETY`. | Both are what the API answers, and a client handles them differently: `candidates` is absent in one. Whether anything was generated tells them apart, and `output` already says it. |
+| Gemini's usage | `promptTokenCount` is `input`, `cachedContentTokenCount` is `cache_read`, `thoughtsTokenCount` is `reasoning`, and `candidatesTokenCount` is the rest of `output`. No cache write is reported. | Reasoning is part of the output in a directive and a count of its own at Google. The implicit cache is not written by a request, so the answer has no field for `cache_write`. |
+| A marker in Gemini | The last turn whose role is `user`, names a tool, or is missing; else the request's `labels`. | A turn's role may be left out, and a tool's result is the user's side of the conversation. |
+| A thought in Gemini | Answered only when the request asks to include thoughts, under either spelling of the field: `includeThoughts`, and `include_thoughts`, which the official SDK writes. The first part of a thought carries its signature. | A thought is in the answer only when asked for, as at the provider, and the mock must read what real clients send. |
+| Embeddings at Google | A vector is 768 long, and 3072 for `gemini-embedding-*`, unless the request asks for less. The embeddings answers carry `usageMetadata` with the prompt's tokens. Vertex AI's `predict` reports `billableCharacterCount`: `characters`, else as many as the texts hold. | The lengths are the models' defaults. `predict` is billed by characters and has no field for tokens, and a `0` would read as a free request. |
+| Azure OpenAI | One codec over `openai_compat`, adding the content filter results, the errors and the headers. `api-version` is required, and the deployment is the model. | Azure's bodies are OpenAI's; only those are its own. |
+| OpenAI-compatible providers | A provider is a profile: the facts in which it differs from OpenAI, and its path prefix. DeepSeek is the one profile. | What a gateway sees of a difference is in the usage and the errors. A profile holds those and nothing else, so another provider is another entry. |
+| Bedrock's other families | Titan and Cohere embeddings, Titan Image Generator and Nova Canvas answer through `InvokeModel`, in one body and never as a stream. | One route serves every model, and the model's id says which body. |
+| A filter with nowhere to say it | Where an answer has no stop reason (an image, a sound), a content filter is the provider's own error. Where the answer has neither (embeddings, rerank), it is sent as if nothing was asked. | An error is the closest a provider comes to refusing such an answer. An invented field would be a shape the provider never sends. |
+| Usage beyond token counts | `images`, `image_tokens`, `seconds`, `characters` and `search_units` are in the directive and in the plan. A codec encodes each one it has a field for, and the request log keeps each one that is set. | The same directive means the same on every protocol. A codec with no field for a measure leaves it out rather than inventing one. |
+| Rate-limit headers | A codec lists its provider's headers by what they limit. A directive's `rate_limits` replaces their values, and a protocol that reports none lists none. | The names are the provider's and the meaning is shared, so one key serves every protocol. |
+| Files in a request | An inline file is replaced by its type and its size wherever it sits: a `data:` URL, or base64 or a byte array under a key that holds a file. A form keeps its fields, and its files by type and size. | The log never records a file's bytes, and a prompt that carries a picture counts the same whatever the picture holds. |
+| Samples of a length the model decides | A sample writes such a list as `["<any length>"]`. A stop reason in camel case is checked exactly, as one in snake case already was. | A vector's length is the model's, so a sample of it documents a shape and not a length. `finishReason` is the one string a client branches on. |
+| The SDK fixtures and credentials | The Google SDK is given an API key. For Vertex AI it is used in express mode, with a variable set that stops it looking for a client certificate on the machine, and a test records that no lookup happens. | The tests have no credential and must not look for one. Given no key, the SDK searches the environment and then the machine. |
+
+Status of phase 2's fidelity: **still no sample is recorded from a real provider.** The shapes
+of phase 2 come from each provider's documentation as it was known and from what the SDKs
+model. The SDKs' parsers and clients settled four shapes:
+
+- the official Google SDK writes `includeThoughts` in snake case in a request, and the codec
+  reads both spellings;
+- an error inside a Gemini stream is one `data:` line whose JSON is an `error` object, which
+  is the shape the SDK raises an error for;
+- Vertex AI nests an embedding request's settings under `embedContentConfig`, in `embedContent`
+  as in `batchEmbedContents`, where the Gemini API puts them beside the content;
+- an image edit and a transcription are multipart forms whose files the SDK sends with a name
+  and a type, which is what the log keeps of them.
+
 ## Protocols
 
 Text:
@@ -172,6 +213,7 @@ stuntllm/
     openai_compat/    # shared library for the OpenAI-shaped family
     anthropic_compat/ # shared library for the Anthropic-shaped family
     bedrock_runtime/  # shared library for Bedrock: routes, SigV4, errors, framing
+    gemini_compat/    # shared library for the Gemini generateContent shape
     anthropic_messages/
       codec.py
       samples/
@@ -181,6 +223,15 @@ stuntllm/
     openai_embeddings/
     bedrock_converse/
     bedrock_invoke/
+    gemini/
+    vertex_ai/
+    azure_openai/
+    openai_compatible/
+    openai_images/
+    openai_audio/
+    rerank/
+    bedrock_rerank/
+    bedrock_embeddings/  # library modules of bedrock_invoke's families, as bedrock_images/
     ...
   server.py           # builds the ASGI app from the registry
   cli.py
