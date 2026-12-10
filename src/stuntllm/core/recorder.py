@@ -3,6 +3,9 @@
 The log lives in process memory and keeps the last `capacity` requests. A credential header is
 never written to it: its value is replaced the moment the request is read, so no credential
 value is ever held here, not even between a request's arrival and its answer.
+
+A binary body, such as an uploaded file, is kept as its size and its content type, never as its
+content.
 """
 
 from __future__ import annotations
@@ -14,7 +17,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from stuntllm.core import formdata
 from stuntllm.core.directives import Resolved
+from stuntllm.core.formdata import FORM_DATA, media_type
 from stuntllm.core.usage import Usage
 
 REDACTED = "<redacted>"
@@ -59,6 +64,75 @@ def sanitize_headers(headers: Sequence[tuple[str, str]]) -> dict[str, str]:
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+TEXTUAL_TYPES = frozenset(
+    {
+        "application/json",
+        "application/graphql",
+        "application/x-ndjson",
+        "application/x-www-form-urlencoded",
+    }
+)
+"""Content types whose body is text or JSON by definition, besides `text/*` and `*+json`."""
+
+
+def is_binary(content_type: str | None) -> bool:
+    """Whether a body of this content type is binary: the log keeps its size and its type,
+    never its content.
+
+    A type that says text or JSON keeps the content, and so does a missing one. Everything
+    else is taken for an upload: an image, audio, a file, or the multipart body a file came in.
+    """
+    media = media_type(content_type)
+    if not media:
+        return False
+    return not (media in TEXTUAL_TYPES or media.startswith("text/") or media.endswith("+json"))
+
+
+def binary_body(content_type: str | None, body: bytes) -> dict[str, Any]:
+    """What the log keeps of a binary body.
+
+    A multipart body is read part by part: a field keeps its text, and a file only its name,
+    its size and its content type. Any other binary body is its size and its content type.
+    """
+    media = media_type(content_type)
+    if media == FORM_DATA:
+        try:
+            return {
+                "content_type": media,
+                "parts": [_kept(part) for part in formdata.read(content_type, body)],
+            }
+        except ValueError:
+            pass  # Not a readable multipart body: it is kept like any other binary one.
+    return {"size": len(body), "content_type": media}
+
+
+def _kept(part: formdata.Part) -> dict[str, Any]:
+    if part.is_file:
+        return {
+            "name": part.name,
+            "filename": part.filename,
+            "content_type": part.content_type,
+            "size": len(part.data),
+        }
+    return {"name": part.name, "value": part.text}
+
+
+def _binary_body(body: bytes, content_type: str | None, *, limit: int) -> dict[str, Any]:
+    """A binary body for the log: its size and its type, and its parts when it is small
+    enough to read and not cut."""
+    summary = {"size": len(body), "content_type": media_type(content_type)}
+    if len(body) <= limit:
+        summary = binary_body(content_type, body)
+    return {"body": summary, "body_bytes": len(body), "truncated": False}
+
+
+def _content_type(headers: Sequence[tuple[str, str]]) -> str | None:
+    for name, value in headers:
+        if name.lower() == "content-type":
+            return value
+    return None
 
 
 @dataclass(frozen=True)
@@ -132,7 +206,7 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body),
+            **self._bounded_body(body, _content_type(headers)),
         )
 
     def finish(
@@ -185,8 +259,11 @@ class Recorder:
         with self._lock:
             return len(self._entries)
 
-    def _bounded_body(self, body: bytes) -> dict[str, Any]:
-        """The body as the log keeps it: parsed JSON when it is small enough, else text."""
+    def _bounded_body(self, body: bytes, content_type: str | None = None) -> dict[str, Any]:
+        """The body as the log keeps it: size and type for a binary one, else parsed JSON when
+        it is small enough, else text."""
+        if is_binary(content_type):
+            return _binary_body(body, content_type, limit=self.body_limit)
         if len(body) > self.body_limit:
             return {
                 "body": body[: self.body_limit].decode("utf-8", "replace"),

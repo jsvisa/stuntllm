@@ -42,3 +42,12 @@ class Usage(BaseModel):
             + self.cache_write_tokens
             + self.output_tokens
         )
+
+
+class MediaUsage(Usage):
+    """The usage of an answer that is metered in seconds rather than in tokens: a generated
+    video. It counts no tokens by default, and `seconds` is how long the video is."""
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    seconds: int = Field(default=0, ge=0)

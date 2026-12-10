@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from stuntllm.core import models
 from stuntllm.core.directives import Channel, Directive, iteration_usage
 from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
-from stuntllm.core.usage import Usage
+from stuntllm.core.usage import MediaUsage, Usage
 
 DELTA_SIZE = 4
 """How many characters a stream puts in one text or argument delta."""
@@ -127,6 +127,12 @@ class RequestDescription(BaseModel):
     body_markers: tuple[Any, ...] = ()
     """The places of the body a marker may sit in, most specific first: the last user turn,
     then the request's metadata. Each is a JSON value; its strings are searched."""
+    carries_tokens: bool = True
+    """Whether the answer carries token usage. A job's status, a list or a file's bytes carry
+    none, so the request log keeps no usage for them."""
+    seconds: int = Field(default=0, ge=0)
+    """How many seconds of media the answer stands for, such as a generated video's length. Such
+    an answer is metered in seconds, so it carries no tokens."""
 
 
 class ResponsePlan(BaseModel):
@@ -161,6 +167,24 @@ def token_hex() -> str:
 def pieces(text: str, size: int = DELTA_SIZE) -> list[str]:
     """`text` cut into the deltas a stream sends it in."""
     return [text[at : at + size] for at in range(0, len(text), size)]
+
+
+def counted_usage(directive: Directive, request: RequestDescription) -> Usage:
+    """The usage of an answer as its directive counts it.
+
+    An answer that stands for seconds of media is metered in those seconds and carries no
+    tokens; any other carries the directive's token counts.
+    """
+    if request.seconds:
+        return MediaUsage(seconds=request.seconds)
+    input_tokens, output_tokens, cache_read, cache_write = iteration_usage(directive)
+    return Usage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        reasoning_tokens=directive.reasoning,
+    )
 
 
 class _Unset:
@@ -216,14 +240,7 @@ def build_plan(
             fault = Fault(kind=kind, delay_ms=DEFAULT_DELAY_MS[kind] if delay is None else delay)
 
     if usage is None:
-        input_tokens, output_tokens, cache_read, cache_write = iteration_usage(directive)
-        usage = Usage(
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cache_read_tokens=cache_read,
-            cache_write_tokens=cache_write,
-            reasoning_tokens=directive.reasoning,
-        )
+        usage = counted_usage(directive, request)
     return ResponsePlan(
         request=request,
         directive=directive,

@@ -52,6 +52,9 @@ class Channel(StrEnum):
 Count = Annotated[int, Field(strict=True, ge=0)]
 """A token count or a duration: a whole number, not negative."""
 
+JobStep = Literal["complete", "fail", "expire", "pending"]
+"""What the `job` key says about asynchronous work: how it ends, or that it is not done yet."""
+
 
 class DirectiveError(ValueError):
     """A directive that could not be read. `channel` says where it was."""
@@ -97,6 +100,10 @@ class Directive(BaseModel):
     `retry_after` the 429's `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on`
     the labels a fault applies to and `fail_times` how many requests it applies to. `tag` is
     any label the request log keeps with the request.
+
+    Asynchronous work: `job` says how a job ends (`complete`, `fail`, `expire`) or that it is
+    not done yet (`pending`); `polls` and `pending_ms` how long it stays in progress, by status
+    requests or by time; `job_error` what a failed job says.
     """
 
     model_config = models.STRICT
@@ -119,6 +126,11 @@ class Directive(BaseModel):
     fail_on: tuple[str, ...] = ()
     fail_times: Count = 0
 
+    job: JobStep | None = None
+    polls: Count | None = None
+    pending_ms: Count | None = None
+    job_error: str = ""
+
     tag: str = ""
 
     def to_json(self) -> dict[str, Any]:
@@ -140,6 +152,10 @@ class Directive(BaseModel):
             "delay_ms": self.delay_ms,
             "fail_on": list(self.fail_on),
             "fail_times": self.fail_times,
+            "job": self.job,
+            "polls": self.polls,
+            "pending_ms": self.pending_ms,
+            "job_error": self.job_error,
             "tag": self.tag,
         }
 
@@ -392,6 +408,7 @@ __all__ = [
     "Directive",
     "DirectiveError",
     "Iteration",
+    "JobStep",
     "Resolved",
     "ToolCall",
     "iteration_usage",
