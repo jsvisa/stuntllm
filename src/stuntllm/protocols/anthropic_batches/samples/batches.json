@@ -1,0 +1,759 @@
+{
+  "protocol": "anthropic_batches",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.claude.com/en/api/messages/batches",
+    "pinned": false,
+    "note": "Written from Anthropic's published Message Batches documentation as it was known on 2026-12-10, and from the anthropic SDK's models. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples."
+  },
+  "samples": [
+    {
+      "name": "ended_with_its_results",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "custom_id": "req-2",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"no\", \"fault\": \"429\"}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 2,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "ended",
+              "request_counts": {
+                "processing": 0,
+                "succeeded": 1,
+                "errored": 1,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": "2026-12-10T08:00:10.000Z",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/x-ndjson",
+            "lines": [
+              {
+                "custom_id": "req-1",
+                "result": {
+                  "type": "succeeded",
+                  "message": {
+                    "id": "msg_abc123",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-5",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Hello!"
+                      }
+                    ],
+                    "stop_reason": "end_turn",
+                    "stop_sequence": null,
+                    "usage": {
+                      "input_tokens": 9,
+                      "cache_creation_input_tokens": 0,
+                      "cache_read_input_tokens": 0,
+                      "output_tokens": 12
+                    }
+                  }
+                }
+              },
+              {
+                "custom_id": "req-2",
+                "result": {
+                  "type": "errored",
+                  "error": {
+                    "type": "rate_limit_error",
+                    "message": "This request would exceed your organization's rate limit."
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "msgbatch_abc123",
+                  "type": "message_batch",
+                  "processing_status": "ended",
+                  "request_counts": {
+                    "processing": 0,
+                    "succeeded": 1,
+                    "errored": 1,
+                    "canceled": 0,
+                    "expired": 0
+                  },
+                  "ended_at": "2026-12-10T08:00:10.000Z",
+                  "created_at": "2026-12-10T08:00:00.000Z",
+                  "expires_at": "2026-12-11T08:00:00.000Z",
+                  "cancel_initiated_at": null,
+                  "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+                }
+              ],
+              "has_more": false,
+              "first_id": "msgbatch_abc123",
+              "last_id": "msgbatch_abc123"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch_deleted"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_once_then_ended",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          },
+          "directive": {
+            "job": "pending",
+            "polls": 1
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "ended",
+              "request_counts": {
+                "processing": 0,
+                "succeeded": 1,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": "2026-12-10T08:00:10.000Z",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/x-ndjson",
+            "lines": [
+              {
+                "custom_id": "req-1",
+                "result": {
+                  "type": "succeeded",
+                  "message": {
+                    "id": "msg_abc123",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-5",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Hello!"
+                      }
+                    ],
+                    "stop_reason": "end_turn",
+                    "stop_sequence": null,
+                    "usage": {
+                      "input_tokens": 9,
+                      "cache_creation_input_tokens": 0,
+                      "cache_read_input_tokens": 0,
+                      "output_tokens": 12
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          },
+          "directive": {
+            "job": "fail",
+            "job_error": "No capacity."
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "ended",
+              "request_counts": {
+                "processing": 0,
+                "succeeded": 0,
+                "errored": 1,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": "2026-12-10T08:00:10.000Z",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/x-ndjson",
+            "lines": [
+              {
+                "custom_id": "req-1",
+                "result": {
+                  "type": "errored",
+                  "error": {
+                    "type": "api_error",
+                    "message": "No capacity."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "expired",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "ended",
+              "request_counts": {
+                "processing": 0,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 1
+              },
+              "ended_at": "2026-12-10T08:00:10.000Z",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+            }
+          },
+          "directive": {
+            "job": "expire"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/x-ndjson",
+            "lines": [
+              {
+                "custom_id": "req-1",
+                "result": {
+                  "type": "expired"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancelled",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          },
+          "directive": {
+            "job": "pending",
+            "polls": 10
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches/{id}/cancel"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "canceling",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": "2026-12-10T08:00:05.000Z",
+              "results_url": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "ended",
+              "request_counts": {
+                "processing": 0,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 1,
+                "expired": 0
+              },
+              "ended_at": "2026-12-10T08:00:10.000Z",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": "2026-12-10T08:00:05.000Z",
+              "results_url": "/v1/messages/batches/msgbatch_abc123/results"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/x-ndjson",
+            "lines": [
+              {
+                "custom_id": "req-1",
+                "result": {
+                  "type": "canceled"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "no_results_before_the_end",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/messages/batches",
+            "json": {
+              "requests": [
+                {
+                  "custom_id": "req-1",
+                  "params": {
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 1024,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "msgbatch_abc123",
+              "type": "message_batch",
+              "processing_status": "in_progress",
+              "request_counts": {
+                "processing": 1,
+                "succeeded": 0,
+                "errored": 0,
+                "canceled": 0,
+                "expired": 0
+              },
+              "ended_at": null,
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "expires_at": "2026-12-11T08:00:00.000Z",
+              "cancel_initiated_at": null,
+              "results_url": null
+            }
+          },
+          "directive": {
+            "job": "pending",
+            "polls": 10
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/messages/batches/{id}/results"
+          },
+          "response": {
+            "status": 404,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "type": "error",
+              "error": {
+                "type": "not_found_error",
+                "message": "The results you specified could not be found. Please check the identifier and try again."
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/v1/messages/batches/{id}"
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "type": "error",
+              "error": {
+                "type": "invalid_request_error",
+                "message": "Message Batches can only be deleted once they've finished processing. If you'd like to delete an in-progress batch, you must first cancel it."
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

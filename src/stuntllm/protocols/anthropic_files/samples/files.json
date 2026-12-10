@@ -1,0 +1,224 @@
+{
+  "protocol": "anthropic_files",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.claude.com/en/api/files",
+    "pinned": false,
+    "note": "Written from Anthropic's published Files documentation as it was known on 2026-12-10, and from the anthropic SDK's models. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples."
+  },
+  "samples": [
+    {
+      "name": "lifecycle",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "notes.txt",
+              "content_type": "text/plain",
+              "content": "hello\nworld\n"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "file-abc123",
+              "type": "file",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "filename": "notes.txt",
+              "mime_type": "text/plain",
+              "size_bytes": 12,
+              "downloadable": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "type": "file",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "filename": "notes.txt",
+              "mime_type": "text/plain",
+              "size_bytes": 12,
+              "downloadable": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{id}/content"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "text/plain"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/v1/files/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "type": "file_deleted"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{id}"
+          },
+          "response": {
+            "status": 404,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "type": "error",
+              "error": {
+                "type": "not_found_error",
+                "message": "The file you specified could not be found. Please check the identifier and try again."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "expires",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "notes.txt",
+              "content_type": "text/plain",
+              "content": "hello\n",
+              "fields": {
+                "expires_in_seconds": "3600"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "type": "file",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "filename": "notes.txt",
+              "mime_type": "text/plain",
+              "size_bytes": 6,
+              "downloadable": true,
+              "expires_at": "2026-12-10T09:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "listed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "notes.txt",
+              "content_type": "text/plain",
+              "content": "hello\nworld\n"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "request-id"
+            ],
+            "body": {
+              "id": "file-abc123",
+              "type": "file",
+              "created_at": "2026-12-10T08:00:00.000Z",
+              "filename": "notes.txt",
+              "mime_type": "text/plain",
+              "size_bytes": 12,
+              "downloadable": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files",
+            "params": {
+              "limit": "1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "file-abc123",
+                  "type": "file",
+                  "created_at": "2026-12-10T08:00:00.000Z",
+                  "filename": "notes.txt",
+                  "mime_type": "text/plain",
+                  "size_bytes": 12,
+                  "downloadable": true
+                }
+              ],
+              "has_more": false,
+              "next_page": null,
+              "first_id": "file-abc123",
+              "last_id": "file-abc123"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limited",
+      "steps": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files"
+          },
+          "response": {
+            "status": 429,
+            "headers": [
+              "request-id",
+              "retry-after",
+              "anthropic-ratelimit-requests-remaining"
+            ],
+            "body": {
+              "type": "error",
+              "error": {
+                "type": "rate_limit_error",
+                "message": "This request would exceed your organization's rate limit."
+              }
+            }
+          },
+          "directive": {
+            "fault": "429",
+            "retry_after": 7
+          }
+        }
+      ]
+    }
+  ]
+}

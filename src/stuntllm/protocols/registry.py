@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from stuntllm.core.jobs import FileStore
+from stuntllm.protocols.anthropic_batches.codec import AnthropicBatchesCodec
+from stuntllm.protocols.anthropic_files.codec import AnthropicFilesCodec
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
 from stuntllm.protocols.bedrock_converse.codec import BedrockConverseCodec
@@ -26,6 +28,8 @@ def default_codecs() -> Sequence[Codec]:
     files = FileStore()
     return (
         AnthropicMessagesCodec(),
+        AnthropicFilesCodec(),
+        AnthropicBatchesCodec(),
         OpenAIChatCodec(),
         OpenAIResponsesCodec(),
         OpenAIEmbeddingsCodec(),
