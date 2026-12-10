@@ -187,6 +187,39 @@ def cohere_client(server_url: str) -> Iterator[ClientV2]:
         client._client_wrapper.httpx_client.httpx_client.close()  # type: ignore[attr-defined]
 
 
+# --- Google's official SDK (`google-genai`), pointed at the in-process server ---
+
+GENAI_TIMEOUT_MS = 15_000
+
+
+def gemini_sdk(base_url: str, api_version: str = "v1beta") -> Any:
+    """The SDK pointed at the mock, for the Gemini API.
+
+    An API key is passed on purpose. The SDK looks for one in the environment, and then for
+    other credentials, only when it is given none, and these tests look for no credential.
+    """
+    from google import genai
+
+    return genai.Client(
+        api_key=TEST_KEY,
+        http_options={
+            "base_url": base_url,
+            "api_version": api_version,
+            "timeout": GENAI_TIMEOUT_MS,
+        },
+    )
+
+
+@pytest.fixture
+def gemini_client(server_url: str) -> Iterator[Any]:
+    """`google-genai` for the Gemini API, served by the in-process server."""
+    client = gemini_sdk(server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
 SIGV4_IN_FORM = (
     "AWS4-HMAC-SHA256 Credential=AKIASTUNTLLMTEST/20261210/us-east-1/bedrock/aws4_request, "
     "SignedHeaders=host;x-amz-date, Signature=" + "0" * 64

@@ -168,6 +168,8 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
     if isinstance(params, dict) and isinstance(params.get("text"), str):
         params["text"] = f"{params['text']} {marker}"
         return body
+    if _into_google(holder, marker):
+        return body
     queries = holder.get("queries")
     if isinstance(queries, list) and queries and isinstance(queries[0], dict):
         text = queries[0].get("textQuery")
@@ -197,6 +199,45 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
             body["input"] = [*items, marker]
         return body
     raise AssertionError("the sample's request has nowhere to put the marker")
+
+
+def _into_google(holder: dict[str, Any], marker: str) -> bool:
+    """Put the marker where the Gemini shape keeps its text; say whether it found a place.
+
+    A conversation's last turn, the last of a batch's requests and a single `content` each keep
+    it in parts; the last of `predict`'s instances is one string.
+    """
+    turns = holder.get("contents")
+    if isinstance(turns, str):
+        holder["contents"] = f"{turns} {marker}"
+        return True
+    if isinstance(turns, list) and turns and isinstance(turns[-1], dict):
+        _add_text_part(turns[-1], marker)
+        return True
+    requests = holder.get("requests")
+    if isinstance(requests, list) and requests and isinstance(requests[-1], dict):
+        _add_text_part(requests[-1], marker)
+        return True
+    instances = holder.get("instances")
+    if isinstance(instances, list) and instances and isinstance(instances[-1], dict):
+        text = instances[-1].get("content")
+        if isinstance(text, str):
+            instances[-1]["content"] = f"{text} {marker}"
+        return True
+    if isinstance(holder.get("content"), dict):
+        _add_text_part(holder, marker)
+        return True
+    return False
+
+
+def _add_text_part(owner: dict[str, Any], marker: str) -> None:
+    """A text part at the end of the owner's content, or of the owner's own parts."""
+    content = owner.get("content")
+    if isinstance(content, dict):
+        owner = content
+    parts = owner.setdefault("parts", [])
+    if isinstance(parts, list):
+        parts.append({"text": marker})
 
 
 EVENT_STREAM_TYPE = "application/vnd.amazon.eventstream"
