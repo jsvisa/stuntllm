@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -306,7 +306,7 @@ class Resolved:
     `channel` is None when no channel had one: the answer is the fixed default.
     """
 
-    directive: Directive
+    directive: Directive = field(default_factory=Directive)
     channel: Channel | None = None
 
 

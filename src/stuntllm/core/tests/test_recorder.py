@@ -91,7 +91,7 @@ def test_the_log_is_oldest_first_and_reset_clears_it() -> None:
     recorder.reset()
     assert recorder.entries() == []
     logged(recorder, tag="after")
-    assert [entry["id"] for entry in recorder.entries()] == [4]
+    assert [entry["id"] for entry in recorder.entries()] == [1]
 
 
 def test_entries_can_be_narrowed_to_a_tag_or_a_label() -> None:

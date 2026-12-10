@@ -32,6 +32,8 @@ class ErrorKind(StrEnum):
 
     INVALID_REQUEST = "invalid_request"
     """400: the request is malformed."""
+    UNAUTHORIZED = "unauthorized"
+    """401 or 403: the request's credentials are missing or not acceptable."""
     CONTEXT_TOO_LONG = "context_too_long"
     """400: the prompt exceeds the model's context window."""
     RATE_LIMIT = "rate_limit"
@@ -208,17 +210,22 @@ async def answer(
         if fault.kind is FaultKind.SLOW:
             await sleep(fault.delay_ms / 1000)
     if plan.error is not None:
-        response = encoder.error(plan.error, plan.error_message, plan.error_status)
-        await _send(response, connection)
+        retry_after = plan.directive.retry_after if plan.error is ErrorKind.RATE_LIMIT else None
+        response = encoder.error(plan.error, plan.error_message, plan.error_status, retry_after)
+        await connection.start(response.status, _headers(response))
+        await connection.write(response.body)
+        await connection.finish()
         return response.status
     if not plan.request.stream:
         response = encoder.encode(plan)
+        # The declared length is the whole body, so a cut leaves the client short of it.
+        await connection.start(response.status, _headers(response))
         if fault is not None and fault.kind is FaultKind.CUT:
-            await connection.start(response.status, response.headers)
             await connection.write(response.body[: len(response.body) // 2])
             await connection.drop()
         else:
-            await _send(response, connection)
+            await connection.write(response.body)
+            await connection.finish()
         return response.status
     events = [event async for event in encoder.stream(plan)]
     kind = fault.kind if fault is not None else None
@@ -237,7 +244,5 @@ async def answer(
     return 200
 
 
-async def _send(response: Response, connection: Connection) -> None:
-    await connection.start(response.status, response.headers)
-    await connection.write(response.body)
-    await connection.finish()
+def _headers(response: Response) -> Sequence[tuple[str, str]]:
+    return (*response.headers, ("content-length", str(len(response.body))))

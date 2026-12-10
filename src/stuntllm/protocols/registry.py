@@ -1,0 +1,17 @@
+"""Explicit protocol registry: the list of codecs the server serves.
+
+A protocol is registered by adding it here, never by importing it somewhere for its side
+effects. `default_codecs()` is what `stuntllm.server.build_app()` serves when it is given
+nothing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from stuntllm.protocols.base import Codec
+
+
+def default_codecs() -> Sequence[Codec]:
+    """Every protocol this build serves."""
+    return ()

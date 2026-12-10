@@ -45,11 +45,16 @@ class Encoder(Protocol):
         ...
 
     def error(
-        self, kind: ErrorKind, message: str | None = None, status: int | None = None
+        self,
+        kind: ErrorKind,
+        message: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
     ) -> Response:
         """The provider's status, headers and body for an error kind.
 
         `message` replaces the provider's default text (the server uses it to say what was
-        wrong with a request); `status` replaces the kind's default status.
+        wrong with a request); `status` replaces the kind's default status; `retry_after` is
+        the number of seconds a rate-limit answer sends in `retry-after`.
         """
         ...

@@ -176,8 +176,10 @@ class Recorder:
             return [dict(entry) for entry in self._entries if _matches(entry, tag=tag, label=label)]
 
     def reset(self) -> None:
+        """Forget every request; numbering starts again at 1."""
         with self._lock:
             self._entries.clear()
+            self._next_id = 1
 
     def __len__(self) -> int:
         with self._lock:

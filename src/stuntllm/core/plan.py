@@ -122,6 +122,9 @@ class RequestDescription(BaseModel):
     reasoning: ReasoningRequest = Field(default_factory=ReasoningRequest)
     prompt: tuple[PromptPart, ...] = ()
     cache_style: CacheStyle | None = None
+    body_markers: tuple[Any, ...] = ()
+    """The places of the body a marker may sit in, most specific first: the last user turn,
+    then the request's metadata. Each is a JSON value; its strings are searched."""
 
 
 class ResponsePlan(BaseModel):

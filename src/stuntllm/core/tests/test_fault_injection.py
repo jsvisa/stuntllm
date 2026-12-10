@@ -40,7 +40,7 @@ class FakeConnection:
 
 class FakeEncoder:
     def __init__(self) -> None:
-        self.errors: list[tuple[ErrorKind, str | None, int | None]] = []
+        self.errors: list[tuple[ErrorKind, str | None, int | None, int | None]] = []
 
     def encode(self, plan: ResponsePlan) -> Response:
         return Response(status=201, headers=(("content-type", "application/json"),), body=BODY)
@@ -56,9 +56,13 @@ class FakeEncoder:
         return b"ERROR"
 
     def error(
-        self, kind: ErrorKind, message: str | None = None, status: int | None = None
+        self,
+        kind: ErrorKind,
+        message: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
     ) -> Response:
-        self.errors.append((kind, message, status))
+        self.errors.append((kind, message, status, retry_after))
         return Response(status=status or 418, body=kind.value.encode())
 
 
@@ -67,7 +71,9 @@ def send(
     *,
     stream: bool = False,
     failure: Failure | None = None,
-) -> tuple[int, list[tuple[str, object]], list[tuple[ErrorKind, str | None, int | None]]]:
+) -> tuple[
+    int, list[tuple[str, object]], list[tuple[ErrorKind, str | None, int | None, int | None]]
+]:
     """Answer a plan for `fault` over a fake connection: the status and what went out."""
     directive = parse_directive({"fault": fault, "delay_ms": 0}) if fault else Directive()
     description = RequestDescription(protocol="test", stream=stream)
@@ -107,12 +113,12 @@ def test_a_stream_is_started_with_its_stream_headers_then_written_and_finished()
 def test_an_error_is_the_encoders_error_response() -> None:
     status, calls, errors = send("429")
     assert status == 429
-    assert errors == [(ErrorKind.RATE_LIMIT, None, 429)]
+    assert errors == [(ErrorKind.RATE_LIMIT, None, 429, 1)]
     assert calls == [("start", 429), ("write", b"rate_limit"), ("finish", None)]
 
 
 def test_an_error_is_sent_whatever_the_request_streaming() -> None:
-    assert send("500", stream=True)[2] == [(ErrorKind.SERVER_ERROR, None, 500)]
+    assert send("500", stream=True)[2] == [(ErrorKind.SERVER_ERROR, None, 500, None)]
 
 
 def test_the_servers_own_message_reaches_the_error_body() -> None:
@@ -127,7 +133,9 @@ def test_the_servers_own_message_reaches_the_error_body() -> None:
     connection, encoder = FakeConnection(), FakeEncoder()
     status = asyncio.run(answer(plan, encoder, connection))
     assert status == 418
-    assert encoder.errors == [(ErrorKind.INVALID_REQUEST, "the directive could not be read", None)]
+    assert encoder.errors == [
+        (ErrorKind.INVALID_REQUEST, "the directive could not be read", None, None)
+    ]
 
 
 # --- faults ---
@@ -190,7 +198,7 @@ def test_midstream_turns_a_stream_into_the_in_stream_error() -> None:
 def test_midstream_is_a_plain_error_when_the_request_does_not_stream() -> None:
     status, calls, errors = send("midstream")
     assert status == 418
-    assert errors == [(ErrorKind.SERVER_ERROR, None, None)]
+    assert errors == [(ErrorKind.SERVER_ERROR, None, None, None)]
     assert calls[-1] == ("finish", None)
 
 
@@ -204,3 +212,11 @@ def test_a_content_filter_is_a_complete_answer() -> None:
 def test_every_fault_kind_is_covered() -> None:
     for kind in FaultKind:
         assert send(kind.value, stream=True)[0] is not None
+
+
+def test_retry_after_reaches_only_a_rate_limit_answer() -> None:
+    directive = parse_directive({"fault": "429", "retry_after": 7})
+    plan = build_plan(directive, RequestDescription(protocol="test"))
+    encoder = FakeEncoder()
+    asyncio.run(answer(plan, encoder, FakeConnection()))
+    assert encoder.errors == [(ErrorKind.RATE_LIMIT, None, 429, 7)]
