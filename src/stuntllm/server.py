@@ -6,6 +6,8 @@ asks the codec to parse the request. `core` then finds the directive, builds the
 it back through the codec.
 
 It also serves the control endpoints under `/stuntllm`: the request log and its reset.
+
+A WebSocket conversation goes the same way, request by request: the handshake, then each event.
 """
 
 from __future__ import annotations
@@ -13,12 +15,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import parse_qsl
 
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
+from uvicorn.protocols.utils import ClientDisconnected
 
 from stuntllm import __version__
 from stuntllm.core import jsonio
@@ -37,6 +40,7 @@ from stuntllm.core.response import Response
 from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
 from stuntllm.protocols.registry import default_codecs
+from stuntllm.transports import websocket
 
 logger = logging.getLogger("stuntllm")
 
@@ -150,6 +154,38 @@ class AsgiConnection:
                 break
 
 
+class SocketConnection(AsgiConnection):
+    """`core.faults.Connection` for one answer of a WebSocket conversation.
+
+    An answer is a run of events, each one text message. `start` and `finish` do nothing: the
+    conversation goes on after an answer. `drop` and `reset` close the connection underneath
+    the socket, so the client gets no close frame, as it does not when a server goes away.
+    """
+
+    def __init__(self, channel: websocket.Channel) -> None:
+        super().__init__(channel.send, channel.receive)
+        self.channel = channel
+        self.gone = False
+
+    async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None:
+        self.started = True
+
+    async def write(self, data: bytes) -> None:
+        if data:
+            await self.channel.write(data.decode())
+
+    async def finish(self) -> None:
+        return None
+
+    async def drop(self) -> None:
+        self.gone = True
+        await super().drop()
+
+    async def reset(self) -> None:
+        self.gone = True
+        await super().reset()
+
+
 @dataclass(frozen=True)
 class Routed:
     """How a path matched: the route, its path parameters and what came in front of it."""
@@ -218,7 +254,7 @@ class Stuntllm:
         elif kind == "http":
             await self.handle(scope, receive, send)
         elif kind == "websocket":
-            await send({"type": "websocket.close", "code": 1008})
+            await self.converse(scope, receive, send)
 
     # --- one request ---
 
@@ -259,6 +295,13 @@ class Stuntllm:
                     f"{routed.route.path} takes {routed.route.method} only.",
                     allow=routed.route.method,
                 )
+            elif routed.route.socket:
+                status = await _reject(
+                    send,
+                    426,
+                    f"{path} is a WebSocket route: connect with the WebSocket protocol.",
+                    upgrade=True,
+                )
             else:
                 status, outcome = await self._answer(routed, scope, headers, body, connection)
         except ConnectionDroppedError:
@@ -283,6 +326,112 @@ class Stuntllm:
         if self.access_log:
             logger.info("%s %s -> %s", method, path, status or "dropped")
 
+    # --- a WebSocket conversation ---
+
+    async def converse(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """A WebSocket conversation on one of the codecs' socket routes.
+
+        The handshake is the first request, and every event the client sends is another: the
+        same directive is looked for, the same plan is built, and the answer goes out as
+        events with the plan's fault applied. A path no socket route serves is refused.
+        """
+        path = scope.get("path", "")
+        routed = self.route("GET", path)
+        codec = (
+            routed.codec
+            if routed is not None and routed.method_allowed and routed.route.socket
+            else None
+        )
+        channel = websocket.Channel(receive, send)
+        if codec is None or routed is None:
+            await channel.close(websocket.CLOSE_REFUSED)
+            return
+        query = _query(scope)
+        headers = _headers(scope)
+        try:
+            subprotocols = scope.get("subprotocols") or []
+            await channel.accept(subprotocols[0] if subprotocols else None)
+            handshake = _incoming(routed, "GET", query, headers, b"")
+            session = codec.open(handshake)
+            connection = SocketConnection(channel)
+            answered = await self._exchange(
+                codec,
+                routed,
+                path,
+                query,
+                headers,
+                replace(handshake, session=session),
+                connection,
+            )
+            while answered:
+                text = await channel.next()
+                if text is None:
+                    break
+                answered = await self._exchange(
+                    codec,
+                    routed,
+                    path,
+                    query,
+                    headers,
+                    replace(handshake, method="WS", body=text.encode(), session=session),
+                    connection,
+                )
+        except ClientDisconnected:
+            pass  # The client went away: nothing more can be answered.
+
+    async def _exchange(
+        self,
+        codec: Codec,
+        routed: Routed,
+        path: str,
+        query: tuple[tuple[str, str], ...],
+        headers: tuple[tuple[str, str], ...],
+        incoming: IncomingRequest,
+        connection: SocketConnection,
+    ) -> bool:
+        """Answer one request of a socket conversation and log it.
+
+        The handshake is logged as the GET it is, with the status 101; an event as a request
+        of its own. Says whether the socket is still there for the next one.
+        """
+        arrival = self.recorder.start(
+            method=incoming.method,
+            path=path,
+            label=routed.label,
+            protocol=codec.name,
+            headers=headers,
+            body=incoming.body,
+        )
+        status = 0
+        outcome = _Outcome()
+        try:
+            status, outcome = await self._serve(routed, incoming, query, headers, connection)
+        except ClientDisconnected:
+            status = 0  # The client went away before the answer ended.
+        except ConnectionDroppedError:
+            raise
+        except Exception:
+            logger.exception("internal error while answering %s %s", incoming.method, path)
+            status = 500
+            try:
+                await connection.send(codec.error(ErrorKind.SERVER_ERROR))
+            except ClientDisconnected:
+                status = 0
+        finally:
+            if incoming.method == "GET" and status == 200:
+                status = 101
+            self.recorder.finish(
+                arrival,
+                model=outcome.model,
+                stream=outcome.stream,
+                resolved=outcome.resolved,
+                status=status,
+                usage=outcome.usage,
+            )
+        if self.access_log:
+            logger.info("%s %s -> %s", incoming.method, path, status or "dropped")
+        return not connection.gone
+
     async def _answer(
         self,
         routed: Routed,
@@ -292,17 +441,24 @@ class Stuntllm:
         connection: AsgiConnection,
     ) -> tuple[int, _Outcome]:
         """Parse, resolve the directive, build the plan and send it; say what was asked."""
-        codec = routed.codec
         query = _query(scope)
-        incoming = IncomingRequest(
-            method=str(scope["method"]),
-            path=routed.route.path,
-            operation=routed.route.operation,
-            params=routed.params,
-            query=query,
-            headers=headers,
-            body=body,
-        )
+        incoming = _incoming(routed, str(scope["method"]), query, headers, body)
+        return await self._serve(routed, incoming, query, headers, connection)
+
+    async def _serve(
+        self,
+        routed: Routed,
+        incoming: IncomingRequest,
+        query: tuple[tuple[str, str], ...],
+        headers: tuple[tuple[str, str], ...],
+        connection: AsgiConnection,
+    ) -> tuple[int, _Outcome]:
+        """Answer one request, over HTTP or as the events of a socket conversation.
+
+        The codec parses it, `core` finds the directive and builds the plan, and the answer
+        goes back through the codec with the plan's fault applied.
+        """
+        codec = routed.codec
         try:
             description = codec.parse(incoming)
         except RefusedError as refused:
@@ -336,7 +492,7 @@ class Stuntllm:
             directive, description, channel=resolved.channel, failure=failure, usage=usage
         )
         status = await answer(plan, codec, connection)
-        outcome.usage = plan.usage if 0 < status < 400 else None
+        outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
         return status, outcome
 
     def _counted_usage(
@@ -358,25 +514,30 @@ class Stuntllm:
     def route(self, method: str, path: str) -> Routed | None:
         """The route a path names, with any prefix in front of it.
 
-        When more than one route fits, the longer one wins, and among those of one length the
-        one with fewer path parameters. A route that fits but takes another method is returned
-        with `method_allowed` False.
+        When more than one route fits, the longer one wins; among those of one length the one
+        with fewer path parameters, and among those the one with more literal characters. A
+        route that fits but takes another method is returned with `method_allowed` False.
         """
         segments = path_segments(path)
         best: Routed | None = None
-        best_score = (-1, 0)
+        best_score = (-1, 0, 0)
         for codec, route in self.routes:
             pattern = route.segments
             if not pattern or len(pattern) > len(segments):
                 continue
-            params = route.matches(segments[len(segments) - len(pattern) :])
-            if params is None:
-                continue
-            score = (len(pattern), -route.parameters)
-            if score > best_score:
-                prefix = segments[: len(segments) - len(pattern)]
-                best = Routed(codec, route, params, prefix, method == route.method)
-                best_score = score
+            last = len(segments) - len(pattern)
+            # A route with a rest parameter takes the longest suffix it fits, so that what is
+            # in front of it is the label.
+            starts = range(last + 1) if route.rest else (last,)
+            for start in starts:
+                params = route.matches(segments[start:])
+                if params is None:
+                    continue
+                score = (len(pattern), -route.parameters, route.literal)
+                if score > best_score:
+                    best = Routed(codec, route, params, segments[:start], method == route.method)
+                    best_score = score
+                break
         return best
 
     async def _read_body(self, request: Request) -> bytes | None:
@@ -417,10 +578,12 @@ class Stuntllm:
         await _send_bytes(send, 200, jsonio.dumps(body).encode())
 
     def reset(self) -> None:
-        """Forget every request received and every fault spent."""
+        """Forget every request received, every fault spent and every job and file kept."""
         self.recorder.reset()
         self.faults.reset()
         self.prompt_cache.reset()
+        for codec in self.codecs:
+            codec.reset()
 
     def _routes(self) -> list[str]:
         return sorted({f"{route.method} {route.path}" for _, route in self.routes})
@@ -435,6 +598,32 @@ def _is_answered(failure: Failure | None) -> bool:
         return True
     kind = failure.kind
     return not isinstance(kind, ErrorKind) or kind is ErrorKind.CONTENT_FILTER
+
+
+def _is_metered(request: RequestDescription) -> bool:
+    """Whether an answer carries usage the request log keeps: tokens, or seconds of media."""
+    return request.carries_tokens or request.seconds > 0
+
+
+def _incoming(
+    routed: Routed,
+    method: str,
+    query: tuple[tuple[str, str], ...],
+    headers: tuple[tuple[str, str], ...],
+    body: bytes,
+    session: object | None = None,
+) -> IncomingRequest:
+    """One routed request as its codec is given it."""
+    return IncomingRequest(
+        method=method,
+        path=routed.route.path,
+        operation=routed.route.operation,
+        params=routed.params,
+        query=query,
+        headers=headers,
+        body=body,
+        session=session,
+    )
 
 
 def _headers(scope: Scope) -> tuple[tuple[str, str], ...]:
@@ -472,6 +661,7 @@ async def _reject(
     routes: Sequence[str] = (),
     allow: str | None = None,
     close: bool = False,
+    upgrade: bool = False,
 ) -> int:
     """A request the server itself refuses: no codec is involved in these."""
     kind = "not_found" if status == 404 else "invalid_request"
@@ -481,6 +671,8 @@ async def _reject(
     headers: list[tuple[str, str]] = []
     if allow:
         headers.append(("allow", allow))
+    if upgrade:
+        headers.extend((("upgrade", "websocket"), ("connection", "upgrade")))
     if close:
         headers.append(("connection", "close"))
     await _send_bytes(send, status, jsonio.dumps({"error": error}).encode(), headers)

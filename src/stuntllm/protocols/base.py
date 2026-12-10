@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from stuntllm.core import jsonio
+from stuntllm.core import formdata, jsonio
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.response import Response
@@ -20,16 +20,25 @@ from stuntllm.core.response import Response
 
 @dataclass(frozen=True)
 class Route:
-    """One path a codec serves. A `{name}` segment is a parameter, captured by name."""
+    """One path a codec serves. A `{name}` segment is a parameter, captured by name.
+
+    A parameter may be followed by a verb, `{model}:generateContent`, which the segment must
+    end with; and `{name...}`, last, captures the rest of the path, joined by `/`, for an id
+    that has slashes of its own such as an ARN.
+    """
 
     method: str
     path: str
     operation: str
     """What the route does, such as `messages`; the codec tells its methods apart by it."""
+    socket: bool = False
+    """The route is a WebSocket conversation: its GET is a handshake, not a request for a body."""
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/"):
             raise ValueError(f"a route path starts with a slash: {self.path}")
+        if self.socket and self.method != "GET":
+            raise ValueError("a socket route is reached by a GET handshake")
 
     @property
     def segments(self) -> tuple[str, ...]:
@@ -39,27 +48,93 @@ class Route:
     def parameters(self) -> int:
         return sum(1 for segment in self.segments if _is_parameter(segment))
 
+    @property
+    def rest(self) -> bool:
+        """Whether a segment captures the rest of the path."""
+        return self._rest_at >= 0
+
+    @property
+    def _rest_at(self) -> int:
+        """Where in the pattern the rest parameter is, or -1 when there is none."""
+        return next((at for at, segment in enumerate(self.segments) if _is_rest(segment)), -1)
+
+    @property
+    def literal(self) -> int:
+        """How many characters of the pattern are literal. The more there are, the more
+        specific the route, which settles between routes of one length."""
+        return sum(
+            len(segment) if (parameter := _parameter(segment)) is None else len(parameter[1])
+            for segment in self.segments
+        )
+
     def matches(self, segments: Sequence[str]) -> dict[str, str] | None:
         """The path parameters when `segments` is this route, else None."""
         pattern = self.segments
-        if len(pattern) != len(segments):
+        if not pattern or len(segments) < len(pattern):
             return None
-        params: dict[str, str] = {}
-        for expected, actual in zip(pattern, segments, strict=True):
-            if _is_parameter(expected):
-                params[expected[1:-1]] = actual
-            elif expected != actual:
-                return None
-        return params
+        rest = self._rest_at
+        if rest < 0 and len(segments) != len(pattern):
+            return None
+        # The parameter at `split` takes one segment, or everything up to the segments the
+        # pattern ends with when it is a rest parameter.
+        split = rest if rest >= 0 else len(pattern) - 1
+        trailing = len(pattern) - split - 1
+        matched = _match_all(pattern[:split], segments[:split])
+        middle = segments[split : len(segments) - trailing]
+        taken = _capture(pattern[split], "/".join(middle))
+        ended = _match_all(pattern[split + 1 :], segments[len(segments) - trailing :])
+        if matched is None or taken is None or ended is None:
+            return None
+        return {**matched, **taken, **ended}
 
 
 def _is_parameter(segment: str) -> bool:
-    return segment.startswith("{") and segment.endswith("}")
+    return segment.startswith("{") and "}" in segment
+
+
+def _is_rest(segment: str) -> bool:
+    parameter = _parameter(segment)
+    return parameter is not None and parameter[0].endswith("...")
+
+
+def _parameter(segment: str) -> tuple[str, str] | None:
+    """A parameter segment as `(name, the verb that must follow it)`, or None for a literal.
+    A name that ends in `...` captures the rest of the path, which `_is_rest` says."""
+    if not _is_parameter(segment):
+        return None
+    name, _, verb = segment[1:].partition("}")
+    return name, verb
+
+
+def _capture(expected: str, actual: str) -> dict[str, str] | None:
+    """What one segment of the path gives the pattern segment it is matched against."""
+    parameter = _parameter(expected)
+    if parameter is None:
+        return {} if expected == actual else None
+    name, verb = parameter
+    if verb and not actual.endswith(verb):
+        return None
+    return {name.removesuffix("..."): actual[: len(actual) - len(verb)]}
+
+
+def _match_all(pattern: Sequence[str], segments: Sequence[str]) -> dict[str, str] | None:
+    """What the first segments of a path give a run of the pattern, else None."""
+    params: dict[str, str] = {}
+    for expected, actual in zip(pattern, segments, strict=True):
+        captured = _capture(expected, actual)
+        if captured is None:
+            return None
+        params.update(captured)
+    return params
 
 
 @dataclass(frozen=True)
 class IncomingRequest:
-    """One request as the server hands it to the codec: its route is matched, its body read."""
+    """One request as the server hands it to the codec: its route is matched, its body read.
+
+    A request of a WebSocket conversation carries `session`, the state the codec's `open` made
+    for that conversation; the handshake is one too, made before there is any.
+    """
 
     method: str
     path: str
@@ -70,11 +145,20 @@ class IncomingRequest:
     headers: tuple[tuple[str, str], ...]
     """Header names and values, the names lower-cased."""
     body: bytes
+    session: object | None = None
 
     @property
     def json(self) -> dict[str, Any] | None:
         """The body as a JSON object, or None when it is empty or not a JSON object."""
         return jsonio.object_of(self.body)
+
+    @property
+    def form(self) -> tuple[formdata.Part, ...]:
+        """The parts of a `multipart/form-data` body; none for any other body."""
+        content_type = self.header("content-type")
+        if not formdata.is_form(content_type):
+            return ()
+        return formdata.read(content_type, self.body)
 
     def header(self, name: str) -> str | None:
         for key, value in self.headers:
@@ -143,6 +227,19 @@ class Codec:
     ) -> Response:
         """The protocol's status, headers and body for an error kind."""
         raise NotImplementedError
+
+    def open(self, request: IncomingRequest) -> object | None:
+        """The state of one conversation on the codec's socket routes.
+
+        The server calls it once, after the handshake of a socket route is matched, and hands
+        the same object back in the `session` of the handshake and of every event that
+        follows. A codec that serves no socket route has none.
+        """
+        return None
+
+    def reset(self) -> None:
+        """Forget every stateful thing the codec keeps between requests, such as jobs and
+        files. The reset endpoint calls it on every codec."""
 
 
 def json_response(

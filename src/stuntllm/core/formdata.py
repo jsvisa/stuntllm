@@ -49,9 +49,14 @@ def media_type(content_type: str | None) -> str:
     return (content_type or "").partition(";")[0].strip().lower()
 
 
+def is_form(content_type: str | None) -> bool:
+    """Whether a content type says the body is `multipart/form-data`."""
+    return media_type(content_type) == FORM_DATA
+
+
 def boundary_of(content_type: str | None) -> str | None:
     """The boundary a `multipart/form-data` content type names, or None."""
-    if media_type(content_type) != FORM_DATA:
+    if not is_form(content_type):
         return None
     header = Message()
     header["Content-Type"] = content_type or ""
