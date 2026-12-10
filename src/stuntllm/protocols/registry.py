@@ -13,6 +13,7 @@ from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
 from stuntllm.protocols.bedrock_converse.codec import BedrockConverseCodec
 from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
+from stuntllm.protocols.openai_audio.codec import OpenAIAudioCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
 from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
 from stuntllm.protocols.openai_images.codec import OpenAIImagesCodec
@@ -29,4 +30,5 @@ def default_codecs() -> Sequence[Codec]:
         BedrockInvokeCodec(),
         BedrockConverseCodec(),
         OpenAIImagesCodec(),
+        OpenAIAudioCodec(),
     )
