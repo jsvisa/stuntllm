@@ -16,6 +16,7 @@ TOKENS = {
 }
 EVERYTHING = {
     "images": 2,
+    "image_tokens": 640,
     "seconds": 2.5,
     "characters": 120,
     "search_units": 3,
@@ -23,8 +24,8 @@ EVERYTHING = {
 
 
 def test_the_token_counts_are_what_every_text_protocol_reports() -> None:
-    usage = Usage(**EVERYTHING, input_tokens=7)  # type: ignore[arg-type]
-    assert usage.model_dump() == {**TOKENS, "input_tokens": 7}
+    usage = Usage(**EVERYTHING, input_tokens=700)  # type: ignore[arg-type]
+    assert usage.model_dump() == {**TOKENS, "input_tokens": 700}
     assert Usage().to_json() == TOKENS
 
 
@@ -63,6 +64,8 @@ def test_a_fault_costs_what_a_test_says_it_does() -> None:
     "raw",
     [
         {"images": -1},
+        {"image_tokens": "6"},
+        {"image_tokens": 640, "input": 100},
         {"images": "2"},
         {"images": 1.5},
         {"search_units": True},
@@ -96,3 +99,10 @@ def test_the_request_log_keeps_the_measures_that_are_set() -> None:
     entry = recorder.entries()[0]
     assert entry["usage"] == {**TOKENS, "images": 2, "seconds": 2.5}
     assert entry["directive"]["images"] == 2
+
+
+def test_image_tokens_are_the_image_part_of_the_input() -> None:
+    directive = parse_directive({"input": 700, "image_tokens": 640})
+    usage = build_plan(directive, RequestDescription(protocol="test")).usage
+    assert (usage.input_tokens, usage.image_tokens) == (700, 640)
+    assert usage.to_json() == {**TOKENS, "input_tokens": 700, "image_tokens": 640}

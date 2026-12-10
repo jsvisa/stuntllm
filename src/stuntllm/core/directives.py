@@ -129,7 +129,8 @@ class Directive(BaseModel):
     Usage: `input`, `output`, `cache_read`, `cache_write`, `reasoning` are token counts;
     `cache` is `auto` to count the input side from the prompt instead; `iterations` lists the
     inner inferences of a multi-inference answer; `images`, `seconds`, `characters` and
-    `search_units` are what a provider bills without counting tokens. Content: `text` is the
+    `search_units` are what a provider bills without counting tokens; `image_tokens` is the
+    part of the input that was an image, where a provider reports it apart. Content: `text` is the
     reply's text, `thinking` its reasoning, `tool_calls` the calls it makes, in that order;
     `blocks` lists the reply's blocks in the order the test chooses instead. Faults: `fault`
     names an error or a fault, `retry_after` the 429's `retry-after` seconds, `delay_ms` the
@@ -148,6 +149,7 @@ class Directive(BaseModel):
     cache: Literal["auto"] | None = None
     iterations: tuple[Iteration, ...] = ()
     images: Count = 0
+    image_tokens: Count = 0
     seconds: Seconds = 0
     characters: Count = 0
     search_units: Count = 0
@@ -167,14 +169,19 @@ class Directive(BaseModel):
     rate_limits: RateLimits = Field(default_factory=RateLimits)
 
     @model_validator(mode="after")
-    def _blocks_replace_the_shorthand(self) -> Directive:
-        """`blocks` is the whole content: it may not be combined with the keys it replaces."""
+    def _keys_agree(self) -> Directive:
+        """`blocks` is the whole content, and the image tokens are part of the input."""
         shorthand = {"text", "thinking", "tool_calls"} & self.model_fields_set
         if self.blocks and shorthand:
             raise ValueError(
                 "blocks cannot be combined with "
                 + ", ".join(sorted(shorthand))
                 + ": it lists the whole content"
+            )
+        if self.cache is None and self.image_tokens > self.input:
+            raise ValueError(
+                f"image_tokens cannot exceed input ({self.image_tokens} > {self.input}): "
+                "the image tokens are part of the input"
             )
         return self
 
@@ -190,6 +197,7 @@ class Directive(BaseModel):
             "cache": self.cache,
             "iterations": [iteration.model_dump() for iteration in self.iterations],
             "images": self.images,
+            "image_tokens": self.image_tokens,
             "seconds": self.seconds,
             "characters": self.characters,
             "search_units": self.search_units,

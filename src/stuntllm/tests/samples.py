@@ -85,7 +85,16 @@ def run_sample(
     assert source["pinned"] is False, source
     sample = next(item for item in document["samples"] if item["name"] == sample_name)
     body = with_marker(sample["request"], sample["directive"])
-    response = http.post(sample.get("path", path), json=body, headers=headers)
+    files = body.pop("files", None)
+    if files is None:
+        response = http.post(sample.get("path", path), json=body, headers=headers)
+    else:
+        response = http.post(
+            sample.get("path", path),
+            data=body,
+            files={name: _upload(spec) for name, spec in files.items()},
+            headers=headers,
+        )
     expected = sample.get("response")
     if expected is not None:
         assert response.status_code == expected["status"], response.text
@@ -93,8 +102,30 @@ def run_sample(
             assert header in response.headers, f"header {header} is missing from {response.headers}"
         if "body" in expected:
             assert_shape(response.json(), expected["body"])
+        if "text" in expected:
+            assert response.text == expected["text"], response.text
+        if "content_type" in expected:
+            assert response.headers["content-type"].startswith(expected["content_type"])
+        if "magic" in expected:
+            assert response.content.startswith(expected["magic"].encode("latin-1"))
     if "stream" in sample:
         assert_stream_shape(response, sample["stream"])
+
+
+def _upload(spec: dict[str, str]) -> tuple[str, bytes, str]:
+    """A file of a multipart sample: the fixed file it names, under the name and type it gives."""
+    from stuntllm.transports import samples
+
+    found = (
+        samples.audio(spec["sample"])
+        if spec["sample"].startswith("audio")
+        else samples.image(spec["sample"])
+    )
+    return (
+        spec.get("filename", found.name),
+        found.data,
+        spec.get("content_type", found.content_type),
+    )
 
 
 def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str, Any]:
@@ -105,6 +136,9 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
         holder = holder["converse"]
     messages = holder.get("messages")
     marker = json_marker(directive)
+    if isinstance(holder.get("prompt"), str):
+        holder["prompt"] = f"{holder['prompt']} {marker}"
+        return body
     if isinstance(messages, list) and messages:
         last = messages[-1]
         content = last.get("content") if isinstance(last, dict) else None
