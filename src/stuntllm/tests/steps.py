@@ -3,7 +3,8 @@
 A sample here is a list of steps where `samples.run_sample` runs one request. Each step sends
 its request and checks the answer against the documented shape the same way. A later step names
 an earlier answer's field as `{name}`: the id of a batch, the id of its output file. The field
-is read from the latest answer that has it.
+is read from the latest answer that has it, also inside the answer: `{response.videos.0.uri}`
+is the `uri` of the first of a response's `videos`.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from stuntllm.tests import samples
 EXACT = ("status", "processing_status", "done", "type", "deleted")
 """Keys whose value in a sample is the value the mock must send, wherever it is in the body."""
 
-FIELDS = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+FIELDS = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\}")
 
 
 def names(package: Path, document: str) -> list[str]:
@@ -112,11 +113,20 @@ def assert_exact(mock: object, shape: object, path: str = "$") -> None:
 def _fill(value: Any, known: Mapping[str, Any]) -> Any:
     """Put the fields of earlier answers where a request names them as `{name}`."""
     if isinstance(value, str):
-        return FIELDS.sub(lambda match: str(known[match.group(1)]), value)
+        return FIELDS.sub(lambda match: str(_at(known, match.group(1))), value)
     if isinstance(value, dict):
         return {key: _fill(item, known) for key, item in value.items()}
     if isinstance(value, list):
         return [_fill(item, known) for item in value]
+    return value
+
+
+def _at(known: Mapping[str, Any], path: str) -> Any:
+    """The value a dotted path names in what the earlier answers said: down through objects,
+    and into a list by its index."""
+    value: Any = known
+    for part in path.split("."):
+        value = value[int(part)] if isinstance(value, list) else value[part]
     return value
 
 
