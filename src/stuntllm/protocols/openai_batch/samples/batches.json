@@ -1,0 +1,1182 @@
+{
+  "protocol": "openai_batch",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/batch",
+    "pinned": false,
+    "note": "Written from OpenAI's published Batch API documentation as it was known on 2026-12-10, and from the openai SDK's models. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples."
+  },
+  "samples": [
+    {
+      "name": "completed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions",
+              "completion_window": "24h",
+              "metadata": {
+                "case": "one"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "x-request-id"
+            ],
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {
+                "case": "one"
+              },
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "completed",
+              "output_file_id": "file-def456",
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": 1700000003,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 1,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": {
+                "input_tokens": 9,
+                "input_tokens_details": {
+                  "cached_tokens": 0
+                },
+                "output_tokens": 12,
+                "output_tokens_details": {
+                  "reasoning_tokens": 0
+                },
+                "total_tokens": 21
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{output_file_id}/content"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/jsonl",
+            "lines": [
+              {
+                "id": "batch_req_abc123",
+                "custom_id": "request-1",
+                "response": {
+                  "status_code": 200,
+                  "request_id": "req_abc123",
+                  "body": {
+                    "id": "chatcmpl-123",
+                    "object": "chat.completion",
+                    "created": 1702689997,
+                    "model": "gpt-4o-mini",
+                    "choices": [
+                      {
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "Hello!",
+                          "refusal": null
+                        },
+                        "logprobs": null,
+                        "finish_reason": "stop"
+                      }
+                    ],
+                    "usage": {
+                      "prompt_tokens": 9,
+                      "completion_tokens": 12,
+                      "total_tokens": 21,
+                      "prompt_tokens_details": {
+                        "cached_tokens": 0
+                      },
+                      "completion_tokens_details": {
+                        "reasoning_tokens": 0
+                      }
+                    }
+                  }
+                },
+                "error": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_then_completed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "custom_id": "request-2",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "The weather in Boston? [[stuntllm:{\"text\": \"\", \"tool_calls\": [{\"name\": \"get_current_weather\", \"input\": {\"location\": \"Boston, MA\"}}]}]]"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 2,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          },
+          "directive": {
+            "job": "pending",
+            "polls": 2
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "in_progress",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 2,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "in_progress",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 2,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "completed",
+              "output_file_id": "file-def456",
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": 1700000005,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 2,
+                "completed": 2,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": {
+                "input_tokens": 19,
+                "input_tokens_details": {
+                  "cached_tokens": 0
+                },
+                "output_tokens": 17,
+                "output_tokens_details": {
+                  "reasoning_tokens": 0
+                },
+                "total_tokens": 36
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{output_file_id}/content"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/jsonl",
+            "lines": [
+              {
+                "id": "batch_req_abc123",
+                "custom_id": "request-1",
+                "response": {
+                  "status_code": 200,
+                  "request_id": "req_abc123",
+                  "body": {
+                    "id": "chatcmpl-123",
+                    "object": "chat.completion",
+                    "created": 1702689997,
+                    "model": "gpt-4o-mini",
+                    "choices": [
+                      {
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "Hello!",
+                          "refusal": null
+                        },
+                        "logprobs": null,
+                        "finish_reason": "stop"
+                      }
+                    ],
+                    "usage": {
+                      "prompt_tokens": 9,
+                      "completion_tokens": 12,
+                      "total_tokens": 21,
+                      "prompt_tokens_details": {
+                        "cached_tokens": 0
+                      },
+                      "completion_tokens_details": {
+                        "reasoning_tokens": 0
+                      }
+                    }
+                  }
+                },
+                "error": null
+              },
+              {
+                "id": "batch_req_abc123",
+                "custom_id": "request-2",
+                "response": {
+                  "status_code": 200,
+                  "request_id": "req_abc123",
+                  "body": {
+                    "id": "chatcmpl-123",
+                    "object": "chat.completion",
+                    "choices": [
+                      {
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": null,
+                          "tool_calls": [
+                            {
+                              "id": "call_abc123",
+                              "type": "function",
+                              "function": {
+                                "name": "get_current_weather",
+                                "arguments": "{\"location\":\"Boston, MA\"}"
+                              }
+                            }
+                          ]
+                        },
+                        "logprobs": null,
+                        "finish_reason": "tool_calls"
+                      }
+                    ],
+                    "usage": {
+                      "prompt_tokens": 10,
+                      "completion_tokens": 5,
+                      "total_tokens": 15
+                    }
+                  }
+                },
+                "error": null
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "object": "list",
+              "data": [
+                {
+                  "id": "batch_abc123",
+                  "object": "batch",
+                  "endpoint": "/v1/chat/completions",
+                  "errors": null,
+                  "input_file_id": "file-abc123",
+                  "completion_window": "24h",
+                  "status": "completed",
+                  "output_file_id": "file-def456",
+                  "error_file_id": null,
+                  "created_at": 1700000000,
+                  "in_progress_at": 1700000001,
+                  "expires_at": 1702592000,
+                  "finalizing_at": null,
+                  "completed_at": 1700000005,
+                  "failed_at": null,
+                  "expired_at": null,
+                  "cancelling_at": null,
+                  "cancelled_at": null,
+                  "request_counts": {
+                    "total": 2,
+                    "completed": 0,
+                    "failed": 0
+                  },
+                  "metadata": {},
+                  "usage": {
+                    "input_tokens": 19,
+                    "input_tokens_details": {
+                      "cached_tokens": 0
+                    },
+                    "output_tokens": 17,
+                    "output_tokens_details": {
+                      "reasoning_tokens": 0
+                    },
+                    "total_tokens": 36
+                  }
+                }
+              ],
+              "has_more": false,
+              "first_id": "batch_abc123",
+              "last_id": "batch_abc123"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "lines_that_fail_go_to_the_error_file",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "custom_id": "request-4",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"no\", \"fault\": \"429\"}]]"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "custom_id": "request-3",
+                  "method": "POST",
+                  "url": "/v1/embeddings",
+                  "body": {
+                    "model": "text-embedding-3-small",
+                    "input": "a cat [[stuntllm:{\"input\": 5}]]"
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 3,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "completed",
+              "output_file_id": "file-def456",
+              "error_file_id": "file-err456",
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": 1700000003,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 3,
+                "completed": 2,
+                "failed": 1
+              },
+              "metadata": {},
+              "usage": {
+                "input_tokens": 14,
+                "input_tokens_details": {
+                  "cached_tokens": 0
+                },
+                "output_tokens": 12,
+                "output_tokens_details": {
+                  "reasoning_tokens": 0
+                },
+                "total_tokens": 26
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/files/{error_file_id}/content"
+          },
+          "response": {
+            "status": 200,
+            "content_type": "application/jsonl",
+            "lines": [
+              {
+                "id": "batch_req_abc123",
+                "custom_id": "request-4",
+                "response": {
+                  "status_code": 429,
+                  "request_id": "req_abc123",
+                  "body": {
+                    "error": {
+                      "message": "Rate limit reached.",
+                      "type": "requests",
+                      "param": null,
+                      "code": "rate_limit_exceeded"
+                    }
+                  }
+                },
+                "error": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          },
+          "directive": {
+            "job": "fail",
+            "job_error": "The input file could not be read."
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": {
+                "object": "list",
+                "data": [
+                  {
+                    "code": "invalid_request",
+                    "line": null,
+                    "message": "The input file could not be read.",
+                    "param": null
+                  }
+                ]
+              },
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "failed",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": 1700000003,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 1
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "expired",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "expired",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": 1700000003,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 1
+              },
+              "metadata": {},
+              "usage": null
+            }
+          },
+          "directive": {
+            "job": "expire"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancelled",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/files",
+            "upload": {
+              "filename": "batch.jsonl",
+              "content_type": "application/jsonl",
+              "content": [
+                {
+                  "custom_id": "request-1",
+                  "method": "POST",
+                  "url": "/v1/chat/completions",
+                  "body": {
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": "What do you say? [[stuntllm:{\"text\": \"Hello!\", \"input\": 9, \"output\": 12}]]"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "fields": {
+                "purpose": "batch"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "file-abc123",
+              "object": "file",
+              "purpose": "batch",
+              "status": "processed"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "{id}",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "validating",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": null,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": null,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          },
+          "directive": {
+            "job": "pending",
+            "polls": 10
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches/{id}/cancel"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "cancelling",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": 1700000003,
+              "cancelled_at": null,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 0
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/batches/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "batch_abc123",
+              "object": "batch",
+              "endpoint": "/v1/chat/completions",
+              "errors": null,
+              "input_file_id": "file-abc123",
+              "completion_window": "24h",
+              "status": "cancelled",
+              "output_file_id": null,
+              "error_file_id": null,
+              "created_at": 1700000000,
+              "in_progress_at": 1700000001,
+              "expires_at": 1702592000,
+              "finalizing_at": null,
+              "completed_at": null,
+              "failed_at": null,
+              "expired_at": null,
+              "cancelling_at": 1700000003,
+              "cancelled_at": 1700000004,
+              "request_counts": {
+                "total": 1,
+                "completed": 0,
+                "failed": 1
+              },
+              "metadata": {},
+              "usage": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "no_such_file",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/batches",
+            "json": {
+              "input_file_id": "file-nope",
+              "endpoint": "/v1/chat/completions"
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "error": {
+                "message": "No file with id 'file-nope' was uploaded to this mock.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -117,8 +117,12 @@ def _fill(value: Any, known: Mapping[str, Any]) -> Any:
 
 
 def _file_of(upload: dict[str, Any]) -> tuple[str, io.BytesIO, str]:
-    """A sample's upload as `httpx` takes a file: its name, its content and its type."""
+    """A sample's upload as `httpx` takes a file: its name, its content and its type. The
+    content is text, or a list of JSON values that becomes one JSON line each."""
     content = upload["content"]
-    data = content.encode() if isinstance(content, str) else bytes(content)
+    if isinstance(content, list):
+        data = "".join(json.dumps(item) + "\n" for item in content).encode()
+    else:
+        data = content.encode() if isinstance(content, str) else bytes(content)
     name = upload.get("filename", "file")
     return name, io.BytesIO(data), upload.get("content_type", "application/octet-stream")
