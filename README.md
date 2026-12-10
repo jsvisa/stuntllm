@@ -6,20 +6,20 @@ at stuntllm instead of a real provider, and each test says in the request itself
 stands in for the provider the way a stunt double stands in for an actor: the shape is exact,
 the content is scripted.
 
-- It speaks each provider's wire protocol: Anthropic Messages, OpenAI Chat Completions,
-  Responses and Embeddings, and Amazon Bedrock's Converse and InvokeModel.
+- It speaks each provider's wire protocol: Anthropic Messages, Files and Message Batches;
+  OpenAI Chat Completions, Responses, Embeddings, Images, Audio, Files, Batch, Videos and
+  Realtime; Amazon Bedrock's Converse, InvokeModel with its embeddings and image models,
+  Rerank, model invocation jobs and asynchronous invocation; the Gemini API and Vertex AI,
+  video included; Azure OpenAI; and the OpenAI-compatible providers.
 - A test sets every usage field, so billing and cost code can be checked to the cent.
 - A test injects faults a real provider produces rarely and never on demand.
 - The system under test needs no configuration beyond `api_base`.
 
-This is phase 1: text and embeddings. Gemini, Azure, images, audio, video, batch and files
-come later. See `docs/design.md` for the design.
-
-Phase 3 has since been built. It adds OpenAI Files, Batch, Videos and the Realtime API, Anthropic
-Files and Message Batches, Amazon Bedrock's model invocation jobs and asynchronous invocation,
-and video generation on the Gemini API and Vertex AI: see
-[Jobs](#jobs-batches-files-video-and-asynchronous-calls) and
-[Realtime over WebSocket](#realtime-over-websocket) below.
+Text, embeddings, pictures and sounds are answered in the request. A batch, a video to
+generate and an asynchronous invocation are jobs that the test moves along, and the Realtime
+API is served over a WebSocket: see [Jobs](#jobs-batches-files-video-and-asynchronous-calls)
+and [Realtime over WebSocket](#realtime-over-websocket). The routes are all listed under
+[Protocols and routes](#protocols-and-routes), and `docs/design.md` holds the design.
 
 ## Quick start
 
@@ -204,6 +204,13 @@ connection went away before an answer.
 `token`, `secret`, `cookie`, `signature`, `credential`, `session`, `password`, `jwt` or
 `bearer` is kept as `<redacted>`, and only that it was there. Its value is dropped the moment
 the request is read.
+
+**A file's content is never recorded either.** A text or JSON body is kept as it came, parsed
+when it is JSON, and cut at 256 KiB; an inline file in it by its type and size. A form is kept
+as its `fields` and its `files`, each file by its `filename`, `content_type` and `size`. Any
+other binary body, and a binary frame of a WebSocket, is kept as its `content_type` and `size`
+alone. Every entry also says `body_bytes`, how long the body was, and `truncated`, whether the
+log kept it whole.
 
 The log lives in process memory and keeps the last 1000 requests. With several workers it is
 split across them, so a load run uses one worker or `--no-log`.
@@ -406,6 +413,7 @@ stand for thinking, then text, then the tool calls.
 | Amazon Bedrock Rerank | The first query's `textQuery.text`, else the last of the sources. |
 | Bedrock's Titan and Cohere embeddings | Titan: the `inputText`, else `metadata`. Cohere: the last of the `texts`, else `metadata`. |
 | Bedrock's image models | The `textToImageParams.text` of a text-to-image task, else any other text of the body, the prompt of any other task included. |
+
 ## Jobs: batches, files, video and asynchronous calls
 
 A batch, a video to generate, an asynchronous invocation: the provider takes the work and
@@ -586,6 +594,7 @@ Most worth checking first against a recorded response:
 
 The pictures and the sounds are small valid files, the same every time, and not anything a
 model drew or a voice said.
+
 ### Phase 3: files, batches, video and Realtime
 
 None of these is recorded from a real provider either. Each sample file says what it was

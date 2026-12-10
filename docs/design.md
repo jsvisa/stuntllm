@@ -1,8 +1,11 @@
 # stuntllm design
 
-Status: phase 1 implemented, 2026-12-10. Text and embeddings are served by six codecs; phases 2
-and 3 are open. Decisions taken while building are recorded below under "Decisions taken in
-phase 1".
+Status: built, 2026-12-11. Every protocol in this document is served, by twenty-three codecs:
+text and embeddings, the Gemini API and Vertex AI, Azure OpenAI, the OpenAI-compatible
+providers, images, audio, rerank, files, batches, video, Bedrock's asynchronous work and
+Realtime over a WebSocket. No sample is recorded from a real provider yet (see Fidelity).
+Decisions taken while building are recorded below under "Decisions taken", one section for
+each round of work.
 
 stuntllm is a mock server for LLM provider APIs. A gateway, SDK or agent under test points
 its `api_base` at stuntllm instead of a real provider, and each test says, in the request
@@ -108,6 +111,7 @@ model. The SDKs' parsers and clients settled four shapes:
   as in `batchEmbedContents`, where the Gemini API puts them beside the content;
 - an image edit and a transcription are multipart forms whose files the SDK sends with a name
   and a type, which is what the log keeps of them.
+
 ## Decisions taken in phase 3
 
 Each of these settles something the design left open while files, batches, video,
@@ -182,7 +186,7 @@ change. Three channels, highest priority first:
 
 Without a directive the server returns a fixed default response.
 
-In phase 1 the channels take this form (the full reference is the README):
+The channels take this form (the full reference is the README):
 
 1. the marker `[[stuntllm:{...}]]`, a JSON object, in the last user turn or in `metadata`;
 2. the name `stuntllm` in the URL: a path segment in the label prefix, or a query parameter;
@@ -200,12 +204,15 @@ One query endpoint returns every request received: label, protocol, model, strea
 the directive, the status returned. Credential headers are never recorded. A reset endpoint
 clears it.
 
-In phase 1 these are `GET /stuntllm/requests` (narrowed by `tag`, `label` and `limit`),
+These are `GET /stuntllm/requests` (narrowed by `tag`, `label` and `limit`),
 `POST /stuntllm/reset` and `GET /stuntllm/health`. A credential header is one whose name
 contains `auth`, `key`, `token`, `secret`, `cookie`, `signature`, `credential`, `session`,
 `password`, `jwt` or `bearer`; its value is replaced by `<redacted>` the moment the request is
 read, so the log never holds it, not even between a request's arrival and its answer. A body is
-kept parsed when it is JSON of at most 256 KiB, and cut otherwise.
+kept parsed when it is JSON of at most 256 KiB, and cut otherwise; an inline file in it by its
+type and size. A form is kept by its fields and its files, and any other binary body by its
+size and its content type: the log keeps no byte of a file. Each event of a WebSocket
+conversation is an entry of its own, of method `WS`.
 
 ## Architecture
 
@@ -221,19 +228,22 @@ Three layers. A layer imports only from layers above it in this list.
 stuntllm/
   core/
     directives.py     # parse the three channels into one Directive
+    models.py         # settings shared by the models in core
     plan.py           # ResponsePlan: blocks, tool calls, thinking, usage, fault
     usage.py
     faults.py         # errors and faults, and answer(): how a fault is applied
     recorder.py       # the request log
+    bodies.py         # the bodies that carry files: forms, and binary data inline in JSON
     prompt_cache.py   # what cache: "auto" counts
+    rate_limits.py    # rate-limit response headers, by what they limit
     response.py       # Response, and the encoding half of the codec interface
     jsonio.py
-    jobs.py           # state machines: video jobs, batches, files (phase 3)
+    jobs.py           # state machines: video jobs, batches, files
   transports/
     sse.py
     aws_eventstream.py
-    websocket.py      # phase 3
-    samples.py        # phase 2: binary outputs
+    websocket.py      # JSON events over an ASGI connection: the framing, a Channel, close codes
+    samples.py        # binary outputs: the small fixed files in files/
   protocols/
     base.py           # the codec interface, routes and incoming requests
     registry.py       # the explicit list of codecs
@@ -245,7 +255,7 @@ stuntllm/
       codec.py
       samples/
       tests/
-    openai_chat/
+    openai_chat/      # every codec is one sub-package, laid out as the one above
     openai_responses/
     openai_embeddings/
     bedrock_converse/
@@ -258,8 +268,16 @@ stuntllm/
     openai_audio/
     rerank/
     bedrock_rerank/
+    anthropic_files/
+    anthropic_batches/
+    openai_files/
+    openai_batch/
+    openai_videos/
+    openai_realtime/
+    gemini_video/
+    bedrock_batch/
+    bedrock_async_invoke/
     bedrock_embeddings/  # library modules of bedrock_invoke's families, as bedrock_images/
-    ...
   server.py           # builds the ASGI app from the registry
   cli.py
 ```
@@ -294,6 +312,17 @@ Phase 1 added two methods to the last three, because a stream needs more than it
 `core.faults.answer()` sends a plan through these five methods and applies the plan's fault on
 the way, so no codec knows about faults and `core` knows about no protocol.
 
+Building files, batches and Realtime added four more. Each has a default, so a codec overrides
+it only when it needs it:
+
+- `settle(request, directive)`: called after `parse`, and only for a request that gets an
+  answer, to move the codec's state before the plan is built;
+- `open(request)`: the state of one conversation on a socket route, made once after the
+  handshake;
+- `claims(headers)`: whether a request is this codec's when its route ties with another
+  codec's;
+- `reset()`: forgets what the codec keeps between requests, for the reset endpoint.
+
 ### Rules that keep it maintainable
 
 - A codec imports `core` and `transports` and never another codec. What several protocols
@@ -304,7 +333,8 @@ the way, so no codec knows about faults and `core` knows about no protocol.
 - Adding a protocol is adding one sub-package. It is complete only with its codec, its
   samples and its conformance tests, and it changes nothing in `core`.
 - Everything is typed (mypy strict) and linted (ruff).
-- Few dependencies: Starlette, uvicorn, pydantic. Provider SDKs are test dependencies only.
+- Few dependencies: Starlette, uvicorn, pydantic and `websockets`, which uvicorn needs to
+  serve a WebSocket. Provider SDKs are test dependencies only.
 
 ## Fidelity
 
@@ -344,12 +374,12 @@ moves a job from one state to the next.
 
 Fine for functional tests. Under load a single Python process has limited throughput, so a
 load test runs several workers. The request log lives in process memory, so with several
-workers it is split across them: load mode either runs one worker or turns the log off. No
-measurement has been made yet.
+workers it is split across them: load mode either runs one worker or turns the log off. A
+measurement is below.
 
-### Measurement, phase 3 (2026-12-11)
+### A measurement (2026-12-11)
 
-The paragraph above ended with "no measurement has been made yet". Here is one.
+One worker, measured as follows.
 
 - **Server**: one `stuntllm` worker, as the CLI runs it: `uvicorn` 0.56.0 on `h11` 0.16.0 with
   the standard library's event loop, on CPython 3.11.16 for arm64 (14 logical CPUs, 10 of them
@@ -398,6 +428,8 @@ described above in full.
    Messages, OpenAI Chat Completions and Responses, Bedrock, plus embeddings.
 2. Gemini / Vertex, Azure, images and audio.
 3. Video, Batch, Files, realtime.
+
+All three are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 
