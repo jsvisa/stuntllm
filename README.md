@@ -132,7 +132,7 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `blocks` | `[]` | The reply's blocks in the order the test lists them, instead of `text`, `thinking` and `tool_calls`: `[{"type": "text", "text": "Let me look."}, {"type": "tool_call", "name": "get_weather", "input": {"city": "Paris"}}, {"type": "image"}]`. A kind follows the rule of the key it replaces; `image` is sent only where the answer can carry a picture (Gemini, Vertex AI). |
 | `images` | `0` | Images billed without counting tokens. An image answer carries as many as the request asks for, else as many as this sets, else one. |
 | `image_tokens` | `0` | The part of `input` that was a picture, where the provider reports it apart. It cannot exceed `input`. |
-| `seconds` | `0` | Seconds of audio billed: what a transcription's `duration` and usage say. `0` means the length the mock reads from the uploaded sound (a WAV header, or raw PCM); any other file reads as `0`. |
+| `seconds` | `0` | Seconds billed without counting tokens. A transcription's `duration` and usage say them: `0` means the length the mock reads from the uploaded sound (a WAV header, or raw PCM); any other file reads as `0`. A video is logged with them and no tokens: `0` means the duration the video was asked for. See [Usage in seconds](#usage-in-seconds). |
 | `characters` | `0` | Characters billed: the `billableCharacterCount` of Vertex AI's `predict`. `0` means the mock counts the characters it was given. |
 | `search_units` | `0` | The search units a rerank is billed in. `0` means one per 100 documents. |
 | `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
@@ -454,8 +454,9 @@ request.
 A video is metered in seconds, not tokens. OpenAI Videos takes the `seconds` the create
 request names (4, 8 or 12); Gemini and Vertex AI take `parameters.durationSeconds`. The first
 request whose answer finds the video completed is logged with that many seconds, and no
-request after it. A request that names no duration is not metered: the mock does not guess one.
-In the request log such an entry has a `seconds` field and token counts of 0.
+request after it. A directive that sets `seconds` says how many instead. A request that names
+no duration is not metered: the mock does not guess one. In the request log such an entry has
+a `seconds` field and token counts of 0.
 
 ## Realtime over WebSocket
 

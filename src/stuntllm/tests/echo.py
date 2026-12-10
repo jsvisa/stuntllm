@@ -58,7 +58,7 @@ class EchoCodec(Codec):
                 "model": plan.request.model,
                 "text": text_of(plan),
                 "stop": plan.stop,
-                "usage": plan.usage.model_dump(),
+                "usage": plan.usage.to_json(),
             },
             self._headers(plan),
         )
@@ -67,7 +67,7 @@ class EchoCodec(Codec):
         yield sse.frame({"type": "start", "id": plan.id})
         for piece in pieces(text_of(plan)):
             yield sse.frame({"type": "delta", "text": piece})
-        yield sse.frame({"type": "stop", "usage": plan.usage.model_dump()})
+        yield sse.frame({"type": "stop", "usage": plan.usage.to_json()})
         yield sse.DONE
 
     def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:

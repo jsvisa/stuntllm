@@ -29,7 +29,7 @@ from stuntllm.core.directives import (
 )
 from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
 from stuntllm.core.rate_limits import RateLimits
-from stuntllm.core.usage import MEASURES, MediaUsage, Usage
+from stuntllm.core.usage import MEASURES, Usage
 
 DELTA_SIZE = 4
 """How many characters a stream puts in one text or argument delta."""
@@ -153,7 +153,8 @@ class RequestDescription(BaseModel):
     none, so the request log keeps no usage for them."""
     seconds: int = Field(default=0, ge=0)
     """How many seconds of media the answer stands for, such as a generated video's length. Such
-    an answer is metered in seconds, so it carries no tokens."""
+    an answer is metered in those seconds and in no tokens; the directive's `seconds` says how
+    many when it sets any."""
 
 
 class ResponsePlan(BaseModel):
@@ -190,24 +191,6 @@ def token_hex() -> str:
 def pieces(text: str, size: int = DELTA_SIZE) -> list[str]:
     """`text` cut into the deltas a stream sends it in."""
     return [text[at : at + size] for at in range(0, len(text), size)]
-
-
-def counted_usage(directive: Directive, request: RequestDescription) -> Usage:
-    """The usage of an answer as its directive counts it.
-
-    An answer that stands for seconds of media is metered in those seconds and carries no
-    tokens; any other carries the directive's token counts.
-    """
-    if request.seconds:
-        return MediaUsage(seconds=request.seconds)
-    input_tokens, output_tokens, cache_read, cache_write = iteration_usage(directive)
-    return Usage(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cache_read_tokens=cache_read,
-        cache_write_tokens=cache_write,
-        reasoning_tokens=directive.reasoning,
-    )
 
 
 class _Unset:
@@ -276,6 +259,7 @@ def build_plan(
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,
             cache_write_tokens=cache_write,
+            request=request,
         )
     return ResponsePlan(
         request=request,
@@ -318,16 +302,27 @@ def counted(
     output_tokens: int,
     cache_read_tokens: int,
     cache_write_tokens: int,
+    request: RequestDescription | None = None,
 ) -> Usage:
     """A usage whose token counts are given and whose other measures come from the directive.
 
     For a count that comes from somewhere else, such as the prompt cache.
+
+    An answer that stands for seconds of media is metered in those seconds and in no tokens.
+    The directive's `seconds` says how many when it sets any, and otherwise the duration the
+    request asked for does.
     """
+    measures: dict[str, Any] = {name: getattr(directive, name) for name, _ in MEASURES}
+    if request is not None and request.seconds > 0:
+        measures["seconds"] = directive.seconds or request.seconds
+        return Usage(
+            input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0, **measures
+        )
     return Usage(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=cache_read_tokens,
         cache_write_tokens=cache_write_tokens,
         reasoning_tokens=directive.reasoning,
-        **{name: getattr(directive, name) for name, _ in MEASURES},
+        **measures,
     )

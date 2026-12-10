@@ -4,10 +4,10 @@ A test sets the counts through the directive. Each protocol reports them in its 
 (the codecs do that); these are the fields every text protocol can carry, named by what they
 count rather than by one vendor's word for it.
 
-Besides tokens, some answers are billed by what they contain: an image, a second of audio, a
-character of text, a rerank's search unit. A test sets those the same way. They are not part
-of `model_dump()`, which stays the token counts every text protocol reports; `to_json()` adds
-each one that is set, and that is what the request log keeps.
+Besides tokens, some answers are billed by what they contain: an image, a second of audio or
+of a generated video, a character of text, a rerank's search unit. A test sets those the same
+way. They are not part of `model_dump()`, which stays the token counts every text protocol
+reports; `to_json()` adds each one that is set, and that is what the request log keeps.
 """
 
 from __future__ import annotations
@@ -45,7 +45,8 @@ class Usage(BaseModel):
 
     `images`, `seconds`, `characters` and `search_units` are what the answer is billed by
     where the provider bills by something other than tokens, and `image_tokens` is the part
-    of the input that was an image where a provider reports it apart.
+    of the input that was an image where a provider reports it apart. A generated video is
+    billed by its `seconds` alone, and counts no tokens.
     """
 
     model_config = models.STRICT
@@ -78,12 +79,3 @@ class Usage(BaseModel):
         counted: dict[str, Any] = self.model_dump()
         counted.update({name: getattr(self, name) for name, _ in MEASURES if getattr(self, name)})
         return counted
-
-
-class MediaUsage(Usage):
-    """The usage of an answer that is metered in seconds rather than in tokens: a generated
-    video. It counts no tokens by default, and `seconds` is how long the video is."""
-
-    input_tokens: int = Field(default=0, ge=0)
-    output_tokens: int = Field(default=0, ge=0)
-    seconds: int = Field(default=0, ge=0)

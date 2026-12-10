@@ -515,6 +515,7 @@ class Stuntllm:
             output_tokens=directive.output,
             cache_read_tokens=served.cache_read_tokens,
             cache_write_tokens=served.cache_write_tokens,
+            request=description,
         )
 
     def route(

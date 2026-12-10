@@ -119,7 +119,7 @@ def logged(plan: ResponsePlan) -> dict[str, Any] | None:
     """What the request log keeps for a plan: its usage when the answer is metered in seconds,
     and nothing when it is not."""
     metered = plan.request.carries_tokens or plan.request.seconds > 0
-    return plan.usage.model_dump() if metered else None
+    return plan.usage.to_json() if metered else None
 
 
 def start_body(prompt: str = "A cat walking", **parameters: Any) -> bytes:
