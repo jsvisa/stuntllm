@@ -1,0 +1,389 @@
+"""Directives: what a test asks the mock to answer.
+
+A directive is one JSON object. It reaches the server on one of three channels, and the first
+channel that has one wins:
+
+1. a marker in the request body: ``[[stuntllm:{...}]]`` in the last user turn, or else in
+   the request's `metadata`; the last marker in the place that has one wins;
+2. the URL: a path segment ``stuntllm=<directive>`` in the label prefix, or the query
+   parameter ``stuntllm=<directive>``; they merge, a later value wins per key;
+3. the header ``x-stuntllm: <directive>``.
+
+Outside the marker's braces a directive may also be written as a `key=value` list, which is
+easier to fit in a path or a header: ``input=10; output=20`` or ``fault=429, retry_after=7``.
+Without a directive on any channel the server answers with a fixed default.
+
+The directive's keys are the same on every protocol and a key means the same thing everywhere:
+`core` turns a directive into a `ResponsePlan` once, and each protocol encodes that plan.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
+
+from stuntllm.core import models
+from stuntllm.core.faults import Failure, parse_failure
+from stuntllm.core.usage import DEFAULT_INPUT_TOKENS, DEFAULT_OUTPUT_TOKENS
+
+MARKER_START = "[[stuntllm:"
+MARKER_END = "]]"
+URL_NAME = "stuntllm"
+"""The name the directive travels under in a path segment or the query: `stuntllm=<directive>`."""
+HEADER_NAME = "x-stuntllm"
+
+DEFAULT_TEXT = "ok"
+
+
+class Channel(StrEnum):
+    """Where a directive came from."""
+
+    BODY = "body"
+    URL = "url"
+    HEADER = "header"
+
+
+Count = Annotated[int, Field(strict=True, ge=0)]
+"""A token count or a duration: a whole number, not negative."""
+
+
+class DirectiveError(ValueError):
+    """A directive that could not be read. `channel` says where it was."""
+
+    def __init__(self, problem: str, channel: Channel) -> None:
+        super().__init__(f"invalid directive ({channel.value} channel): {problem}")
+        self.problem = problem
+        self.channel = channel
+
+
+class ToolCall(BaseModel):
+    """One tool call the answer makes: the tool's `name` and its `input` object."""
+
+    model_config = models.STRICT
+
+    name: str
+    input: dict[str, Any] = Field(default_factory=dict)
+
+
+class Iteration(BaseModel):
+    """One inner inference of a multi-inference answer, as Anthropic reports them.
+
+    The reply's own usage is then the sum of the `message` iterations.
+    """
+
+    model_config = models.STRICT
+
+    type: Literal["message", "advisor_message"]
+    model: str | None = None
+    input: Count = 0
+    output: Count = 0
+    cache_read: Count = 0
+    cache_write: Count = 0
+
+
+class Directive(BaseModel):
+    """Everything a test can set about one answer. Every key is optional.
+
+    Usage: `input`, `output`, `cache_read`, `cache_write`, `reasoning` are token counts;
+    `cache` is `auto` to count the input side from the prompt instead; `iterations` lists the
+    inner inferences of a multi-inference answer. Content: `text` is the reply's text, `thinking`
+    its reasoning, `tool_calls` the calls it makes. Faults: `fault` names an error or a fault,
+    `retry_after` the 429's `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on`
+    the labels a fault applies to and `fail_times` how many requests it applies to. `tag` is
+    any label the request log keeps with the request.
+    """
+
+    model_config = models.STRICT
+
+    input: Count = DEFAULT_INPUT_TOKENS
+    output: Count = DEFAULT_OUTPUT_TOKENS
+    cache_read: Count = 0
+    cache_write: Count = 0
+    reasoning: Count = 0
+    cache: Literal["auto"] | None = None
+    iterations: tuple[Iteration, ...] = ()
+
+    text: str = DEFAULT_TEXT
+    thinking: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+
+    fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
+    retry_after: Count = 1
+    delay_ms: Count | None = None
+    fail_on: tuple[str, ...] = ()
+    fail_times: Count = 0
+
+    tag: str = ""
+
+    def to_json(self) -> dict[str, Any]:
+        """The directive as the request log keeps it: the keys a test writes."""
+        fault = None if self.fault is None else self.fault.spelling
+        return {
+            "input": self.input,
+            "output": self.output,
+            "cache_read": self.cache_read,
+            "cache_write": self.cache_write,
+            "reasoning": self.reasoning,
+            "cache": self.cache,
+            "iterations": [iteration.model_dump() for iteration in self.iterations],
+            "text": self.text,
+            "thinking": self.thinking,
+            "tool_calls": [{"name": call.name, "input": call.input} for call in self.tool_calls],
+            "fault": fault,
+            "retry_after": self.retry_after,
+            "delay_ms": self.delay_ms,
+            "fail_on": list(self.fail_on),
+            "fail_times": self.fail_times,
+            "tag": self.tag,
+        }
+
+
+# --- reading one directive ---
+
+
+def _raw_directive(text: str, channel: Channel) -> dict[str, Any]:
+    stripped = text.strip()
+    if not stripped:
+        return {}
+    if stripped.startswith("{"):
+        try:
+            value = json.loads(stripped)
+        except ValueError:
+            raise DirectiveError(f"{_quote(text)} is not valid JSON", channel) from None
+        if not isinstance(value, dict):
+            raise DirectiveError("the directive must be a JSON object", channel)
+        return value
+    return _read_list(stripped, channel)
+
+
+_LIST_SEPARATORS = ";,"
+_INT = re.compile(r"-?\d+")
+
+
+def _read_list(text: str, channel: Channel) -> dict[str, Any]:
+    raw: dict[str, Any] = {}
+    for item in _split_list(text):
+        key, separator, value = item.partition("=")
+        if not separator or not key.strip():
+            raise DirectiveError(f"`{item}` is not `key=value`", channel)
+        raw[key.strip()] = _scalar(value.strip(), channel)
+    return raw
+
+
+def _split_list(text: str) -> list[str]:
+    """Split `key=value` pairs on `;` or `,` that are not inside JSON or a quoted string."""
+    items: list[str] = []
+    depth = 0
+    quoted = False
+    escaped = False
+    start = 0
+    for at, char in enumerate(text):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        elif char in _LIST_SEPARATORS and depth == 0:
+            items.append(text[start:at])
+            start = at + 1
+    items.append(text[start:])
+    return [item for piece in items if (item := piece.strip())]
+
+
+def _scalar(text: str, channel: Channel) -> object:
+    if text[:1] in ("[", "{", '"'):
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise DirectiveError(f"{_quote(text)} is not valid JSON", channel) from None
+    if _INT.fullmatch(text):
+        return int(text)
+    if text == "true":
+        return True
+    if text == "false":
+        return False
+    if text == "null":
+        return None
+    return text
+
+
+def _quote(text: str) -> str:
+    return json.dumps(text if len(text) <= 60 else text[:57] + "...")
+
+
+def _validate(raw: object, channel: Channel) -> Directive:
+    if not isinstance(raw, Mapping):
+        raise DirectiveError("the directive must be a JSON object", channel)
+    try:
+        return Directive.model_validate(raw)
+    except ValidationError as exc:
+        problems = [
+            f"{'.'.join(str(part) for part in error['loc']) or 'directive'}: {error['msg']}"
+            for error in exc.errors(include_url=False)
+        ]
+        raise DirectiveError("; ".join(problems), channel) from None
+
+
+def parse_directive(raw: object, channel: Channel = Channel.BODY) -> Directive:
+    """Validate one directive, given as the JSON object the test wrote."""
+    return _validate(raw, channel)
+
+
+def parse_directive_text(text: str, channel: Channel) -> Directive:
+    """Read one directive from its text: a JSON object or a `key=value` list."""
+    return _validate(_raw_directive(text, channel), channel)
+
+
+# --- the body channel ---
+
+
+def strings_of(value: object) -> Iterator[str]:
+    """Every string in a JSON value, depth first, in document order."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from strings_of(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from strings_of(item)
+
+
+def markers_in(text: str) -> list[str]:
+    """The payloads of every ``[[stuntllm:...]]`` marker in `text`, in order."""
+    found: list[str] = []
+    at = text.find(MARKER_START)
+    while at != -1:
+        payload, end = _marker_payload(text, at + len(MARKER_START))
+        found.append(payload)
+        at = text.find(MARKER_START, end)
+    return found
+
+
+def _marker_payload(text: str, start: int) -> tuple[str, int]:
+    """A marker's payload, and where the marker ends.
+
+    JSON is read with a JSON decoder, so a `]]` inside one of its strings does not end the
+    marker. A payload that is not JSON ends at the first `]]`.
+    """
+    cursor = start
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    end = -1
+    if cursor < len(text) and text[cursor] == "{":
+        try:
+            _, end = json.JSONDecoder().raw_decode(text, cursor)
+        except ValueError:
+            end = -1
+    if end < 0:
+        end = text.find(MARKER_END, cursor)
+    if end < 0:
+        end = len(text)
+    return text[start:end], min(end + len(MARKER_END), len(text))
+
+
+# --- the three channels ---
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """The directive a request carries and the channel it came on.
+
+    `channel` is None when no channel had one: the answer is the fixed default.
+    """
+
+    directive: Directive
+    channel: Channel | None = None
+
+
+def resolve_directive(
+    *,
+    body: Sequence[object] = (),
+    path: Sequence[str] = (),
+    query: Sequence[tuple[str, str]] = (),
+    headers: Sequence[tuple[str, str]] = (),
+) -> Resolved:
+    """Find the request's directive: body, then URL, then header.
+
+    `body` holds the places a marker may sit, most specific first (the codec lists the last
+    user turn, then the request's metadata); the first place with a marker is used and its
+    last marker wins. `path` holds the segments of the label prefix and `query` and `headers`
+    the request's name-value pairs, names lower-cased.
+    """
+    for source in body:
+        found = [marker for text in strings_of(source) for marker in markers_in(text)]
+        if found:
+            return Resolved(parse_directive_text(found[-1], Channel.BODY), Channel.BODY)
+    in_path = [segment[len(URL_NAME) + 1 :] for segment in path if _is_named(segment)]
+    in_query = [value for name, value in query if name == URL_NAME]
+    if in_path or in_query:
+        return Resolved(_merged([*in_path, *in_query], Channel.URL), Channel.URL)
+    in_headers = [value for name, value in headers if name == HEADER_NAME]
+    if in_headers:
+        return Resolved(_merged(in_headers, Channel.HEADER), Channel.HEADER)
+    return Resolved(Directive())
+
+
+def _is_named(segment: str) -> bool:
+    return segment.startswith(URL_NAME + "=")
+
+
+def _merged(pieces: Iterable[str], channel: Channel) -> Directive:
+    raw: dict[str, Any] = {}
+    for piece in pieces:
+        if piece.strip():
+            raw.update(_raw_directive(piece, channel))
+    return _validate(raw, channel)
+
+
+def iteration_usage(directive: Directive) -> tuple[int, int, int, int]:
+    """`(input, output, cache_read, cache_write)` of a directive that lists iterations.
+
+    A multi-inference answer reports the executor's own usage at the top level, which is the
+    sum of its `message` iterations; the advisor's own iterations are not counted there.
+    """
+    if not directive.iterations:
+        return (directive.input, directive.output, directive.cache_read, directive.cache_write)
+    own = [item for item in directive.iterations if item.type == "message"]
+    return (
+        sum(item.input for item in own),
+        sum(item.output for item in own),
+        sum(item.cache_read for item in own),
+        sum(item.cache_write for item in own),
+    )
+
+
+__all__ = [
+    "DEFAULT_TEXT",
+    "HEADER_NAME",
+    "MARKER_END",
+    "MARKER_START",
+    "URL_NAME",
+    "Channel",
+    "Count",
+    "Directive",
+    "DirectiveError",
+    "Iteration",
+    "Resolved",
+    "ToolCall",
+    "iteration_usage",
+    "markers_in",
+    "parse_directive",
+    "parse_directive_text",
+    "resolve_directive",
+    "strings_of",
+]
