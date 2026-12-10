@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from stuntllm.core.plan import RequestDescription, ResponsePlan
+from stuntllm.protocols.bedrock_embeddings import cohere, titan
 from stuntllm.protocols.bedrock_images import nova_canvas, titan_image
 
 
@@ -26,6 +27,8 @@ class Family(Protocol):
 
 
 FAMILIES: Final[tuple[tuple[str, Family], ...]] = (
+    ("amazon.titan-embed", titan),
+    ("cohere.embed", cohere),
     ("amazon.titan-image-generator", titan_image),
     ("amazon.nova-canvas", nova_canvas),
 )
