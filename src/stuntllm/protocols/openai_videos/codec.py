@@ -16,7 +16,6 @@ A video is kept until it is deleted or the mock is reset: nothing here expires.
 
 from __future__ import annotations
 
-from importlib import resources
 from typing import Any, ClassVar
 
 from pydantic import BaseModel
@@ -27,6 +26,7 @@ from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import Job, JobBoard, JobState
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
 from stuntllm.core.response import Response
+from stuntllm.protocols import sample_files
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
 from stuntllm.protocols.openai_compat import errors
 from stuntllm.protocols.openai_compat.http import response_headers
@@ -47,12 +47,13 @@ DEFAULT_SIZE = "720x1280"
 DEFAULT_LIMIT = 10
 """How many videos a page of the list holds unless more are asked for."""
 
-VARIANTS: dict[str, tuple[str, str]] = {
-    "video": ("video.mp4", "video/mp4"),
-    "thumbnail": ("thumbnail.jpg", "image/jpeg"),
-    "spritesheet": ("spritesheet.jpg", "image/jpeg"),
+VARIANTS: dict[str, str] = {
+    "video": "video.mp4",
+    "thumbnail": "thumbnail.jpg",
+    "spritesheet": "spritesheet.jpg",
 }
-"""What a download hands out for each of its variants: the sample file and its content type."""
+"""What a download hands out for each of its variants: the sample file. Its content type is
+the library's."""
 
 STATUSES: dict[JobState, str] = {
     JobState.IN_PROGRESS: "in_progress",
@@ -109,9 +110,7 @@ def video_id() -> str:
 
 def media(variant: str) -> bytes:
     """The sample file a download of `variant` hands out."""
-    folder = resources.files("stuntllm.protocols.openai_videos") / "media"
-    with (folder / VARIANTS[variant][0]).open("rb") as source:
-        return source.read()
+    return sample_files.read(VARIANTS[variant])
 
 
 def status_of(job: Job) -> str:
@@ -293,7 +292,10 @@ class OpenAIVideosCodec(Codec):
             )
         return Response(
             status=200,
-            headers=(("content-type", VARIANTS[request.variant][1]), *response_headers(request_id)),
+            headers=(
+                ("content-type", sample_files.content_type(VARIANTS[request.variant])),
+                *response_headers(request_id),
+            ),
             body=media(request.variant),
         )
 
