@@ -1,0 +1,206 @@
+"""The request log: every request the server received, without credentials.
+
+The log lives in process memory and keeps the last `capacity` requests. A credential header is
+never written to it: its value is replaced the moment the request is read, so no credential
+value is ever held here, not even between a request's arrival and its answer.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from stuntllm.core.directives import Resolved
+from stuntllm.core.usage import Usage
+
+REDACTED = "<redacted>"
+"""What the log keeps in place of a credential header's value."""
+
+SECRET_PARTS = (
+    "auth",
+    "key",
+    "token",
+    "secret",
+    "cookie",
+    "signature",
+    "credential",
+    "session",
+    "password",
+    "jwt",
+    "bearer",
+)
+"""A header whose name contains one of these carries a credential and is redacted."""
+
+BODY_LIMIT = 256 * 1024
+"""How many bytes of a request body the log keeps."""
+CAPACITY = 1000
+"""How many requests the log keeps."""
+
+
+def is_credential_header(name: str) -> bool:
+    """Whether a header's name says it carries a credential."""
+    lowered = name.lower()
+    return any(part in lowered for part in SECRET_PARTS)
+
+
+def sanitize_headers(headers: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """The request headers as the log keeps them: a credential's value never, only
+    that it was there."""
+    kept: dict[str, str] = {}
+    for name, value in headers:
+        lowered = name.lower()
+        kept[lowered] = REDACTED if is_credential_header(lowered) else value
+    return kept
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class Arrival:
+    """A request as the log knows it once the server has read it: not yet answered."""
+
+    id: int
+    received_at: datetime
+    method: str
+    path: str
+    label: str
+    protocol: str
+    body_bytes: int
+    body: Any = None
+    headers: dict[str, str] = field(default_factory=dict)
+    truncated: bool = False
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "received": self.received_at.isoformat(timespec="milliseconds"),
+            "method": self.method,
+            "path": self.path,
+            "label": self.label,
+            "protocol": self.protocol,
+            "headers": dict(self.headers),
+            "body": self.body,
+            "body_bytes": self.body_bytes,
+            "truncated": self.truncated,
+        }
+
+
+class Recorder:
+    """Every request received, oldest first."""
+
+    def __init__(
+        self,
+        *,
+        capacity: int = CAPACITY,
+        body_limit: int = BODY_LIMIT,
+        enabled: bool = True,
+        clock: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self.capacity = capacity
+        self.body_limit = body_limit
+        self.enabled = enabled
+        self._clock = clock
+        self._entries: list[dict[str, Any]] = []
+        self._next_id = 1
+        self._lock = threading.Lock()
+
+    def start(
+        self,
+        *,
+        method: str,
+        path: str,
+        label: str,
+        protocol: str,
+        headers: Sequence[tuple[str, str]],
+        body: bytes,
+    ) -> Arrival:
+        """Note a request's arrival. Credential headers are redacted here and never kept."""
+        with self._lock:
+            identifier = self._next_id
+            self._next_id += 1
+        return Arrival(
+            id=identifier,
+            received_at=self._clock(),
+            method=method,
+            path=path,
+            label=label,
+            protocol=protocol,
+            headers=sanitize_headers(headers),
+            **self._bounded_body(body),
+        )
+
+    def finish(
+        self,
+        arrival: Arrival,
+        *,
+        model: str,
+        stream: bool,
+        resolved: Resolved,
+        status: int,
+        usage: Usage | None,
+    ) -> None:
+        """Put the request in the log, with what was asked and what was answered.
+
+        `status` is 0 when the connection went away before an answer, and `usage` is None
+        when nothing that carried usage was sent.
+        """
+        if not self.enabled:
+            return
+        duration = (self._clock() - arrival.received_at).total_seconds() * 1000
+        entry = arrival.to_json()
+        entry.update(
+            {
+                "model": model,
+                "stream": stream,
+                "tag": resolved.directive.tag,
+                "channel": None if resolved.channel is None else resolved.channel.value,
+                "directive": resolved.directive.to_json(),
+                "status": status,
+                "duration_ms": max(0, int(duration)),
+                "usage": None if usage is None else usage.model_dump(),
+            }
+        )
+        with self._lock:
+            self._entries.append(entry)
+            del self._entries[: max(0, len(self._entries) - self.capacity)]
+
+    def entries(self, *, tag: str | None = None, label: str | None = None) -> list[dict[str, Any]]:
+        """The log as JSON-ready dicts, optionally narrowed to a tag or a label."""
+        with self._lock:
+            return [dict(entry) for entry in self._entries if _matches(entry, tag=tag, label=label)]
+
+    def reset(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def _bounded_body(self, body: bytes) -> dict[str, Any]:
+        """The body as the log keeps it: parsed JSON when it is small enough, else text."""
+        if len(body) > self.body_limit:
+            return {
+                "body": body[: self.body_limit].decode("utf-8", "replace"),
+                "body_bytes": len(body),
+                "truncated": True,
+            }
+        kept: dict[str, Any] = {"body_bytes": len(body), "truncated": False}
+        if body:
+            try:
+                kept["body"] = json.loads(body)
+            except ValueError:
+                kept["body"] = body.decode("utf-8", "replace")
+        return kept
+
+
+def _matches(entry: dict[str, Any], *, tag: str | None, label: str | None) -> bool:
+    if tag is not None and entry.get("tag") != tag:
+        return False
+    return label is None or entry.get("label") == label

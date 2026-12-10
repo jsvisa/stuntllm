@@ -1,0 +1,244 @@
+"""core.recorder: what the request log keeps, and what it never keeps."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from stuntllm.core.directives import Channel, Resolved, parse_directive
+from stuntllm.core.recorder import (
+    REDACTED,
+    Arrival,
+    Recorder,
+    is_credential_header,
+    sanitize_headers,
+)
+from stuntllm.core.usage import Usage
+
+SECRET_HEADERS = [
+    ("Authorization", "Bearer sk-secret-authorization"),
+    ("x-api-key", "sk-secret-api-key"),
+    ("X-Goog-Api-Key", "secret-goog"),
+    ("x-amz-security-token", "secret-session-token"),
+    ("Cookie", "session=secret-cookie"),
+    ("proxy-authorization", "Basic secret-proxy"),
+    ("x-hub-signature", "sha1=secret-signature"),
+    ("api-key", "secret-azure"),
+    ("x-auth-token", "secret-auth-token"),
+]
+
+
+def clock() -> list[datetime]:
+    now = datetime(2026, 12, 10, 8, 0, tzinfo=UTC)
+
+    def tick() -> datetime:
+        nonlocal now
+        now += timedelta(milliseconds=1500)
+        return now
+
+    return tick
+
+
+def logged(recorder: Recorder, *, tag: str = "", status: int = 200) -> dict:
+    """One request's way through the recorder."""
+    arrival = recorder.start(
+        method="POST",
+        path="/v1/messages",
+        label="dep-a",
+        protocol="anthropic_messages",
+        headers=[("content-type", "application/json"), *SECRET_HEADERS],
+        body=json.dumps({"model": "m", "tag": tag}).encode(),
+    )
+    recorder.finish(
+        arrival,
+        model="m",
+        stream=False,
+        resolved=Resolved(parse_directive({"tag": tag})),
+        status=status,
+        usage=Usage(input_tokens=10, output_tokens=5),
+    )
+    entries = recorder.entries()
+    return entries[-1] if entries else {}
+
+
+def test_an_entry_has_what_was_asked_and_what_was_answered() -> None:
+    recorder = Recorder(clock=clock())
+    entry = logged(recorder, tag="case-7")
+    assert entry["id"] == 1
+    assert entry["received"] == "2026-12-10T08:00:01.500+00:00"
+    assert (entry["method"], entry["path"], entry["label"]) == ("POST", "/v1/messages", "dep-a")
+    assert (entry["protocol"], entry["model"], entry["stream"]) == (
+        "anthropic_messages",
+        "m",
+        False,
+    )
+    assert entry["tag"] == "case-7"
+    assert entry["directive"]["tag"] == "case-7"
+    assert entry["status"] == 200
+    assert entry["duration_ms"] == 1500
+    assert entry["usage"]["input_tokens"] == 10
+    assert entry["body"] == {"model": "m", "tag": "case-7"}
+    assert (entry["body_bytes"], entry["truncated"]) == (31, False)
+    assert entry["headers"]["content-type"] == "application/json"
+
+
+def test_the_log_is_oldest_first_and_reset_clears_it() -> None:
+    recorder = Recorder()
+    for n in range(3):
+        logged(recorder, tag=f"t{n}")
+    assert [entry["tag"] for entry in recorder.entries()] == ["t0", "t1", "t2"]
+    assert [entry["id"] for entry in recorder.entries()] == [1, 2, 3]
+    recorder.reset()
+    assert recorder.entries() == []
+    logged(recorder, tag="after")
+    assert [entry["id"] for entry in recorder.entries()] == [4]
+
+
+def test_entries_can_be_narrowed_to_a_tag_or_a_label() -> None:
+    recorder = Recorder()
+    logged(recorder, tag="a")
+    logged(recorder, tag="b")
+    assert [entry["tag"] for entry in recorder.entries(tag="a")] == ["a"]
+    assert recorder.entries(tag="missing") == []
+    assert len(recorder.entries(label="dep-a")) == 2
+    assert recorder.entries(label="other") == []
+
+
+def test_the_log_keeps_only_the_last_requests() -> None:
+    recorder = Recorder(capacity=2)
+    for n in range(4):
+        logged(recorder, tag=f"t{n}")
+    assert [entry["tag"] for entry in recorder.entries()] == ["t2", "t3"]
+
+
+def test_a_disabled_log_records_nothing() -> None:
+    recorder = Recorder(enabled=False)
+    logged(recorder)
+    assert recorder.entries() == []
+    assert len(recorder) == 0
+
+
+def test_a_status_of_zero_means_no_answer_arrived() -> None:
+    recorder = Recorder()
+    entry = logged(recorder, status=0)
+    assert entry["status"] == 0
+
+
+# --- credentials never reach the log ---
+
+
+def test_credential_headers_are_redacted_and_others_kept() -> None:
+    headers = sanitize_headers([("Content-Type", "application/json"), *SECRET_HEADERS])
+    assert headers["content-type"] == "application/json"
+    for name, secret in SECRET_HEADERS:
+        assert headers[name.lower()] == REDACTED, name
+        assert secret not in json.dumps(headers)
+
+
+def test_the_whole_log_never_contains_a_credential_value() -> None:
+    recorder = Recorder()
+    logged(recorder, tag="rec-1")
+    dumped = json.dumps(recorder.entries())
+    for _, secret in SECRET_HEADERS:
+        assert secret not in dumped
+    assert "secret" not in dumped
+    entry = recorder.entries(tag="rec-1")[0]
+    assert entry["headers"]["authorization"] == REDACTED
+    assert entry["headers"]["x-api-key"] == REDACTED
+
+
+def test_the_arrival_already_carries_no_credential() -> None:
+    """The value is dropped when the request is read, before there is any answer."""
+    recorder = Recorder()
+    arrival = recorder.start(
+        method="POST",
+        path="/",
+        label="",
+        protocol="",
+        headers=SECRET_HEADERS,
+        body=b"",
+    )
+    assert "secret" not in json.dumps(arrival.to_json())
+
+
+@pytest.mark.parametrize(
+    ("name", "credential"),
+    [
+        ("authorization", True),
+        ("X-API-Key", True),
+        ("x-amz-security-token", True),
+        ("set-cookie", True),
+        ("x-goog-api-key", True),
+        ("ocp-apim-subscription-key", True),
+        ("traceresponse", False),
+        ("x-stainless-lang", False),
+        ("anthropic-version", False),
+        ("x-request-id", False),
+        ("user-agent", False),
+        ("accept", False),
+    ],
+)
+def test_which_headers_count_as_credentials(name: str, credential: bool) -> None:
+    assert is_credential_header(name) is credential
+
+
+# --- bodies ---
+
+
+def test_a_body_that_is_not_json_is_kept_as_text() -> None:
+    recorder = Recorder()
+    arrival = recorder.start(
+        method="POST", path="/", label="", protocol="", headers=[], body=b"not json \xff"
+    )
+    assert isinstance(arrival.body, str)
+    assert arrival.body.startswith("not json")
+    assert arrival.to_json()["body_bytes"] == 10
+
+
+def test_an_empty_body_is_null() -> None:
+    recorder = Recorder()
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    assert arrival.body is None
+    assert arrival.body_bytes == 0
+
+
+def test_a_body_over_the_limit_is_cut_and_flagged() -> None:
+    recorder = Recorder(body_limit=8)
+    body = b'{"input": "0123456789"}'
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=body)
+    assert arrival.truncated is True
+    assert arrival.body_bytes == len(body)
+    assert len(arrival.body) == 8
+
+
+def test_an_arrival_is_a_plain_value() -> None:
+    arrival = Arrival(
+        id=1,
+        received_at=datetime(2026, 12, 10, tzinfo=UTC),
+        method="GET",
+        path="/",
+        label="",
+        protocol="",
+        body_bytes=0,
+    )
+    assert arrival.to_json() == {
+        "id": 1,
+        "received": "2026-12-10T00:00:00.000+00:00",
+        "method": "GET",
+        "path": "/",
+        "label": "",
+        "protocol": "",
+        "headers": {},
+        "body": None,
+        "body_bytes": 0,
+        "truncated": False,
+    }
+
+
+def test_the_channel_is_recorded_with_the_directive() -> None:
+    recorder = Recorder()
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    resolved = Resolved(parse_directive({"tag": "url"}), Channel.URL)
+    recorder.finish(arrival, model="m", stream=True, resolved=resolved, status=200, usage=None)
+    entry = recorder.entries()[0]
+    assert (entry["channel"], entry["stream"], entry["usage"]) == ("url", True, None)
