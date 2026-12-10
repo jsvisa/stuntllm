@@ -27,6 +27,7 @@ from stuntllm.core.directives import (
     iteration_usage,
 )
 from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
+from stuntllm.core.rate_limits import RateLimits
 from stuntllm.core.usage import MEASURES, Usage
 
 DELTA_SIZE = 4
@@ -159,6 +160,8 @@ class ResponsePlan(BaseModel):
     error_status: int | None = None
     error_message: str | None = None
     fault: Fault | None = None
+    rate_limits: RateLimits = Field(default_factory=RateLimits)
+    """What the answer's rate-limit headers say, where its protocol has them."""
 
 
 def token_hex() -> str:
@@ -248,6 +251,7 @@ def build_plan(
         error=error,
         error_status=error_status,
         fault=fault,
+        rate_limits=directive.rate_limits,
     )
 
 

@@ -30,6 +30,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_v
 
 from stuntllm.core import models
 from stuntllm.core.faults import Failure, parse_failure
+from stuntllm.core.rate_limits import RateLimits
 from stuntllm.core.usage import DEFAULT_INPUT_TOKENS, DEFAULT_OUTPUT_TOKENS
 
 MARKER_START = "[[stuntllm:"
@@ -133,7 +134,8 @@ class Directive(BaseModel):
     `blocks` lists the reply's blocks in the order the test chooses instead. Faults: `fault`
     names an error or a fault, `retry_after` the 429's `retry-after` seconds, `delay_ms` the
     wait a fault uses, `fail_on` the labels a fault applies to and `fail_times` how many
-    requests it applies to. `tag` is any label the request log keeps with the request.
+    requests it applies to. `tag` is any label the request log keeps with the request, and
+    `rate_limits` says what the provider's rate-limit response headers carry.
     """
 
     model_config = models.STRICT
@@ -162,6 +164,7 @@ class Directive(BaseModel):
     fail_times: Count = 0
 
     tag: str = ""
+    rate_limits: RateLimits = Field(default_factory=RateLimits)
 
     @model_validator(mode="after")
     def _blocks_replace_the_shorthand(self) -> Directive:
@@ -200,6 +203,7 @@ class Directive(BaseModel):
             "fail_on": list(self.fail_on),
             "fail_times": self.fail_times,
             "tag": self.tag,
+            "rate_limits": self.rate_limits.to_json(),
         }
 
 

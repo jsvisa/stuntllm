@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
+from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import message
 from stuntllm.protocols.anthropic_compat.request import describe
@@ -21,6 +22,7 @@ class AnthropicMessagesCodec(Codec):
     """Anthropic Messages: JSON bodies, server-sent event streams."""
 
     name: ClassVar[str] = "anthropic_messages"
+    rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = message.RATE_LIMIT_NAMES
 
     def routes(self) -> tuple[Route, ...]:
         return (Route("POST", MESSAGES, "messages"), Route("POST", COUNT_TOKENS, "count_tokens"))

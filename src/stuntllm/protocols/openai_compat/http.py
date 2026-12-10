@@ -4,15 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.transports import sse
 
-RATE_LIMIT_HEADERS: tuple[tuple[str, str], ...] = (
-    ("x-ratelimit-limit-requests", "5000"),
-    ("x-ratelimit-limit-tokens", "2000000"),
-    ("x-ratelimit-remaining-requests", "4999"),
-    ("x-ratelimit-remaining-tokens", "1999990"),
-    ("x-ratelimit-reset-requests", "1ms"),
-    ("x-ratelimit-reset-tokens", "6m0s"),
+RATE_LIMIT_NAMES: tuple[RateLimitHeader, ...] = (
+    ("x-ratelimit-limit-requests", "requests", "limit"),
+    ("x-ratelimit-limit-tokens", "tokens", "limit"),
+    ("x-ratelimit-remaining-requests", "requests", "remaining"),
+    ("x-ratelimit-remaining-tokens", "tokens", "remaining"),
+    ("x-ratelimit-reset-requests", "requests", "reset"),
+    ("x-ratelimit-reset-tokens", "tokens", "reset"),
+)
+"""OpenAI's rate-limit response headers, each with what it limits. Azure sends the same."""
+
+RATE_LIMIT_VALUES = ("5000", "2000000", "4999", "1999990", "1ms", "6m0s")
+"""Their placeholder values until a test sets others."""
+
+RATE_LIMIT_HEADERS: tuple[tuple[str, str], ...] = tuple(
+    (name, value) for (name, _, _), value in zip(RATE_LIMIT_NAMES, RATE_LIMIT_VALUES, strict=True)
 )
 
 PROCESSING_MS = "5"

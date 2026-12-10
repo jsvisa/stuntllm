@@ -7,10 +7,11 @@ from typing import ClassVar
 
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
+from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
 from stuntllm.protocols.openai_compat import errors, responses
-from stuntllm.protocols.openai_compat.http import response_headers, stream_headers
+from stuntllm.protocols.openai_compat.http import RATE_LIMIT_NAMES, response_headers, stream_headers
 from stuntllm.protocols.openai_compat.request import responses_description
 
 
@@ -18,6 +19,7 @@ class OpenAIResponsesCodec(Codec):
     """OpenAI's Responses API: JSON bodies, named server-sent events with sequence numbers."""
 
     name: ClassVar[str] = "openai_responses"
+    rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = RATE_LIMIT_NAMES
 
     def routes(self) -> tuple[Route, ...]:
         return (

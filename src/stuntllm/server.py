@@ -335,7 +335,7 @@ class Stuntllm:
         plan = build_plan(
             directive, description, channel=resolved.channel, failure=failure, usage=usage
         )
-        status = await answer(plan, codec, connection)
+        status = await answer(plan, codec, connection, limit_headers=codec.rate_limit_headers)
         outcome.usage = plan.usage if 0 < status < 400 else None
         return status, outcome
 

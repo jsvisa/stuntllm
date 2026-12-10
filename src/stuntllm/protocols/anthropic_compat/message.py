@@ -21,6 +21,7 @@ from stuntllm.core.plan import (
     ToolCallBlock,
     pieces,
 )
+from stuntllm.core.rate_limits import RateLimitHeader
 
 SIGNATURE_PREFIX = "stuntllm1."
 """A thinking signature starts with this: it is the mock's own, not a provider's."""
@@ -54,15 +55,32 @@ ERROR_MESSAGES: dict[ErrorKind, str] = {
 }
 """What each error says when the server gives no more precise text."""
 
-RATE_LIMIT_HEADERS: tuple[tuple[str, str], ...] = (
-    ("anthropic-ratelimit-requests-limit", "1000"),
-    ("anthropic-ratelimit-requests-remaining", "999"),
-    ("anthropic-ratelimit-tokens-limit", "80000"),
-    ("anthropic-ratelimit-tokens-remaining", "79990"),
-    ("anthropic-ratelimit-input-tokens-limit", "80000"),
-    ("anthropic-ratelimit-input-tokens-remaining", "79990"),
-    ("anthropic-ratelimit-output-tokens-limit", "16000"),
-    ("anthropic-ratelimit-output-tokens-remaining", "15995"),
+RATE_LIMIT_NAMES: tuple[RateLimitHeader, ...] = (
+    ("anthropic-ratelimit-requests-limit", "requests", "limit"),
+    ("anthropic-ratelimit-requests-remaining", "requests", "remaining"),
+    ("anthropic-ratelimit-tokens-limit", "tokens", "limit"),
+    ("anthropic-ratelimit-tokens-remaining", "tokens", "remaining"),
+    ("anthropic-ratelimit-input-tokens-limit", "input_tokens", "limit"),
+    ("anthropic-ratelimit-input-tokens-remaining", "input_tokens", "remaining"),
+    ("anthropic-ratelimit-output-tokens-limit", "output_tokens", "limit"),
+    ("anthropic-ratelimit-output-tokens-remaining", "output_tokens", "remaining"),
+)
+"""Anthropic's rate-limit response headers, each with what it limits."""
+
+RATE_LIMIT_VALUES = (
+    "1000",
+    "999",
+    "80000",
+    "79990",
+    "80000",
+    "79990",
+    "16000",
+    "15995",
+)
+"""Their placeholder values until a test sets others."""
+
+RATE_LIMIT_HEADERS: tuple[tuple[str, str], ...] = tuple(
+    (name, value) for (name, _, _), value in zip(RATE_LIMIT_NAMES, RATE_LIMIT_VALUES, strict=True)
 )
 
 
