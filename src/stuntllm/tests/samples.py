@@ -130,20 +130,26 @@ def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
 
 
 def assert_stream_shape(response: httpx.Response, sample_stream: list[dict[str, Any]]) -> None:
-    """A stream sends the sample's events, by name and in order, each with the sample's keys.
+    """A stream sends the sample's events, each with the sample's keys.
 
-    A sample may show only part of a stream: its events then have to appear in the stream in
-    the sample's order, and whatever the stream sends between them or around them is free.
+    When the sample's events are named, they have to appear in the stream in the sample's
+    order, and whatever the stream sends between them or around them is free. When they are
+    not named (OpenAI's Chat Completions sends `data:` lines only), the sample is the end of
+    the stream, event for event.
     """
     events = sse_of(response)
-    remaining = list(events)
-    for item in sample_stream:
-        index = next(
-            (at for at, (event, _) in enumerate(remaining) if event == item["event"]),
-            -1,
-        )
-        assert index >= 0, (
-            f"no {item['event']!r} event is left in {[name for name, _ in remaining]}"
-        )
-        assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
-        remaining = remaining[index + 1 :]
+    if any(item["event"] is not None for item in sample_stream):
+        remaining = list(events)
+        for item in sample_stream:
+            index = next(
+                (at for at, (event, _) in enumerate(remaining) if event == item["event"]),
+                -1,
+            )
+            assert index >= 0, f"no {item['event']!r} event is left in {[e for e, _ in remaining]}"
+            assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
+            remaining = remaining[index + 1 :]
+        return
+    tail = events[len(events) - len(sample_stream) :] if len(events) >= len(sample_stream) else []
+    assert len(tail) == len(sample_stream), f"the stream ended with {[e for e, _ in events]}"
+    for (_, data), item in zip(tail, sample_stream, strict=True):
+        assert_shape(data, item["data"], "the stream's end")

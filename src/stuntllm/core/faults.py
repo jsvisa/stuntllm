@@ -233,7 +233,8 @@ async def answer(
         events = events[: cut_point(len(events))]
     elif kind is FaultKind.MIDSTREAM:
         kept = events[: cut_point(len(events))]
-        events = [*kept, encoder.stream_error(ErrorKind.OVERLOADED)]
+        error_event = encoder.stream_error(plan, ErrorKind.OVERLOADED, len(kept))
+        events = [*kept, error_event]
     await connection.start(200, encoder.stream_headers(plan))
     for event in events:
         await connection.write(event)

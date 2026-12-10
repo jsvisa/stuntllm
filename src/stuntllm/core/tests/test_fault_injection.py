@@ -52,7 +52,8 @@ class FakeEncoder:
     def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:
         return (("content-type", "text/event-stream"),)
 
-    def stream_error(self, kind: ErrorKind) -> bytes:
+    def stream_error(self, plan: ResponsePlan, kind: ErrorKind, after: int) -> bytes:
+        assert after == max(2, len(EVENTS) // 2)
         return b"ERROR"
 
     def error(

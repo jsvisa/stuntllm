@@ -73,7 +73,7 @@ class EchoCodec(Codec):
     def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:
         return (("content-type", sse.CONTENT_TYPE), *sse.STREAM_HEADERS, *self._headers(plan))
 
-    def stream_error(self, kind: ErrorKind) -> bytes:
+    def stream_error(self, plan: ResponsePlan, kind: ErrorKind, after: int) -> bytes:
         return sse.frame({"type": "error", "error": {"kind": kind.value}})
 
     def error(

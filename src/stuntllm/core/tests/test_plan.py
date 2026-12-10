@@ -45,7 +45,9 @@ def test_blocks_come_in_order_thinking_text_tool_calls() -> None:
     directive = parse_directive({**TOOLS, "thinking": "first the weather"})
     plan = build_plan(directive, request(reasoning=ReasoningRequest(enabled=True)))
     assert block_types(plan) == ["thinking", "text", "tool_call"]
-    assert plan.blocks[0] == ThinkingBlock(text="first the weather")
+    assert isinstance(plan.blocks[0], ThinkingBlock)
+    assert plan.blocks[0].text == "first the weather"
+    assert plan.blocks[0].id
     call = plan.blocks[2]
     assert isinstance(call, ToolCallBlock)
     assert (call.name, call.input) == ("get_weather", CALL_INPUT)

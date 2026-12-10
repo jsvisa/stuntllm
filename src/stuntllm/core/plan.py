@@ -37,6 +37,7 @@ class TextBlock(BaseModel):
     model_config = models.STRICT
 
     type: Literal["text"] = "text"
+    id: str = ""
     text: str
 
 
@@ -46,6 +47,7 @@ class ThinkingBlock(BaseModel):
     model_config = models.STRICT
 
     type: Literal["thinking"] = "thinking"
+    id: str = ""
     text: str
 
 
@@ -189,9 +191,9 @@ def build_plan(
         failure = directive.fault
     blocks: list[TextBlock | ThinkingBlock | ToolCallBlock] = []
     if directive.thinking and request.reasoning.enabled:
-        blocks.append(ThinkingBlock(text=directive.thinking))
+        blocks.append(ThinkingBlock(id=token(), text=directive.thinking))
     if directive.text:
-        blocks.append(TextBlock(text=directive.text))
+        blocks.append(TextBlock(id=token(), text=directive.text))
     blocks.extend(
         ToolCallBlock(id=token(), name=call.name, input=call.input) for call in directive.tool_calls
     )

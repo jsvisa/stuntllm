@@ -1,0 +1,255 @@
+{
+  "protocol": "openai_chat",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/chat",
+    "pinned": false,
+    "note": "Transcribed from the API reference and the function calling guide, December 2026. Not recorded from a real provider: values are the documentation's examples or placeholders."
+  },
+  "samples": [
+    {
+      "name": "completion",
+      "directive": { "text": "\n\nHello there! How may I assist you today?", "input": 9, "output": 12 },
+      "request": {
+        "model": "gpt-4o-mini",
+        "messages": [{ "role": "user", "content": "Write a one-sentence bedtime story about a shy robot." }]
+      },
+      "response": {
+        "status": 200,
+        "headers": ["x-request-id", "openai-processing-ms", "x-ratelimit-remaining-requests"],
+        "body": {
+          "id": "chatcmpl-123",
+          "object": "chat.completion",
+          "created": 1702689997,
+          "model": "gpt-4o-mini",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "\n\nHello there! How may I assist you today?"
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 9,
+            "completion_tokens": 12,
+            "total_tokens": 21,
+            "prompt_tokens_details": { "cached_tokens": 0 },
+            "completion_tokens_details": { "reasoning_tokens": 0 }
+          }
+        }
+      }
+    },
+    {
+      "name": "tool_calls",
+      "directive": {
+        "text": "",
+        "tool_calls": [{ "name": "get_current_weather", "input": { "location": "Boston, MA" } }]
+      },
+      "request": {
+        "model": "gpt-4o-mini",
+        "messages": [{ "role": "user", "content": "What's the weather like in Boston today?" }],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_current_weather",
+              "parameters": {
+                "type": "object",
+                "properties": { "location": { "type": "string" } }
+              }
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_abc123",
+                    "type": "function",
+                    "function": {
+                      "name": "get_current_weather",
+                      "arguments": "{\"location\":\"Boston, MA\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": { "text": "Hello", "input": 9, "output": 12 },
+      "request": {
+        "model": "gpt-4o-mini",
+        "stream": true,
+        "messages": [{ "role": "user", "content": "Say hello." }]
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o-mini",
+            "system_fingerprint": "fp_44709d6fcb",
+            "choices": [{ "index": 0, "delta": { "role": "assistant", "content": "" }, "logprobs": null, "finish_reason": null }]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o-mini",
+            "choices": [{ "index": 0, "delta": { "content": "Hell" }, "logprobs": null, "finish_reason": null }]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o-mini",
+            "choices": [{ "index": 0, "delta": { "content": "o" }, "logprobs": null, "finish_reason": null }]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o-mini",
+            "choices": [{ "index": 0, "delta": {}, "logprobs": null, "finish_reason": "stop" }]
+          }
+        },
+        { "event": null, "data": "[DONE]" }
+      ]
+    },
+    {
+      "name": "stream_usage",
+      "directive": { "text": "Hello", "input": 9, "output": 12 },
+      "request": {
+        "model": "gpt-4o-mini",
+        "stream": true,
+        "stream_options": { "include_usage": true },
+        "messages": [{ "role": "user", "content": "Say hello." }]
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1702689997,
+            "model": "gpt-4o-mini",
+            "choices": [],
+            "usage": {
+              "prompt_tokens": 9,
+              "completion_tokens": 12,
+              "total_tokens": 21,
+              "prompt_tokens_details": { "cached_tokens": 0 },
+              "completion_tokens_details": { "reasoning_tokens": 0 }
+            }
+          }
+        },
+        { "event": null, "data": "[DONE]" }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": { "fault": "429" },
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "response": {
+        "status": 429,
+        "headers": ["x-request-id", "retry-after", "x-ratelimit-remaining-requests"],
+        "body": {
+          "error": {
+            "message": "Rate limit reached for gpt-4o-mini in organization on requests per min (RPM): Limit 5000, Used 5000, Requested 1.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    },
+    {
+      "name": "context_too_long",
+      "directive": { "fault": "context_too_long" },
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "message": "This model's maximum context length is 128000 tokens. However, your messages resulted in 215000 tokens.",
+            "type": "invalid_request_error",
+            "param": "messages",
+            "code": "context_length_exceeded"
+          }
+        }
+      }
+    },
+    {
+      "name": "overloaded",
+      "directive": { "fault": "503" },
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "response": {
+        "status": 503,
+        "body": {
+          "error": {
+            "message": "The engine is currently overloaded, please try again later.",
+            "type": "server_error",
+            "param": null,
+            "code": null
+          }
+        }
+      }
+    },
+    {
+      "name": "server_error",
+      "directive": { "fault": "500" },
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "response": {
+        "status": 500,
+        "body": {
+          "error": {
+            "message": "The server had an error while processing your request.",
+            "type": "server_error",
+            "param": null,
+            "code": null
+          }
+        }
+      }
+    },
+    {
+      "name": "content_filter",
+      "directive": { "fault": "content_filter", "text": "No" },
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "response": {
+        "status": 200,
+        "body": {
+          "choices": [{ "index": 0, "message": { "role": "assistant", "content": null }, "finish_reason": "content_filter" }]
+        }
+      }
+    }
+  ]
+}

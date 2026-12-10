@@ -40,8 +40,11 @@ class Encoder(Protocol):
         """The headers of the streaming response."""
         ...
 
-    def stream_error(self, kind: ErrorKind) -> bytes:
-        """The provider's own error event inside a stream that already started."""
+    def stream_error(self, plan: ResponsePlan, kind: ErrorKind, after: int) -> bytes:
+        """The provider's own error event inside a stream that already started.
+
+        `after` is how many events the stream sent before the error.
+        """
         ...
 
     def error(

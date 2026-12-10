@@ -130,7 +130,7 @@ class Codec:
         """The headers of the streaming response."""
         raise NotImplementedError
 
-    def stream_error(self, kind: ErrorKind) -> bytes:
+    def stream_error(self, plan: ResponsePlan, kind: ErrorKind, after: int) -> bytes:
         """The protocol's own error event inside a stream that already started."""
         raise NotImplementedError
 

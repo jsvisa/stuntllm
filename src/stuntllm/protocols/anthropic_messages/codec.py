@@ -52,7 +52,7 @@ class AnthropicMessagesCodec(Codec):
     def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:
         return self._headers(plan.id, stream=True)
 
-    def stream_error(self, kind: ErrorKind) -> bytes:
+    def stream_error(self, plan: ResponsePlan, kind: ErrorKind, after: int) -> bytes:
         return sse.named("error", message.error_body(kind))
 
     def error(

@@ -335,7 +335,7 @@ def test_the_stream_headers() -> None:
 
 
 def test_the_in_stream_error_is_an_error_event() -> None:
-    frame = CODEC.stream_error(ErrorKind.OVERLOADED)
+    frame = CODEC.stream_error(plan_for(), ErrorKind.OVERLOADED, 0)
     assert frame == (
         b'event: error\ndata: {"type":"error",'
         b'"error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'
