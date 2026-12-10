@@ -1,0 +1,462 @@
+{
+  "protocol": "openai_videos",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/videos",
+    "pinned": false,
+    "note": "Written from the openai SDK's models for the Videos API (3.66.0) and from what its client sends on the wire. The documentation was not re-read for this file. Not recorded from a real provider: the id, the times, the status right after a create, the progress a status request reports, the error codes of a failed video, the default order of the list and what a download of a video that is not completed is answered are placeholders."
+  },
+  "samples": [
+    {
+      "name": "created_completed_downloaded_and_deleted",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "upload": {
+              "part": "input_reference",
+              "filename": "reference.png",
+              "content_type": "image/png",
+              "content": "a reference image",
+              "fields": {
+                "prompt": "A cat walking",
+                "model": "sora-2",
+                "seconds": "4",
+                "size": "720x1280"
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "x-request-id"
+            ],
+            "body": {
+              "id": "video_7f3b2c1d4e5a6978776699aa",
+              "object": "video",
+              "created_at": 1721034000,
+              "model": "sora-2",
+              "prompt": "A cat walking",
+              "seconds": "4",
+              "size": "720x1280",
+              "status": "queued",
+              "progress": 0
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "video_7f3b2c1d4e5a6978776699aa",
+              "object": "video",
+              "created_at": 1721034000,
+              "completed_at": 1721034012,
+              "model": "sora-2",
+              "prompt": "A cat walking",
+              "seconds": "4",
+              "size": "720x1280",
+              "status": "completed",
+              "progress": 100
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}/content",
+            "params": {}
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "x-request-id"
+            ],
+            "content_type": "video/mp4"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}/content",
+            "params": {
+              "variant": "thumbnail"
+            }
+          },
+          "response": {
+            "status": 200,
+            "content_type": "image/jpeg"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}/content",
+            "params": {
+              "variant": "spritesheet"
+            }
+          },
+          "response": {
+            "status": 200,
+            "content_type": "image/jpeg"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "video_7f3b2c1d4e5a6978776699aa",
+              "object": "video.deleted",
+              "deleted": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "message": "Could not find the video with id 'video_\u2026'.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_until_its_polls_are_spent",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 3
+          },
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A cat walking"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video",
+              "status": "queued",
+              "progress": 0
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video",
+              "status": "in_progress",
+              "progress": 25
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "status": "in_progress",
+              "progress": 50
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}/content",
+            "params": {}
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "message": "Could not find the video with id 'video_\u2026'.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "status": "completed",
+              "progress": 100
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "directive": {
+            "job": "fail",
+            "job_error": "The prompt was refused."
+          },
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A cat walking"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video",
+              "status": "queued"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video",
+              "status": "failed",
+              "error": {
+                "code": "video_generation_failed",
+                "message": "The prompt was refused."
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}/content",
+            "params": {}
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": {
+                "message": "Could not find the video with id 'video_\u2026'.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_marker_in_the_prompt_sets_the_course",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A cat walking [[stuntllm:{\"job\": \"pending\", \"polls\": 1}]]"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video",
+              "prompt": "A cat walking ",
+              "status": "queued"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "status": "in_progress"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos/{id}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "listed_newest_first",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A cat walking"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A dog running"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "\u2026",
+              "object": "video"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos",
+            "params": {
+              "order": "desc"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "object": "list",
+              "data": [
+                {
+                  "id": "\u2026",
+                  "object": "video",
+                  "prompt": "A dog running",
+                  "status": "completed"
+                },
+                {
+                  "id": "\u2026",
+                  "object": "video",
+                  "prompt": "A cat walking",
+                  "status": "completed"
+                }
+              ],
+              "has_more": false,
+              "first_id": "\u2026",
+              "last_id": "\u2026"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/v1/videos",
+            "params": {
+              "order": "asc",
+              "limit": "1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "object": "list",
+              "data": [
+                {
+                  "id": "\u2026",
+                  "object": "video",
+                  "prompt": "A cat walking"
+                }
+              ],
+              "has_more": true,
+              "first_id": "\u2026",
+              "last_id": "\u2026"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_length_that_is_not_a_choice_is_refused",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/videos",
+            "form": {
+              "prompt": "A cat walking",
+              "seconds": "5"
+            }
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              "x-request-id"
+            ],
+            "body": {
+              "error": {
+                "message": "Could not find the video with id 'video_\u2026'.",
+                "type": "invalid_request_error",
+                "param": null,
+                "code": null
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

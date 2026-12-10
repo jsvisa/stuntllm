@@ -23,6 +23,7 @@ from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
 from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
 from stuntllm.protocols.openai_files.codec import OpenAIFilesCodec
 from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
+from stuntllm.protocols.openai_videos.codec import OpenAIVideosCodec
 
 
 def default_codecs() -> Sequence[Codec]:
@@ -41,4 +42,5 @@ def default_codecs() -> Sequence[Codec]:
         BedrockConverseCodec(),
         BedrockBatchCodec(),
         BedrockAsyncInvokeCodec(),
+        OpenAIVideosCodec(),
     )

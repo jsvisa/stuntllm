@@ -58,9 +58,13 @@ def _step(http: httpx.Client, step: dict[str, Any], known: dict[str, Any], heade
     method, path = request["method"], request["path"]
     options: dict[str, Any] = {"headers": headers, "params": request.get("params")}
     if "upload" in request:
+        # An upload names the part its file goes in: `file` unless the sample says another.
         upload = request["upload"]
-        options["files"] = {"file": _file_of(upload)}
+        options["files"] = {upload.get("part", "file"): _file_of(upload)}
         options["data"] = upload.get("fields", {})
+    elif "form" in request:
+        # A form with no file in it is still multipart: each field is a part with no filename.
+        options["files"] = {name: (None, value) for name, value in request["form"].items()}
     elif "json" in request:
         options["json"] = request["json"]
     response = http.request(method, path, **options)
