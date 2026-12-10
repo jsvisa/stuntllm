@@ -23,6 +23,7 @@ DEFAULT_OUTPUT_TOKENS = 5
 
 MEASURES: tuple[tuple[str, type], ...] = (
     ("images", int),
+    ("image_tokens", int),
     ("seconds", float),
     ("characters", int),
     ("search_units", int),
@@ -43,7 +44,8 @@ class Usage(BaseModel):
     part of it that was reasoning.
 
     `images`, `seconds`, `characters` and `search_units` are what the answer is billed by
-    where the provider bills by something other than tokens.
+    where the provider bills by something other than tokens, and `image_tokens` is the part
+    of the input that was an image where a provider reports it apart.
     """
 
     model_config = models.STRICT
@@ -55,6 +57,7 @@ class Usage(BaseModel):
     reasoning_tokens: int = Field(default=0, ge=0)
 
     images: Count = Field(default=0, exclude=True)
+    image_tokens: Count = Field(default=0, exclude=True)
     seconds: Seconds = Field(default=0, exclude=True)
     characters: Count = Field(default=0, exclude=True)
     search_units: Count = Field(default=0, exclude=True)
