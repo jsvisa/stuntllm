@@ -1,0 +1,114 @@
+{
+  "protocol": "bedrock_rerank",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_Rerank.html",
+    "pinned": false,
+    "note": "Written from the service model that botocore 1.44.22 ships for the Agents for Bedrock Runtime (the Rerank operation, RerankRequest and RerankResponse), without the documentation being re-read. Not recorded from a real provider: values are placeholders. The ranking is the mock's own: the sources in the order given."
+  },
+  "samples": [
+    {
+      "name": "rerank",
+      "directive": {
+        "search_units": 1
+      },
+      "request": {
+        "queries": [
+          {
+            "textQuery": {
+              "text": "What is the capital of the United States?"
+            },
+            "type": "TEXT"
+          }
+        ],
+        "rerankingConfiguration": {
+          "bedrockRerankingConfiguration": {
+            "modelConfiguration": {
+              "modelArn": "arn:aws:bedrock:us-east-1::foundation-model/amazon.rerank-v1:0"
+            },
+            "numberOfResults": 2
+          },
+          "type": "BEDROCK_RERANKING_MODEL"
+        },
+        "sources": [
+          {
+            "inlineDocumentSource": {
+              "type": "TEXT",
+              "textDocument": {
+                "text": "a document"
+              }
+            },
+            "type": "INLINE"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-amzn-requestid",
+          "content-type"
+        ],
+        "body": {
+          "results": [
+            {
+              "document": {
+                "type": "TEXT",
+                "textDocument": {
+                  "text": "a document"
+                }
+              },
+              "index": 0,
+              "relevanceScore": 0.9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "request": {
+        "queries": [
+          {
+            "textQuery": {
+              "text": "What is the capital of the United States?"
+            },
+            "type": "TEXT"
+          }
+        ],
+        "rerankingConfiguration": {
+          "bedrockRerankingConfiguration": {
+            "modelConfiguration": {
+              "modelArn": "arn:aws:bedrock:us-east-1::foundation-model/amazon.rerank-v1:0"
+            },
+            "numberOfResults": 2
+          },
+          "type": "BEDROCK_RERANKING_MODEL"
+        },
+        "sources": [
+          {
+            "inlineDocumentSource": {
+              "type": "TEXT",
+              "textDocument": {
+                "text": "a document"
+              }
+            },
+            "type": "INLINE"
+          }
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "x-amzn-errortype",
+          "retry-after"
+        ],
+        "body": {
+          "message": "Too many requests, please wait before trying again."
+        }
+      }
+    }
+  ]
+}

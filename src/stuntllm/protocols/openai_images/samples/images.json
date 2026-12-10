@@ -1,0 +1,244 @@
+{
+  "protocol": "openai_images",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/images",
+    "pinned": false,
+    "note": "Written from OpenAI's published Images API documentation as it was known on 2026-12-10, and from the openai SDK's models (images_response, image, image_gen_stream_event). The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples. The images themselves are the mock's fixed files, not anything a model drew."
+  },
+  "samples": [
+    {
+      "name": "generations_carried",
+      "directive": {
+        "input": 809,
+        "output": 1056,
+        "image_tokens": 640
+      },
+      "request": {
+        "model": "gpt-image-1",
+        "prompt": "A vintage-style poster of a shy robot",
+        "size": "1024x1024",
+        "quality": "high"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id",
+          "x-ratelimit-remaining-images"
+        ],
+        "body": {
+          "created": 1719600202,
+          "data": [
+            {
+              "b64_json": "..."
+            }
+          ],
+          "usage": {
+            "total_tokens": 1865,
+            "input_tokens": 809,
+            "output_tokens": 1056,
+            "input_tokens_details": {
+              "text_tokens": 169,
+              "image_tokens": 640
+            },
+            "output_tokens_details": {
+              "image_tokens": 1056,
+              "text_tokens": 0
+            }
+          },
+          "size": "1024x1024",
+          "quality": "high",
+          "output_format": "png"
+        }
+      }
+    },
+    {
+      "name": "edits",
+      "directive": {
+        "input": 3405,
+        "output": 1056,
+        "image_tokens": 3122
+      },
+      "path": "/v1/images/edits",
+      "request": {
+        "model": "gpt-image-1",
+        "prompt": "Add a lighthouse to the background",
+        "size": "1024x1024",
+        "files": {
+          "image": {
+            "sample": "png",
+            "filename": "body-lotion.png",
+            "content_type": "image/png"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "background": "opaque",
+          "created": 1719600202,
+          "data": [
+            {
+              "b64_json": "..."
+            }
+          ],
+          "output_format": "png",
+          "quality": "auto",
+          "size": "1024x1024",
+          "usage": {
+            "total_tokens": 4461,
+            "input_tokens": 3405,
+            "output_tokens": 1056,
+            "input_tokens_details": {
+              "text_tokens": 283,
+              "image_tokens": 3122
+            },
+            "output_tokens_details": {
+              "image_tokens": 1056,
+              "text_tokens": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "generations_url",
+      "directive": {},
+      "request": {
+        "model": "dall-e-3",
+        "prompt": "A vintage-style poster of a shy robot",
+        "n": 1,
+        "size": "1024x1792",
+        "quality": "standard",
+        "response_format": "url"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "body": {
+          "created": 1719600202,
+          "data": [
+            {
+              "url": "https://some.storage.example/generated.png",
+              "revised_prompt": "A vintage-style poster featuring a shy robot"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": {
+        "input": 169,
+        "output": 1056
+      },
+      "request": {
+        "model": "gpt-image-1",
+        "prompt": "A vintage-style poster of a shy robot",
+        "stream": true,
+        "partial_images": 2
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "type": "image_generation.partial_image",
+            "b64_json": "...",
+            "created_at": 1719600202,
+            "partial_image_index": 0,
+            "size": "1024x1024",
+            "background": "auto",
+            "output_format": "png",
+            "quality": "auto"
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "type": "image_generation.partial_image",
+            "b64_json": "...",
+            "created_at": 1719600202,
+            "partial_image_index": 1,
+            "size": "1024x1024",
+            "background": "auto",
+            "output_format": "png",
+            "quality": "auto"
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "type": "image_generation.completed",
+            "b64_json": "...",
+            "created_at": 1719600202,
+            "size": "1024x1024",
+            "background": "auto",
+            "output_format": "png",
+            "quality": "auto",
+            "usage": {
+              "total_tokens": 1225,
+              "input_tokens": 169,
+              "output_tokens": 1056,
+              "input_tokens_details": {
+                "text_tokens": 169,
+                "image_tokens": 0
+              },
+              "output_tokens_details": {
+                "image_tokens": 1056,
+                "text_tokens": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "request": {
+        "model": "gpt-image-1",
+        "prompt": "A vintage-style poster of a shy robot"
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "x-request-id",
+          "retry-after"
+        ],
+        "body": {
+          "error": {
+            "message": "Rate limit reached for images per min (IPM): Limit 5, Used 5, Requested 1. Please try again in 1s.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    },
+    {
+      "name": "content_filter",
+      "directive": {
+        "fault": "content_filter"
+      },
+      "request": {
+        "model": "gpt-image-1",
+        "prompt": "A vintage-style poster of a shy robot"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "message": "Your request was rejected as a result of our safety system. Your prompt may contain text that is not allowed by our safety system.",
+            "type": "image_generation_user_error",
+            "param": null,
+            "code": "content_filter"
+          }
+        }
+      }
+    }
+  ]
+}

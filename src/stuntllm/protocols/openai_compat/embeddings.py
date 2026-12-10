@@ -10,16 +10,7 @@ from stuntllm.core.plan import ResponsePlan
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import json_response
 from stuntllm.protocols.openai_compat.request import EmbeddingsRequest
-
-GOLDEN = 0.6180339887498949
-
-
-def vector(index: int, dimensions: int) -> list[float]:
-    """A fixed vector for input `index`: reproducible, different for each input and position."""
-    return [
-        round(((index + 1) * (position + 1) * GOLDEN) % 1.0 - 0.5, 6)
-        for position in range(dimensions)
-    ]
+from stuntllm.transports.samples import vector
 
 
 def encode_vector(values: list[float], encoding_format: str) -> Any:

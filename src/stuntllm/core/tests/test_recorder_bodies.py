@@ -1,149 +1,101 @@
-"""core.recorder: a binary body is kept as its size and its content type, never its content."""
+"""core.recorder: the log keeps no file's bytes: an upload, a binary body, an inline image."""
 
-import io
+import base64
 import json
 
-import httpx
-import pytest
+from stuntllm.core.recorder import Recorder
 
-from stuntllm.core.recorder import Recorder, is_binary
-
-PNG = b"\x89PNG-secret-bytes\r\n\x00\xff" * 20
-AUDIO = b"RIFF-secret-audio" * 30
-
-
-def logged(recorder: Recorder, headers: list[tuple[str, str]], body: bytes) -> dict:
-    arrival = recorder.start(
-        method="POST", path="/", label="", protocol="", headers=headers, body=body
-    )
-    return arrival.to_json()
-
-
-def multipart(*, boundary: str = "B", content_type: str = "image/png") -> bytes:
-    return (
-        f"--{boundary}\r\n"
-        'Content-Disposition: form-data; name="purpose"\r\n\r\nvision\r\n'
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="image"; filename="dot.png"\r\n'
-        f"Content-Type: {content_type}\r\n\r\n".encode()
-        + PNG
-        + f"\r\n--{boundary}--\r\n".encode()
-    )
-
-
-# --- what counts as binary ---
-
-
-@pytest.mark.parametrize(
-    ("content_type", "binary"),
-    [
-        ("image/png", True),
-        ("audio/wav; charset=binary", True),
-        ("video/mp4", True),
-        ("application/octet-stream", True),
-        ("application/pdf", True),
-        ("multipart/form-data; boundary=B", True),
-        ("application/json", False),
-        ('application/json; charset="utf-8"', False),
-        ("application/vnd.api+json", False),
-        ("application/x-ndjson", False),
-        ("application/x-www-form-urlencoded", False),
-        ("text/plain; charset=utf-8", False),
-        ("text/event-stream", False),
-        (None, False),
-        ("", False),
-    ],
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(80))
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + bytes(40)
+IMAGE_B64 = base64.b64encode(PNG).decode()
+FORM_TYPE = "multipart/form-data; boundary=stuntllm-boundary"
+FORM = (
+    b"--stuntllm-boundary\r\n"
+    b'Content-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n'
+    b"--stuntllm-boundary\r\n"
+    b'Content-Disposition: form-data; name="file"; filename="clip.wav"\r\n'
+    b"Content-Type: audio/wav\r\n\r\n" + WAV + b"\r\n"
+    b"--stuntllm-boundary--\r\n"
 )
-def test_which_content_types_are_binary(content_type: str | None, binary: bool) -> None:
-    assert is_binary(content_type) is binary
 
 
-# --- binary bodies ---
+def kept(body: bytes, *headers: tuple[str, str]) -> dict[str, object]:
+    recorder = Recorder()
+    return recorder.start(
+        method="POST", path="/", label="", protocol="", headers=list(headers), body=body
+    ).to_json()
 
 
-def test_a_binary_body_is_its_size_and_its_type() -> None:
-    entry = logged(Recorder(), [("Content-Type", "image/png")], PNG)
-    assert entry["body"] == {"size": len(PNG), "content_type": "image/png"}
-    assert (entry["body_bytes"], entry["truncated"]) == (len(PNG), False)
-    assert "secret" not in json.dumps(entry)
+def test_a_binary_body_is_kept_by_its_size_and_its_type() -> None:
+    entry = kept(WAV, ("content-type", "audio/wav"))
+    assert entry["body"] == {"content_type": "audio/wav", "size": len(WAV)}
+    assert (entry["body_bytes"], entry["truncated"]) == (len(WAV), False)
+    assert WAV.decode("latin-1") not in json.dumps(entry)
 
 
-def test_the_parameters_of_the_content_type_are_not_kept() -> None:
-    entry = logged(Recorder(), [("content-type", "audio/wav; charset=binary")], AUDIO)
-    assert entry["body"] == {"size": len(AUDIO), "content_type": "audio/wav"}
+def test_a_binary_body_without_a_type_is_kept_by_what_its_bytes_say() -> None:
+    entry = kept(PNG, ("content-type", "application/octet-stream"))
+    assert entry["body"] == {"content_type": "image/png", "size": len(PNG)}
 
 
-def test_a_multipart_body_keeps_its_fields_and_describes_its_files() -> None:
-    body = multipart()
-    entry = logged(Recorder(), [("Content-Type", "multipart/form-data; boundary=B")], body)
+def test_a_form_is_kept_by_its_fields_and_its_files() -> None:
+    entry = kept(FORM, ("content-type", FORM_TYPE), ("content-length", str(len(FORM))))
     assert entry["body"] == {
-        "content_type": "multipart/form-data",
-        "parts": [
-            {"name": "purpose", "value": "vision"},
-            {"name": "image", "filename": "dot.png", "content_type": "image/png", "size": len(PNG)},
+        "fields": {"model": "whisper-1"},
+        "files": {"file": {"content_type": "audio/wav", "size": len(WAV), "filename": "clip.wav"}},
+    }
+    assert (entry["body_bytes"], entry["truncated"]) == (len(FORM), False)
+    dumped = json.dumps(entry)
+    assert WAV.decode("latin-1") not in dumped
+    assert base64.b64encode(WAV).decode() not in dumped
+
+
+def test_an_inline_image_in_json_is_kept_by_its_size_and_its_type() -> None:
+    body = {
+        "model": "gpt-test",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/png;base64," + IMAGE_B64},
+                    },
+                    {"type": "text", "text": "what is it?"},
+                ],
+            }
         ],
     }
-    assert entry["body_bytes"] == len(body)
-    assert "secret" not in json.dumps(entry)
+    raw = json.dumps(body).encode()
+    entry = kept(raw, ("content-type", "application/json"))
+    logged = entry["body"]
+    assert isinstance(logged, dict)
+    part = logged["messages"][0]["content"][0]
+    assert part["image_url"]["url"] == {"content_type": "image/png", "size": len(PNG)}
+    assert logged["messages"][0]["content"][1] == {"type": "text", "text": "what is it?"}
+    assert IMAGE_B64 not in json.dumps(entry)
 
 
-def test_a_multipart_body_over_the_limit_is_its_size_and_its_type() -> None:
-    body = multipart()
+def test_a_binary_body_over_the_limit_says_so_and_keeps_even_less() -> None:
     recorder = Recorder(body_limit=8)
-    entry = logged(recorder, [("Content-Type", "multipart/form-data; boundary=B")], body)
-    assert entry["body"] == {"size": len(body), "content_type": "multipart/form-data"}
-    assert (entry["truncated"], entry["body_bytes"]) == (False, len(body))
+    entry = recorder.start(
+        method="POST",
+        path="/",
+        label="",
+        protocol="",
+        headers=[("content-type", FORM_TYPE)],
+        body=FORM,
+    ).to_json()
+    assert entry["truncated"] is True
+    assert entry["body"] is None
+    assert entry["body_bytes"] == len(FORM)
 
 
-def test_a_multipart_body_that_cannot_be_read_is_any_other_binary_body() -> None:
-    body = multipart()
-    entry = logged(Recorder(), [("Content-Type", "multipart/form-data")], body)
-    assert entry["body"] == {"size": len(body), "content_type": "multipart/form-data"}
-    assert "secret" not in json.dumps(entry)
+def test_an_empty_body_is_null_whatever_its_type() -> None:
+    entry = kept(b"", ("content-type", "audio/wav"))
+    assert (entry["body"], entry["body_bytes"], entry["truncated"]) == (None, 0, False)
 
 
-def test_a_binary_body_is_never_cut_into_text() -> None:
-    recorder = Recorder(body_limit=4)
-    entry = logged(recorder, [("Content-Type", "application/octet-stream")], b"\xff" * 100)
-    assert entry["body"] == {"size": 100, "content_type": "application/octet-stream"}
-    assert entry["truncated"] is False
-
-
-# --- text and JSON bodies are kept as before ---
-
-
-def test_a_json_body_is_parsed_and_a_text_body_kept() -> None:
-    document = logged(Recorder(), [("Content-Type", "application/json")], b'{"a": 1}')
-    assert document["body"] == {"a": 1}
-    text = logged(Recorder(), [("Content-Type", "text/plain")], b"not json \xff")
-    assert isinstance(text["body"], str)
-    assert text["body"].startswith("not json")
-
-
-def test_a_body_with_no_content_type_is_kept_as_it_always_was() -> None:
-    entry = logged(Recorder(), [], b"not json \xff")
-    assert isinstance(entry["body"], str)
-    assert entry["body"].startswith("not json")
-
-
-def test_an_empty_binary_body_is_still_size_and_type() -> None:
-    entry = logged(Recorder(), [("Content-Type", "video/mp4")], b"")
-    assert (entry["body"], entry["body_bytes"]) == ({"size": 0, "content_type": "video/mp4"}, 0)
-
-
-def test_what_httpx_writes_for_an_upload() -> None:
-    """The bodies real clients send, through the recorder: nothing binary is kept."""
-    for content, content_type in ((AUDIO, "audio/wav"), (PNG, "image/png")):
-        request = httpx.Request(
-            "POST", "http://test/", files={"file": ("x.bin", io.BytesIO(content), content_type)}
-        )
-        headers = [(k.decode(), v.decode()) for k, v in request.headers.raw]
-        entry = logged(Recorder(), headers, request.read())
-        assert "secret" not in json.dumps(entry), content_type
-        assert entry["body"]["content_type"] == "multipart/form-data"
-        assert entry["body"]["parts"][0] == {
-            "name": "file",
-            "filename": "x.bin",
-            "content_type": content_type,
-            "size": len(content),
-        }
+def test_a_text_body_is_still_kept_as_text() -> None:
+    entry = kept(b"plain text", ("content-type", "text/plain"))
+    assert entry["body"] == "plain text"

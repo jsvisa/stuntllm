@@ -129,6 +129,13 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `delay_ms` | `1000` for `slow`, `30000` for `hang` | How long a fault waits. |
 | `fail_on` | every label | The labels a fault applies to. |
 | `fail_times` | every request | How many requests the fault applies to; a retry can then succeed. |
+| `blocks` | `[]` | The reply's blocks in the order the test lists them, instead of `text`, `thinking` and `tool_calls`: `[{"type": "text", "text": "Let me look."}, {"type": "tool_call", "name": "get_weather", "input": {"city": "Paris"}}, {"type": "image"}]`. A kind follows the rule of the key it replaces; `image` is sent only where the answer can carry a picture (Gemini, Vertex AI). |
+| `images` | `0` | Images billed without counting tokens. An image answer carries as many as the request asks for, else as many as this sets, else one. |
+| `image_tokens` | `0` | The part of `input` that was a picture, where the provider reports it apart. It cannot exceed `input`. |
+| `seconds` | `0` | Seconds of audio billed: what a transcription's `duration` and usage say. `0` means the length the mock reads from the uploaded sound (a WAV header, or raw PCM); any other file reads as `0`. |
+| `characters` | `0` | Characters billed: the `billableCharacterCount` of Vertex AI's `predict`. `0` means the mock counts the characters it was given. |
+| `search_units` | `0` | The search units a rerank is billed in. `0` means one per 100 documents. |
+| `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
 | `tag` | `""` | Any label the request log keeps with the request. |
 | `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](#jobs-batches-files-video-and-asynchronous-calls). |
 | `polls`, `pending_ms` | `0`, `0`; `1` poll with `pending` | How many status requests find the job still in progress, and for how long at least. |
@@ -210,6 +217,15 @@ split across them, so a load run uses one worker or `--no-log`.
 | OpenAI Responses | `/v1/responses`, `/responses` | named events with sequence numbers |
 | OpenAI Embeddings | `/v1/embeddings`, `/embeddings` | never |
 | Amazon Bedrock Converse | `/model/{modelId}/converse`, `/converse-stream`, `/count-tokens` | AWS event stream |
+| Gemini API | `/v1beta/models/{model}:generateContent` (also under `v1`, and `tunedModels/`), `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents` | `data:` lines with `?alt=sse`, otherwise one JSON array |
+| Vertex AI | `/v1/projects/{project}/locations/{location}/publishers/{publisher}/models/{model}:generateContent` (also under `v1beta1` and `v1beta`, and `/v1/publishers/{publisher}/models/…`), `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents`, `:predict` | as the Gemini API |
+| Azure OpenAI | `/openai/deployments/{deployment}/chat/completions`, `/responses`, `/embeddings`, `/images/generations`, `/images/edits`, `/audio/speech`, `/audio/transcriptions`, `/audio/translations`, each with `?api-version=`; and the same under `/openai/v1/` | as OpenAI's |
+| OpenAI-compatible providers | `/deepseek/chat/completions`, `/deepseek/v1/chat/completions` | `data:` lines, ended by `[DONE]` |
+| OpenAI Images | `/v1/images/generations`, `/v1/images/edits` | named events, when a GPT image model is asked to stream |
+| OpenAI Audio | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | a sound in chunks of bytes, or named events |
+| Rerank, Cohere's shape | `/v1/rerank`, `/v2/rerank` | never |
+| Amazon Bedrock Rerank | `/rerank` | never |
+| Amazon Bedrock embeddings and image models | Titan and Cohere embeddings, Titan Image Generator and Nova Canvas, on `/model/{modelId}/invoke`, told apart by the model's id | never |
 | Amazon Bedrock InvokeModel | `/model/{modelId}/invoke`, `/invoke-with-response-stream` | AWS event stream of `chunk`s |
 | OpenAI Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}`; the same under `/files` | never |
 | OpenAI Batch | `POST /v1/batches`, `GET /v1/batches`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`; the same under `/batches` | never |
@@ -234,6 +250,162 @@ looks in its own metadata field (`metadata`, or `requestMetadata` for Converse).
 Chat Completions sends its usage chunk only when the request asks for it with
 `stream_options.include_usage`. The other protocols always report their usage.
 
+## Phase 2: Gemini, Vertex AI, Azure, images, audio and rerank
+
+These protocols were added after the six of phase 1. A directive means the same on all of
+them; each subsection says where its protocol differs from the others.
+
+### Gemini API and Vertex AI
+
+Both serve `generateContent` and its sibling methods on a model's own resource, the method
+after a colon. Google's SDK (`google-genai`) needs only a base URL and any API key:
+
+```python
+from google import genai
+
+gemini = genai.Client(api_key="stuntllm", http_options={"base_url": "http://127.0.0.1:8000"})
+vertex = genai.Client(
+    vertexai=True,
+    api_key="stuntllm",
+    project="any-project",
+    location="us-central1",
+    http_options={"base_url": "http://127.0.0.1:8000"},
+)
+```
+
+- **A marker** may sit in the last turn on the user's side (its role is `user`, names a tool,
+  or is missing), or else in the request's `labels`.
+- **A stream** is server-sent events with `?alt=sse`, and one JSON array without it. Each
+  answer carries one part of the candidate; the last carries none, with the finish reason and
+  the usage.
+- **`usageMetadata`**: `promptTokenCount` is `input`, `cachedContentTokenCount` is
+  `cache_read`, `thoughtsTokenCount` is `reasoning`, and `candidatesTokenCount` is the rest of
+  `output`. `image_tokens` is reported in `promptTokensDetails`. Gemini reports no cache
+  write, so `cache_write` has no field to go in.
+- **Thoughts** are answered only when the request asks for them with
+  `thinkingConfig.includeThoughts`, and each carries a thought signature: the mock's own. A
+  function call arrives whole, in a `functionCall` part, and the turn still ends with `STOP`.
+- **A content filter** has two shapes. With `output: 0` nothing was generated, which is what
+  the API answers when it blocks the prompt: a `promptFeedback` object naming the reason, and
+  no candidate at all. Otherwise one candidate ends with `SAFETY`.
+- **A picture in the answer** is an `{"type": "image"}` block, sent as an `inlineData` part.
+- **`countTokens`** answers `totalTokens`: the directive's `input`.
+- **Embeddings**: `embedContent` for one text, `batchEmbedContents` for a list. On Vertex AI
+  the text embeddings models answer `predict` instead. A vector is 768 long, or 3072 for
+  `gemini-embedding-*`, unless the request asks for less. `predict` reports
+  `billableCharacterCount`: `characters`, else the number of characters the mock was given.
+- **Errors** are `{"error": {"code", "message", "status"}}` with Google's status names, such
+  as `RESOURCE_EXHAUSTED` for a 429 and `UNAVAILABLE` for an overload. A 429 also sends
+  `retry-after`.
+- Neither API reports its limits in response headers, so `rate_limits` sets nothing on them.
+
+### Azure OpenAI
+
+Azure OpenAI serves OpenAI's bodies under `/openai/deployments/{deployment}/…` and names the
+model by the deployment. Its v1 API takes the same bodies under `/openai/v1/…`, with the model
+in the body. Three things are Azure's own:
+
+- **`api-version`** is required in the query. Without it the answer is a 400 whose `code` is
+  `MissingApiVersionParameter`.
+- **The `api-key` header** carries the key. Any value works, and the request log never records
+  it.
+- **Content filter results** come with every chat completion: `content_filter_results` in
+  each choice, and `prompt_filter_results` beside the choices. With
+  `fault: "content_filter"` the choice ends with `content_filter`, and the results say that
+  `hate` and `sexual` were filtered.
+
+An error has Azure's own text in `code` (`"429"`, `content_filter`), which the header
+`x-ms-error-code` repeats. Every answer also carries `apim-request-id` and `x-ms-region`.
+Images, audio and embeddings are served on the deployment paths too.
+
+### OpenAI-compatible providers
+
+A provider that speaks Chat Completions is served under its own path prefix, and the first
+segment of the path selects it. DeepSeek is the one profile: `/deepseek/chat/completions` and
+`/deepseek/v1/chat/completions`. What it does differently from OpenAI:
+
+- the reply's reasoning is a `reasoning_content` field, on the message and on each delta;
+- a model reasons when it is `deepseek-reasoner`, or when the request's `thinking` has its
+  type `enabled`;
+- the usage says what the prompt cache hit and missed, in `prompt_cache_hit_tokens` and
+  `prompt_cache_miss_tokens`, whose sum is `prompt_tokens`;
+- its errors have their own types and texts.
+
+Another provider is another `Profile` in `protocols/openai_compatible/profiles.py`.
+
+### Images
+
+An image answer carries the mock's fixed picture, a small file of the format the request
+names. What is scripted is the usage, not the picture.
+
+- **OpenAI Images** (`/v1/images/generations`, `/v1/images/edits`). A GPT image model
+  (`gpt-image-*`) always answers `b64_json`, reports its usage in tokens with
+  `input_tokens_details.image_tokens` (the directive's `image_tokens`), and streams when
+  asked: as many partial images as `partial_images` names, then `image_generation.completed`.
+  The older models answer a URL unless asked for `b64_json`; the mock serves that URL from
+  `/v1/images/file/{file}`. `edits` takes a multipart form with the picture and its mask. The
+  answer carries as many images as `n` asks for, else as `images` sets.
+- **Gemini and Vertex AI** answer a picture wherever the test lists an `{"type": "image"}`
+  block.
+- **Amazon Bedrock** serves Titan Image Generator and Nova Canvas through `InvokeModel`,
+  told apart by the model's id. Titan answers base64 strings; Nova Canvas answers objects
+  beside an `error` that is null. Both carry one image per image that `numberOfImages` asks
+  for.
+
+A content filter is an error for OpenAI Images and for a Bedrock image model: these answers
+have no stop reason to say it with.
+
+**Images as input.** Every text codec parses a multimodal request, and the request log keeps
+each picture by its size and its content type, never one byte of it: inline as base64, as a
+`data:` URL, or as an array of byte values.
+
+### Audio
+
+- **Speech** (`/v1/audio/speech`) answers the fixed sound in the format `response_format`
+  names (`mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`). With `stream_format` set, the sound
+  arrives in chunks of bytes; with `"sse"`, as `speech.audio.delta` events and a
+  `speech.audio.done`.
+- **Transcription and translation** (`/v1/audio/transcriptions`, `/v1/audio/translations`)
+  take a multipart form with the sound. The answer is the directive's `text`, in the
+  `response_format` asked for: `json`, `text`, `verbose_json`, `srt` or `vtt`. With `stream`
+  true, it arrives as `transcript.text.delta` events and a `transcript.text.done`.
+- The verbose JSON says how long the sound was: `seconds`, else what the mock reads from a
+  WAV header or from raw PCM. That is the usage, `{"type": "duration", "seconds": …}`.
+- A content filter is an error: an audio answer has no stop reason.
+
+### Rerank
+
+- **Cohere's shape** (`/v1/rerank`, `/v2/rerank`): the documents are ranked in the order they
+  were given, the best first, as many as `top_n` asks for. `meta.billed_units.search_units`
+  is `search_units`, else one per 100 documents. The v2 `meta.tokens` report the directive's
+  token counts.
+- **Amazon Bedrock Rerank** (`/rerank`, the route of the Agents for Bedrock Runtime): the same
+  ranking in the service's shape, each result with its `index` and `relevanceScore`. The
+  answer reports no usage; `search_units` is kept in the request log.
+
+### Rate-limit headers and the order of blocks
+
+`rate_limits` says what a provider's rate-limit response headers carry (the table of keys
+above). Each protocol fills in the values of its own header names: Anthropic's
+`anthropic-ratelimit-*`, OpenAI's and Azure's `x-ratelimit-*`, and the limit on images of the
+Images API. Bedrock, Cohere's rerank, DeepSeek and the two Google APIs report no limits in
+headers, so nothing is set for them.
+
+`blocks` lists the reply's blocks in the order the test chooses. Without it the shorthand keys
+stand for thinking, then text, then the tool calls.
+
+### Where a marker sits on these protocols
+
+| Protocol | Where a body marker may sit, in order |
+| --- | --- |
+| Gemini API, Vertex AI | The last turn on the user's side: its role is `user`, names a tool (`function`, `tool`), or is missing. Else the request's `labels`. |
+| Azure OpenAI, OpenAI-compatible providers | Where Chat Completions has it: the last user or `tool` message, else `metadata`. |
+| OpenAI Images | The `prompt` of a generation, or of an edit's form. |
+| OpenAI Audio | The `input` of a speech request; any field of a transcription's or a translation's form, `prompt` being the natural one. |
+| Rerank | The query, else the last of the documents. |
+| Amazon Bedrock Rerank | The first query's `textQuery.text`, else the last of the sources. |
+| Bedrock's Titan and Cohere embeddings | Titan: the `inputText`, else `metadata`. Cohere: the last of the `texts`, else `metadata`. |
+| Bedrock's image models | The `textToImageParams.text` of a text-to-image task, else any other text of the body, the prompt of any other task included. |
 ## Jobs: batches, files, video and asynchronous calls
 
 A batch, a video to generate, an asynchronous invocation: the provider takes the work and
@@ -377,6 +549,41 @@ were written, so these are the shapes to check first against a recorded response
 Optional fields a real response may carry (`service_tier`, `system_fingerprint` beyond the
 mock's own, logprobs, annotations) are left out.
 
+### Added in phase 2
+
+The same holds for the protocols added in phase 2. No sample is recorded from a real provider.
+Each shape was written from the provider's documentation as it was known, and from what the
+SDKs model (`openai`, `google-genai` 3.9.0, `cohere`, and the service models `botocore` ships).
+The conformance tests send every kind of answer through those SDKs. What the SDKs settled
+along the way: the official Google SDK writes `includeThoughts` in snake case and raises its
+own error for an `error` object inside a stream, which is the shape sent for `midstream`.
+
+Most worth checking first against a recorded response:
+
+- **Gemini API and Vertex AI**: the texts of the errors and Google's status names; whether a
+  429 sends `retry-after`; `responseId`, a 32-digit id of the mock's own, sent with a complete
+  answer and with none of a stream's; `usageMetadata` in the embeddings answers;
+  `candidatesTokensDetails` on an answer of pictures alone; whether the answers before the
+  last of a stream carry a usage; a function call, sent whole with neither an `id` nor a
+  signature; the thought signature, which is the mock's own; `safetyRatings`, sent only with a
+  filtered answer; the default lengths of the vectors; `predict`'s `predictions` and
+  `safetyAttributes`.
+- **Azure OpenAI**: what the content filter results decide and say; the texts and the `code`s
+  of the errors; `apim-request-id` and `x-ms-region`.
+- **OpenAI-compatible providers**: DeepSeek has no client library of its own, so its usage
+  fields and `reasoning_content` come from its documentation alone; also its error texts and
+  which of its models reason.
+- **OpenAI Images**: the usage of a GPT image model; the events of a streamed image; what a
+  DALL·E answer repeats.
+- **OpenAI Audio**: the names of the streamed events; `usage` in the verbose JSON; how a
+  streamed sound is cut into chunks.
+- **Rerank**: Cohere's `meta.billed_units`; the `results` of Bedrock.
+- **Bedrock embeddings and image models**: their bodies. `boto3` takes `InvokeModel`'s body
+  as bytes, so no SDK model describes them.
+- **The rate-limit headers** of every protocol, and the limits on images.
+
+The pictures and the sounds are small valid files, the same every time, and not anything a
+model drew or a voice said.
 ### Phase 3: files, batches, video and Realtime
 
 None of these is recorded from a real provider either. Each sample file says what it was

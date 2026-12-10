@@ -1,0 +1,286 @@
+{
+  "protocol": "openai_compatible",
+  "source": {
+    "kind": "documentation",
+    "url": "https://api-docs.deepseek.com/api/create-chat-completion",
+    "pinned": false,
+    "note": "Written from DeepSeek's published API documentation as it was known on 2026-12-10. DeepSeek has no client library of its own, so there was no SDK to read the shape from. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples, and the error texts are invented."
+  },
+  "samples": [
+    {
+      "name": "completion",
+      "directive": {
+        "text": "Hello! How can I help you today?",
+        "input": 27,
+        "output": 12
+      },
+      "path": "/deepseek/chat/completions",
+      "request": {
+        "model": "deepseek-chat",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello."
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "content-type",
+          "x-request-id"
+        ],
+        "body": {
+          "id": "chatcmpl-123",
+          "object": "chat.completion",
+          "created": 1743185565,
+          "model": "deepseek-chat",
+          "choices": [
+            {
+              "index": 0,
+              "logprobs": null,
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "Hello! How can I help you today?"
+              }
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 27,
+            "completion_tokens": 12,
+            "total_tokens": 39,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 27,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "reasoner",
+      "directive": {
+        "thinking": "The user says hello. I should greet them warmly and briefly.",
+        "text": "Hello! How can I help you today?"
+      },
+      "path": "/deepseek/v1/chat/completions",
+      "request": {
+        "model": "deepseek-reasoner",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello."
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "message": {
+                "content": "Hello! How can I help you today?",
+                "reasoning_content": "The user says hello. I should greet them warmly and briefly.",
+                "role": "assistant"
+              }
+            }
+          ],
+          "usage": {
+            "completion_tokens": 24,
+            "prompt_tokens": 6,
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 6,
+            "total_tokens": 30,
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": {
+        "text": "Hello",
+        "input": 9,
+        "output": 2
+      },
+      "path": "/deepseek/chat/completions",
+      "request": {
+        "model": "deepseek-chat",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello."
+          }
+        ]
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1743185565,
+            "model": "deepseek-chat",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "logprobs": null
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1743185565,
+            "model": "deepseek-chat",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "content": "Hell"
+                },
+                "finish_reason": null,
+                "logprobs": null
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1743185565,
+            "model": "deepseek-chat",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {
+                  "content": "o"
+                },
+                "finish_reason": null,
+                "logprobs": null
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1743185565,
+            "model": "deepseek-chat",
+            "choices": [
+              {
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop",
+                "logprobs": null
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "id": "chatcmpl-123",
+            "object": "chat.completion.chunk",
+            "created": 1743185565,
+            "model": "deepseek-chat",
+            "choices": [],
+            "usage": {
+              "completion_tokens": 2,
+              "prompt_tokens": 9,
+              "prompt_cache_hit_tokens": 0,
+              "prompt_cache_miss_tokens": 9,
+              "total_tokens": 11
+            }
+          }
+        },
+        {
+          "event": null,
+          "data": "[DONE]"
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "path": "/deepseek/chat/completions",
+      "request": {
+        "model": "deepseek-chat",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "retry-after"
+        ],
+        "body": {
+          "error": {
+            "message": "The request has been rejected due to rate limiting.",
+            "type": "rate_limit_error",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    },
+    {
+      "name": "unauthorized",
+      "directive": {
+        "fault": "unauthorized"
+      },
+      "path": "/deepseek/chat/completions",
+      "request": {
+        "model": "deepseek-chat",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ]
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "error": {
+            "message": "Authentication Fails, Your api key is invalid",
+            "type": "authentication_error",
+            "param": null,
+            "code": "invalid_request_error"
+          }
+        }
+      }
+    }
+  ]
+}

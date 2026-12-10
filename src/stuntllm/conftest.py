@@ -17,6 +17,7 @@ import httpx
 import pytest
 import uvicorn
 from anthropic import Anthropic
+from cohere import ClientV2
 from openai import OpenAI
 
 from stuntllm.core.recorder import Recorder
@@ -175,6 +176,88 @@ def openai_client(server_url: str) -> Iterator[OpenAI]:
         client.close()
 
 
+@pytest.fixture
+def cohere_client(server_url: str) -> Iterator[ClientV2]:
+    """Cohere's official client for its v2 API, pointed at the in-process server."""
+    client = ClientV2(base_url=server_url, api_key=TEST_KEY, timeout=15)
+    try:
+        yield client
+    finally:
+        # The client has no close of its own; its HTTP client is the thing to let go.
+        client._client_wrapper.httpx_client.httpx_client.close()  # type: ignore[attr-defined]
+
+
+# --- Google's official SDK (`google-genai`), pointed at the in-process server ---
+
+GENAI_TIMEOUT_MS = 15_000
+GENAI_PROJECT = "stuntllm-tests"
+GENAI_LOCATION = "us-central1"
+
+
+def gemini_sdk(base_url: str, api_version: str = "v1beta") -> Any:
+    """The SDK pointed at the mock, for the Gemini API.
+
+    An API key is passed on purpose. The SDK looks for one in the environment, and then for
+    other credentials, only when it is given none, and these tests look for no credential.
+    """
+    from google import genai
+
+    return genai.Client(
+        api_key=TEST_KEY,
+        http_options={
+            "base_url": base_url,
+            "api_version": api_version,
+            "timeout": GENAI_TIMEOUT_MS,
+        },
+    )
+
+
+def vertex_sdk(base_url: str, api_version: str = "v1") -> Any:
+    """The SDK pointed at the mock, for Vertex AI in its express mode, which takes an API key.
+
+    In express mode the SDK asks for nothing else. With a project and a location alone it would
+    look for credentials on this machine before the first request.
+    """
+    from google import genai
+
+    return genai.Client(
+        vertexai=True,
+        api_key=TEST_KEY,
+        project=GENAI_PROJECT,
+        location=GENAI_LOCATION,
+        http_options={
+            "base_url": base_url,
+            "api_version": api_version,
+            "timeout": GENAI_TIMEOUT_MS,
+        },
+    )
+
+
+@pytest.fixture
+def gemini_client(server_url: str) -> Iterator[Any]:
+    """`google-genai` for the Gemini API, served by the in-process server."""
+    client = gemini_sdk(server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def vertex_client(server_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """`google-genai` for Vertex AI, served by the in-process server.
+
+    For Vertex AI the SDK looks on the machine for a client certificate to present, unless the
+    variable below says not to: a set value is honoured before any file is read.
+    """
+    monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "false")
+    client = vertex_sdk(server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
 SIGV4_IN_FORM = (
     "AWS4-HMAC-SHA256 Credential=AKIASTUNTLLMTEST/20261210/us-east-1/bedrock/aws4_request, "
     "SignedHeaders=host;x-amz-date, Signature=" + "0" * 64
@@ -218,6 +301,26 @@ def bedrock(server_url: str) -> Iterator[Any]:
 def bedrock_control(server_url: str) -> Iterator[Any]:
     """boto3's Bedrock client, the service that runs model invocation jobs."""
     client = boto("bedrock", server_url)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def bedrock_agent(server_url: str) -> Iterator[Any]:
+    """boto3's Agents for Bedrock Runtime client, where Rerank lives, pointed at the mock."""
+    import boto3
+    from botocore.config import Config
+
+    client = boto3.client(
+        "bedrock-agent-runtime",
+        endpoint_url=server_url,
+        region_name="us-east-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+        config=Config(retries={"max_attempts": 0}, connect_timeout=5, read_timeout=20),
+    )
     try:
         yield client
     finally:

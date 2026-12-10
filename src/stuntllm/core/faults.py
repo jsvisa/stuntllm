@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Protocol
 from pydantic import BaseModel, Field
 
 from stuntllm.core import models
+from stuntllm.core.rate_limits import RateLimitHeader, applied
 
 if TYPE_CHECKING:
     from stuntllm.core.plan import ResponsePlan
@@ -192,11 +193,15 @@ async def answer(
     encoder: Encoder,
     connection: Connection,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    limit_headers: Sequence[RateLimitHeader] = (),
 ) -> int:
     """Send one answer over the connection, applying the plan's fault.
 
     Returns the status the client was given, or 0 when the connection went away first.
     `sleep` is what waits for a delay; a test may replace it.
+
+    `limit_headers` names the encoder's rate-limit response headers; one of them carries the
+    value the test set in the directive's `rate_limits`, on an error as on an answer.
     """
     fault = plan.fault
     if fault is not None:
@@ -212,14 +217,14 @@ async def answer(
     if plan.error is not None:
         retry_after = plan.directive.retry_after if plan.error is ErrorKind.RATE_LIMIT else None
         response = encoder.error(plan.error, plan.error_message, plan.error_status, retry_after)
-        await connection.start(response.status, _headers(response))
+        await connection.start(response.status, _headers(response, plan, limit_headers))
         await connection.write(response.body)
         await connection.finish()
         return response.status
     if not plan.request.stream:
         response = encoder.encode(plan)
         # The declared length is the whole body, so a cut leaves the client short of it.
-        await connection.start(response.status, _headers(response))
+        await connection.start(response.status, _headers(response, plan, limit_headers))
         if fault is not None and fault.kind is FaultKind.CUT:
             await connection.write(response.body[: len(response.body) // 2])
             await connection.drop()
@@ -235,7 +240,7 @@ async def answer(
         kept = events[: cut_point(len(events))]
         error_event = encoder.stream_error(plan, ErrorKind.OVERLOADED, len(kept))
         events = [*kept, error_event]
-    await connection.start(200, encoder.stream_headers(plan))
+    await connection.start(200, limited(encoder.stream_headers(plan), plan, limit_headers))
     for event in events:
         await connection.write(event)
     if kind is FaultKind.CUT:
@@ -245,5 +250,23 @@ async def answer(
     return 200
 
 
-def _headers(response: Response) -> Sequence[tuple[str, str]]:
-    return (*response.headers, ("content-length", str(len(response.body))))
+def _headers(
+    response: Response,
+    plan: ResponsePlan,
+    limit_headers: Sequence[RateLimitHeader],
+) -> Sequence[tuple[str, str]]:
+    return (
+        *limited(response.headers, plan, limit_headers),
+        ("content-length", str(len(response.body))),
+    )
+
+
+def limited(
+    headers: Sequence[tuple[str, str]],
+    plan: ResponsePlan,
+    limit_headers: Sequence[RateLimitHeader],
+) -> Sequence[tuple[str, str]]:
+    """The headers with the rate-limit values the test set, when it set any."""
+    if not limit_headers or not plan.rate_limits:
+        return headers
+    return applied(headers, plan.rate_limits, limit_headers)

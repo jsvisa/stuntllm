@@ -1,0 +1,363 @@
+{
+  "protocol": "openai_audio",
+  "source": {
+    "kind": "documentation",
+    "url": "https://platform.openai.com/docs/api-reference/audio",
+    "pinned": false,
+    "note": "Written from OpenAI's published Audio API documentation as it was known on 2026-12-10, and from the openai SDK's models (speech_create_params, transcription_verbose, transcription_segment, transcription_stream_event). The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples. The sounds are the mock's fixed files, not anything a voice said."
+  },
+  "samples": [
+    {
+      "name": "speech_mp3",
+      "directive": {},
+      "path": "/v1/audio/speech",
+      "request": {
+        "model": "gpt-4o-mini-tts",
+        "input": "Hello there, welcome to the show.",
+        "voice": "coral"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id",
+          "x-ratelimit-remaining-requests"
+        ],
+        "content_type": "audio/mpeg",
+        "magic": "ID3"
+      }
+    },
+    {
+      "name": "speech_wav",
+      "directive": {
+        "characters": 31
+      },
+      "path": "/v1/audio/speech",
+      "request": {
+        "model": "gpt-4o-mini-tts",
+        "input": "Hello there, welcome to the show.",
+        "voice": "coral",
+        "response_format": "wav"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "content_type": "audio/wav",
+        "magic": "RIFF"
+      }
+    },
+    {
+      "name": "speech_stream",
+      "directive": {},
+      "path": "/v1/audio/speech",
+      "request": {
+        "model": "gpt-4o-mini-tts",
+        "input": "Hello there.",
+        "voice": "coral",
+        "stream_format": "sse"
+      },
+      "stream": [
+        {
+          "event": "speech.audio.delta",
+          "data": {
+            "type": "speech.audio.delta",
+            "delta": "..."
+          }
+        },
+        {
+          "event": "speech.audio.done",
+          "data": {
+            "type": "speech.audio.done",
+            "audio": "..."
+          }
+        }
+      ]
+    },
+    {
+      "name": "transcription_json",
+      "directive": {
+        "text": "Hello there, welcome to the show."
+      },
+      "path": "/v1/audio/transcriptions",
+      "request": {
+        "model": "whisper-1",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "response_format": "json"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "body": {
+          "text": "Hello there, welcome to the show."
+        }
+      }
+    },
+    {
+      "name": "transcription_text",
+      "directive": {
+        "text": "Hello there, welcome to the show."
+      },
+      "path": "/v1/audio/transcriptions",
+      "request": {
+        "model": "whisper-1",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "response_format": "text"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "text": "Hello there, welcome to the show."
+      }
+    },
+    {
+      "name": "transcription_verbose_json",
+      "directive": {
+        "text": "Hello there, welcome to the show.",
+        "seconds": 2.98
+      },
+      "path": "/v1/audio/transcriptions",
+      "request": {
+        "model": "whisper-1",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "response_format": "verbose_json",
+        "language": "en"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "body": {
+          "task": "transcribe",
+          "language": "en",
+          "duration": 2.98,
+          "text": "Hello there, welcome to the show.",
+          "segments": [
+            {
+              "id": 0,
+              "seek": 0,
+              "start": 0.0,
+              "end": 2.98,
+              "text": "Hello there, welcome to the show.",
+              "tokens": [
+                50364,
+                50371,
+                50378,
+                50385,
+                50392,
+                50399,
+                50406,
+                50413,
+                50420
+              ],
+              "temperature": 0.0,
+              "avg_logprob": -0.13130140303368762,
+              "compression_ratio": 1.31640625,
+              "no_speech_prob": 0.011451069593429565
+            }
+          ],
+          "usage": {
+            "type": "duration",
+            "seconds": 2.98
+          }
+        }
+      }
+    },
+    {
+      "name": "transcription_srt",
+      "directive": {
+        "text": "Hello there, welcome to the show.",
+        "seconds": 2.98
+      },
+      "path": "/v1/audio/transcriptions",
+      "request": {
+        "model": "whisper-1",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "response_format": "srt"
+      },
+      "response": {
+        "status": 200,
+        "text": "1\n00:00:00,000 --> 00:00:02,980\nHello there, welcome to the show.\n"
+      }
+    },
+    {
+      "name": "transcription_stream",
+      "directive": {
+        "text": "Hello there.",
+        "seconds": 1.2
+      },
+      "path": "/v1/audio/transcriptions",
+      "request": {
+        "model": "gpt-4o-transcribe",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "stream": true
+      },
+      "stream": [
+        {
+          "event": "transcript.text.delta",
+          "data": {
+            "type": "transcript.text.delta",
+            "delta": "Hell"
+          }
+        },
+        {
+          "event": "transcript.text.delta",
+          "data": {
+            "type": "transcript.text.delta",
+            "delta": "o."
+          }
+        },
+        {
+          "event": "transcript.text.done",
+          "data": {
+            "type": "transcript.text.done",
+            "text": "Hello there.",
+            "usage": {
+              "type": "duration",
+              "seconds": 1.2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "translation_verbose_json",
+      "directive": {
+        "text": "Hello there.",
+        "seconds": 1.2
+      },
+      "path": "/v1/audio/translations",
+      "request": {
+        "model": "whisper-1",
+        "prompt": "A clip of someone greeting a friend.",
+        "files": {
+          "file": {
+            "sample": "wav",
+            "filename": "clip.wav",
+            "content_type": "audio/wav"
+          }
+        },
+        "response_format": "verbose_json"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "body": {
+          "language": "english",
+          "duration": 1.2,
+          "text": "Hello there.",
+          "segments": [
+            {
+              "id": 0,
+              "seek": 0,
+              "start": 0.0,
+              "end": 1.2,
+              "text": "Hello there.",
+              "tokens": [
+                50364,
+                50371,
+                50378
+              ],
+              "temperature": 0.0,
+              "avg_logprob": -0.2,
+              "compression_ratio": 1.0,
+              "no_speech_prob": 0.01
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "path": "/v1/audio/speech",
+      "request": {
+        "model": "gpt-4o-mini-tts",
+        "input": "Hello there.",
+        "voice": "coral"
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "x-request-id",
+          "retry-after"
+        ],
+        "body": {
+          "error": {
+            "message": "Rate limit reached for audio in organization on audio-seconds per min (ASPM): Limit 5000, Used 5000, Requested 1.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    },
+    {
+      "name": "content_filter",
+      "directive": {
+        "fault": "content_filter"
+      },
+      "path": "/v1/audio/speech",
+      "request": {
+        "model": "gpt-4o-mini-tts",
+        "input": "Hello there.",
+        "voice": "coral"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "message": "The request was rejected by the safety system.",
+            "type": "invalid_request_error",
+            "param": null,
+            "code": "content_filter"
+          }
+        }
+      }
+    }
+  ]
+}

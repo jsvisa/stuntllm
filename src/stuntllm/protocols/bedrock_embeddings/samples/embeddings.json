@@ -1,0 +1,164 @@
+{
+  "protocol": "bedrock_invoke",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/titan-embedding-models.html",
+    "pinned": false,
+    "note": "Written from AWS's published documentation for these models as it was known on 2026-12-10. No SDK models describe these bodies: boto3 takes InvokeModel's body as bytes. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders. The vectors are the mock's fixed ones, not a model's."
+  },
+  "samples": [
+    {
+      "name": "titan_v1",
+      "directive": {
+        "input": 8
+      },
+      "path": "/model/amazon.titan-embed-text-v1/invoke",
+      "request": {
+        "inputText": "Titan Text Embeddings"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "content-type",
+          "x-amzn-requestid"
+        ],
+        "body": {
+          "embedding": [
+            "<any length>"
+          ],
+          "inputTextTokenCount": 8
+        }
+      }
+    },
+    {
+      "name": "titan_v2",
+      "directive": {
+        "input": 12
+      },
+      "path": "/model/amazon.titan-embed-text-v2:0/invoke",
+      "request": {
+        "inputText": "Titan Text Embeddings",
+        "dimensions": 1024,
+        "normalize": true
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embedding": [
+            "<any length>"
+          ],
+          "inputTextTokenCount": 12
+        }
+      }
+    },
+    {
+      "name": "titan_v2_by_type",
+      "directive": {
+        "input": 12
+      },
+      "path": "/model/amazon.titan-embed-text-v2:0/invoke",
+      "request": {
+        "inputText": "Titan Text Embeddings",
+        "embeddingConfig": {
+          "outputEmbeddingLength": 1024,
+          "embeddingTypes": [
+            "float",
+            "binary"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embedding": [
+            "<any length>"
+          ],
+          "inputTextTokenCount": 12,
+          "embeddingByType": {
+            "float": [
+              "<any length>"
+            ],
+            "binary": "AAAAAAAAAAA="
+          }
+        }
+      }
+    },
+    {
+      "name": "cohere_v3",
+      "directive": {},
+      "path": "/model/cohere.embed-english-v3/invoke",
+      "request": {
+        "texts": [
+          "Cohere Embed"
+        ],
+        "input_type": "search_document",
+        "truncate": "NONE"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embeddings": [
+            [
+              "<any length>"
+            ]
+          ],
+          "id": "b74f3d42-4e39-4d5e-8cc8-3a2ac0c9be1c"
+        }
+      }
+    },
+    {
+      "name": "cohere_v4",
+      "directive": {},
+      "path": "/model/cohere.embed-v4:0/invoke",
+      "request": {
+        "texts": [
+          "Cohere Embed"
+        ],
+        "input_type": "search_document",
+        "embedding_types": [
+          "float",
+          "int8"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embeddings": {
+            "float": [
+              [
+                "<any length>"
+              ]
+            ],
+            "int8": [
+              [
+                "<any length>"
+              ]
+            ]
+          },
+          "response_type": "embeddings_by_type",
+          "id": "b74f3d42-4e39-4d5e-8cc8-3a2ac0c9be1c"
+        }
+      }
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "path": "/model/amazon.titan-embed-text-v1/invoke",
+      "request": {
+        "inputText": "Titan Text Embeddings"
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "x-amzn-errortype",
+          "retry-after"
+        ],
+        "body": {
+          "message": "Too many requests, please wait before trying again."
+        }
+      }
+    }
+  ]
+}

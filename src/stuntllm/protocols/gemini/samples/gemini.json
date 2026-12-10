@@ -1,0 +1,716 @@
+{
+  "protocol": "gemini",
+  "source": {
+    "kind": "documentation",
+    "url": "https://ai.google.dev/api/generate-content",
+    "pinned": false,
+    "note": "Written from Google's published reference for the Gemini API as it was known on 2026-12-10, and from the response models of its official SDK (google-genai 3.9.0). The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders, the vectors and the picture are the mock's fixed ones, and the thought signature is the mock's own."
+  },
+  "samples": [
+    {
+      "name": "text",
+      "directive": {},
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "content-type"
+        ],
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "..."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "totalTokenCount": 15
+          },
+          "modelVersion": "...",
+          "responseId": "..."
+        }
+      }
+    },
+    {
+      "name": "usage",
+      "directive": {
+        "input": 1000,
+        "output": 200,
+        "cache_read": 300,
+        "reasoning": 40,
+        "image_tokens": 100
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "inlineData": {
+                  "mimeType": "image/png",
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                }
+              },
+              {
+                "text": "What is in this picture?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "usageMetadata": {
+            "promptTokenCount": 1000,
+            "cachedContentTokenCount": 300,
+            "candidatesTokenCount": 160,
+            "thoughtsTokenCount": 40,
+            "totalTokenCount": 1200,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 900
+              },
+              {
+                "modality": "IMAGE",
+                "tokenCount": 100
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "function_call",
+      "directive": {
+        "text": "",
+        "tool_calls": [
+          {
+            "name": "get_weather",
+            "input": {
+              "city": "Paris"
+            }
+          }
+        ]
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is the weather in Paris?"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "name": "get_weather"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "functionCall": {
+                      "name": "...",
+                      "args": {}
+                    }
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "thought",
+      "directive": {
+        "thinking": "The user wants the weather.",
+        "text": "Let me look that up."
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is the weather in Paris?"
+              }
+            ]
+          }
+        ],
+        "generationConfig": {
+          "thinkingConfig": {
+            "includeThoughts": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "...",
+                    "thought": true,
+                    "thoughtSignature": "..."
+                  },
+                  {
+                    "text": "..."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "candidatesTokenCount": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "picture",
+      "directive": {
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Here it is:"
+          },
+          {
+            "type": "image"
+          }
+        ],
+        "output": 30
+      },
+      "path": "/v1beta/models/gemini-2.5-flash-image:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Draw a shy robot."
+              }
+            ]
+          }
+        ],
+        "generationConfig": {
+          "responseModalities": [
+            "TEXT",
+            "IMAGE"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "Here it is:"
+                  },
+                  {
+                    "inlineData": {
+                      "mimeType": "image/png",
+                      "data": "..."
+                    }
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "safety",
+      "directive": {
+        "fault": "content_filter"
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "A request the safety system stops."
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [],
+                "role": "model"
+              },
+              "finishReason": "SAFETY",
+              "safetyRatings": [
+                {
+                  "category": "HARM_CATEGORY_HATE_SPEECH",
+                  "probability": "NEGLIGIBLE"
+                },
+                {
+                  "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                  "probability": "NEGLIGIBLE"
+                },
+                {
+                  "category": "HARM_CATEGORY_HARASSMENT",
+                  "probability": "HIGH",
+                  "blocked": true
+                },
+                {
+                  "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                  "probability": "NEGLIGIBLE"
+                }
+              ]
+            }
+          ],
+          "usageMetadata": {
+            "candidatesTokenCount": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "blocked",
+      "directive": {
+        "fault": "content_filter",
+        "output": 0
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "A prompt the safety system blocks."
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "promptFeedback": {
+            "blockReason": "SAFETY",
+            "safetyRatings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "probability": "NEGLIGIBLE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "probability": "NEGLIGIBLE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "probability": "HIGH",
+                "blocked": true
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "probability": "NEGLIGIBLE"
+              }
+            ]
+          },
+          "usageMetadata": {
+            "promptTokenCount": 10,
+            "totalTokenCount": 10
+          }
+        }
+      }
+    },
+    {
+      "name": "count_tokens",
+      "directive": {
+        "input": 8
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:countTokens",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "totalTokens": 8
+        }
+      }
+    },
+    {
+      "name": "embed_content",
+      "directive": {
+        "input": 8
+      },
+      "path": "/v1beta/models/gemini-embedding-001:embedContent",
+      "request": {
+        "content": {
+          "parts": [
+            {
+              "text": "What is your name?"
+            }
+          ]
+        },
+        "outputDimensionality": 3,
+        "taskType": "RETRIEVAL_DOCUMENT"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embedding": {
+            "values": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "usageMetadata": {
+            "promptTokenCount": 8,
+            "totalTokenCount": 8
+          }
+        }
+      }
+    },
+    {
+      "name": "batch_embed_contents",
+      "directive": {},
+      "path": "/v1beta/models/gemini-embedding-001:batchEmbedContents",
+      "request": {
+        "requests": [
+          {
+            "model": "models/gemini-embedding-001",
+            "content": {
+              "parts": [
+                {
+                  "text": "What is your name?"
+                }
+              ]
+            },
+            "outputDimensionality": 3,
+            "taskType": "RETRIEVAL_DOCUMENT"
+          },
+          {
+            "model": "models/gemini-embedding-001",
+            "content": {
+              "parts": [
+                {
+                  "text": "I am a model."
+                }
+              ]
+            },
+            "outputDimensionality": 3,
+            "taskType": "RETRIEVAL_DOCUMENT"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embeddings": [
+            {
+              "values": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "values": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": {
+        "text": "ok",
+        "input": 7,
+        "output": 2
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/event-stream"
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [
+                    {
+                      "text": "ok"
+                    }
+                  ],
+                  "role": "model"
+                },
+                "index": 0
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [],
+                  "role": "model"
+                },
+                "finishReason": "STOP",
+                "index": 0
+              }
+            ],
+            "usageMetadata": {
+              "promptTokenCount": 7,
+              "candidatesTokenCount": 2,
+              "totalTokenCount": 9
+            },
+            "modelVersion": "gemini-2.5-flash"
+          }
+        }
+      ]
+    },
+    {
+      "name": "stream_function_call",
+      "directive": {
+        "text": "",
+        "tool_calls": [
+          {
+            "name": "get_weather",
+            "input": {
+              "city": "Paris"
+            }
+          }
+        ]
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is the weather in Paris?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/event-stream"
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [
+                    {
+                      "functionCall": {
+                        "name": "get_weather",
+                        "args": {}
+                      }
+                    }
+                  ],
+                  "role": "model"
+                },
+                "index": 0
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [],
+                  "role": "model"
+                },
+                "finishReason": "STOP",
+                "index": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429",
+        "retry_after": 7
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "content-type",
+          "retry-after"
+        ],
+        "body": {
+          "error": {
+            "code": 429,
+            "message": "Resource has been exhausted (e.g. check quota).",
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [
+              {
+                "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                "violations": [
+                  {
+                    "quotaMetric": "generate_content_free_tier_requests",
+                    "quotaId": "GenerateRequestsPerDay",
+                    "quotaValue": "0"
+                  }
+                ]
+              },
+              {
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                "retryDelay": "7s"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "server_error",
+      "directive": {
+        "fault": "500"
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": "Why is the sky blue?"
+      },
+      "response": {
+        "status": 500,
+        "body": {
+          "error": {
+            "code": 500,
+            "message": "An internal error has occurred.",
+            "status": "INTERNAL"
+          }
+        }
+      }
+    },
+    {
+      "name": "context_too_long",
+      "directive": {
+        "fault": "context_too_long"
+      },
+      "path": "/v1beta/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": "Why is the sky blue?"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT"
+          }
+        }
+      }
+    }
+  ]
+}

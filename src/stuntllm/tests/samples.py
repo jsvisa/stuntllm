@@ -11,12 +11,24 @@ import base64
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import httpx
 
-EXACT_KEYS = {"type", "role", "object", "stop_reason", "finish_reason"}
+EXACT_KEYS = {
+    "type",
+    "role",
+    "object",
+    "stop_reason",
+    "finish_reason",
+    "stopReason",
+    "finishReason",
+    "blockReason",
+}
 """String values under these keys are not placeholders: the mock must send the same."""
+
+ANY_LENGTH: Final = ["<any length>"]
+"""How a sample writes a list whose length the model decides, such as a vector's."""
 
 
 def skeleton(value: object) -> object:
@@ -32,7 +44,8 @@ def assert_shape(mock: object, sample: object, path: str = "$", *, exact: bool =
     """`mock` has every key of `sample` with the same kind of value; lists pair up in order.
 
     Keys the mock has beyond the sample's are fine: a provider sends more or fewer optional
-    fields depending on the model. Other strings in the sample are placeholders.
+    fields depending on the model. Other strings in the sample are placeholders. A list written
+    as `ANY_LENGTH` is only checked to be a list: its length is the model's to decide.
     """
     if isinstance(sample, dict):
         assert isinstance(mock, dict), f"{path}: an object was expected, got {type(mock).__name__}"
@@ -41,6 +54,8 @@ def assert_shape(mock: object, sample: object, path: str = "$", *, exact: bool =
             assert_shape(mock[key], item, f"{path}.{key}", exact=key in EXACT_KEYS)
     elif isinstance(sample, list):
         assert isinstance(mock, list), f"{path}: a list was expected"
+        if sample == ANY_LENGTH:
+            return
         expected = f"{path}: {len(sample)} items were expected, got {len(mock)}"
         assert len(mock) == len(sample), expected
         for index, (mock_item, sample_item) in enumerate(zip(mock, sample, strict=True)):
@@ -85,7 +100,16 @@ def run_sample(
     assert source["pinned"] is False, source
     sample = next(item for item in document["samples"] if item["name"] == sample_name)
     body = with_marker(sample["request"], sample["directive"])
-    response = http.post(sample.get("path", path), json=body, headers=headers)
+    files = body.pop("files", None)
+    if files is None:
+        response = http.post(sample.get("path", path), json=body, headers=headers)
+    else:
+        response = http.post(
+            sample.get("path", path),
+            data=body,
+            files={name: _upload(spec) for name, spec in files.items()},
+            headers=headers,
+        )
     expected = sample.get("response")
     if expected is not None:
         assert response.status_code == expected["status"], response.text
@@ -93,8 +117,30 @@ def run_sample(
             assert header in response.headers, f"header {header} is missing from {response.headers}"
         if "body" in expected:
             assert_shape(response.json(), expected["body"])
+        if "text" in expected:
+            assert response.text == expected["text"], response.text
+        if "content_type" in expected:
+            assert response.headers["content-type"].startswith(expected["content_type"])
+        if "magic" in expected:
+            assert response.content.startswith(expected["magic"].encode("latin-1"))
     if "stream" in sample:
         assert_stream_shape(response, sample["stream"])
+
+
+def _upload(spec: dict[str, str]) -> tuple[str, bytes, str]:
+    """A file of a multipart sample: the fixed file it names, under the name and type it gives."""
+    from stuntllm.transports import samples
+
+    found = (
+        samples.audio(spec["sample"])
+        if spec["sample"].startswith("audio")
+        else samples.image(spec["sample"])
+    )
+    return (
+        spec.get("filename", found.name),
+        found.data,
+        spec.get("content_type", found.content_type),
+    )
 
 
 def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str, Any]:
@@ -105,6 +151,31 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
         holder = holder["converse"]
     messages = holder.get("messages")
     marker = json_marker(directive)
+    if isinstance(holder.get("prompt"), str):
+        holder["prompt"] = f"{holder['prompt']} {marker}"
+        return body
+    if isinstance(holder.get("query"), str):
+        holder["query"] = f"{holder['query']} {marker}"
+        return body
+    if isinstance(holder.get("inputText"), str):
+        holder["inputText"] = f"{holder['inputText']} {marker}"
+        return body
+    texts = holder.get("texts")
+    if isinstance(texts, list) and texts and isinstance(texts[-1], str):
+        texts[-1] = f"{texts[-1]} {marker}"
+        return body
+    params = holder.get("textToImageParams")
+    if isinstance(params, dict) and isinstance(params.get("text"), str):
+        params["text"] = f"{params['text']} {marker}"
+        return body
+    if _into_google(holder, marker):
+        return body
+    queries = holder.get("queries")
+    if isinstance(queries, list) and queries and isinstance(queries[0], dict):
+        text = queries[0].get("textQuery")
+        if isinstance(text, dict) and isinstance(text.get("text"), str):
+            text["text"] = f"{text['text']} {marker}"
+            return body
     if isinstance(messages, list) and messages:
         last = messages[-1]
         content = last.get("content") if isinstance(last, dict) else None
@@ -128,6 +199,45 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
             body["input"] = [*items, marker]
         return body
     raise AssertionError("the sample's request has nowhere to put the marker")
+
+
+def _into_google(holder: dict[str, Any], marker: str) -> bool:
+    """Put the marker where the Gemini shape keeps its text; say whether it found a place.
+
+    A conversation's last turn, the last of a batch's requests and a single `content` each keep
+    it in parts; the last of `predict`'s instances is one string.
+    """
+    turns = holder.get("contents")
+    if isinstance(turns, str):
+        holder["contents"] = f"{turns} {marker}"
+        return True
+    if isinstance(turns, list) and turns and isinstance(turns[-1], dict):
+        _add_text_part(turns[-1], marker)
+        return True
+    requests = holder.get("requests")
+    if isinstance(requests, list) and requests and isinstance(requests[-1], dict):
+        _add_text_part(requests[-1], marker)
+        return True
+    instances = holder.get("instances")
+    if isinstance(instances, list) and instances and isinstance(instances[-1], dict):
+        text = instances[-1].get("content")
+        if isinstance(text, str):
+            instances[-1]["content"] = f"{text} {marker}"
+        return True
+    if isinstance(holder.get("content"), dict):
+        _add_text_part(holder, marker)
+        return True
+    return False
+
+
+def _add_text_part(owner: dict[str, Any], marker: str) -> None:
+    """A text part at the end of the owner's content, or of the owner's own parts."""
+    content = owner.get("content")
+    if isinstance(content, dict):
+        owner = content
+    parts = owner.setdefault("parts", [])
+    if isinstance(parts, list):
+        parts.append({"text": marker})
 
 
 EVENT_STREAM_TYPE = "application/vnd.amazon.eventstream"

@@ -1,0 +1,99 @@
+{
+  "protocol": "bedrock_invoke",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/nova/latest/userguide/image-gen-canvas.html",
+    "pinned": false,
+    "note": "Written from AWS's published documentation for these models as it was known on 2026-12-10. No SDK models describe these bodies: boto3 takes InvokeModel's body as bytes. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders, and the images are the mock's fixed file, not anything a model drew."
+  },
+  "samples": [
+    {
+      "name": "titan_image_generator",
+      "directive": {},
+      "path": "/model/amazon.titan-image-generator-v1/invoke",
+      "request": {
+        "taskType": "TEXT_IMAGE",
+        "textToImageParams": {
+          "text": "A vintage-style poster of a shy robot"
+        },
+        "imageGenerationConfig": {
+          "numberOfImages": 1,
+          "quality": "premium",
+          "cfgScale": 8.0,
+          "height": 1024,
+          "width": 1024,
+          "seed": 0
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "content-type",
+          "x-amzn-requestid"
+        ],
+        "body": {
+          "images": [
+            "..."
+          ]
+        }
+      }
+    },
+    {
+      "name": "nova_canvas",
+      "directive": {},
+      "path": "/model/amazon.nova-canvas-v1:0/invoke",
+      "request": {
+        "taskType": "TEXT_IMAGE",
+        "textToImageParams": {
+          "text": "A vintage-style poster of a shy robot",
+          "negativeText": "blurry, low quality",
+          "quality": "standard",
+          "cfgScale": 6.5,
+          "seed": 12,
+          "width": 1280,
+          "height": 720
+        },
+        "imageGenerationConfig": {
+          "numberOfImages": 1,
+          "aspectRatio": "16:9"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "images": [
+            {
+              "bytesBase64Encoded": "..."
+            }
+          ],
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "nova_canvas_filtered",
+      "directive": {
+        "fault": "content_filter"
+      },
+      "path": "/model/amazon.nova-canvas-v1:0/invoke",
+      "request": {
+        "taskType": "TEXT_IMAGE",
+        "textToImageParams": {
+          "text": "A vintage-style poster of a shy robot"
+        },
+        "imageGenerationConfig": {
+          "numberOfImages": 1
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": [
+          "x-amzn-errortype"
+        ],
+        "body": {
+          "message": "The model generated content which violates the content moderation policy. Please try again with a different prompt."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,394 @@
+{
+  "protocol": "vertex_ai",
+  "source": {
+    "kind": "documentation",
+    "url": "https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference",
+    "pinned": false,
+    "note": "Written from Google's published reference for Vertex AI as it was known on 2026-12-10, and from the request and response models of its official SDK (google-genai 3.9.0) in its express mode. The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders, the vectors are the mock's fixed ones, and the thought signature is the mock's own."
+  },
+  "samples": [
+    {
+      "name": "text",
+      "directive": {},
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "content-type"
+        ],
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "..."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "totalTokenCount": 15
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "..."
+        }
+      }
+    },
+    {
+      "name": "safety",
+      "directive": {
+        "fault": "content_filter"
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "A request the safety system stops."
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [],
+                "role": "model"
+              },
+              "finishReason": "SAFETY",
+              "safetyRatings": [
+                {
+                  "category": "HARM_CATEGORY_HATE_SPEECH",
+                  "probability": "NEGLIGIBLE"
+                },
+                {
+                  "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                  "probability": "NEGLIGIBLE"
+                },
+                {
+                  "category": "HARM_CATEGORY_HARASSMENT",
+                  "probability": "HIGH",
+                  "blocked": true
+                },
+                {
+                  "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                  "probability": "NEGLIGIBLE"
+                }
+              ]
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "totalTokenCount": 15
+          },
+          "modelVersion": "gemini-2.5-flash"
+        }
+      }
+    },
+    {
+      "name": "embed_content",
+      "directive": {
+        "input": 8
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-embedding-001:embedContent",
+      "request": {
+        "content": {
+          "parts": [
+            {
+              "text": "What is your name?"
+            }
+          ]
+        },
+        "embedContentConfig": {
+          "outputDimensionality": 3,
+          "taskType": "RETRIEVAL_DOCUMENT"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embedding": {
+            "values": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "usageMetadata": {
+            "promptTokenCount": 8,
+            "totalTokenCount": 8
+          }
+        }
+      }
+    },
+    {
+      "name": "batch_embed_contents",
+      "directive": {},
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-embedding-001:batchEmbedContents",
+      "request": {
+        "requests": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "What is your name?"
+                }
+              ]
+            },
+            "embedContentConfig": {
+              "outputDimensionality": 3,
+              "taskType": "RETRIEVAL_DOCUMENT"
+            }
+          },
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "I am a model."
+                }
+              ]
+            },
+            "embedContentConfig": {
+              "outputDimensionality": 3,
+              "taskType": "RETRIEVAL_DOCUMENT"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "embeddings": [
+            {
+              "values": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "values": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "predict",
+      "directive": {
+        "characters": 17
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/text-embedding-005:predict",
+      "request": {
+        "instances": [
+          {
+            "content": "What is your name?",
+            "task_type": "RETRIEVAL_DOCUMENT"
+          },
+          {
+            "content": "I am a model.",
+            "task_type": "RETRIEVAL_DOCUMENT"
+          }
+        ],
+        "parameters": {
+          "outputDimensionality": 3,
+          "autoTruncate": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "predictions": [
+            {
+              "embeddings": {
+                "values": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "safetyAttributes": {
+                "blocked": false,
+                "categories": [],
+                "scores": []
+              }
+            },
+            {
+              "embeddings": {
+                "values": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "safetyAttributes": {
+                "blocked": false,
+                "categories": [],
+                "scores": []
+              }
+            }
+          ],
+          "metadata": {
+            "billableCharacterCount": 17
+          }
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "directive": {
+        "text": "ok",
+        "input": 7,
+        "output": 2
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      "request": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/event-stream"
+      },
+      "stream": [
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [
+                    {
+                      "text": "ok"
+                    }
+                  ],
+                  "role": "model"
+                },
+                "index": 0
+              }
+            ]
+          }
+        },
+        {
+          "event": null,
+          "data": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [],
+                  "role": "model"
+                },
+                "finishReason": "STOP",
+                "index": 0
+              }
+            ],
+            "usageMetadata": {
+              "promptTokenCount": 7,
+              "candidatesTokenCount": 2,
+              "totalTokenCount": 9
+            },
+            "modelVersion": "gemini-2.5-flash"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429",
+        "retry_after": 7
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": "Why is the sky blue?"
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "content-type",
+          "retry-after"
+        ],
+        "body": {
+          "error": {
+            "code": 429,
+            "message": "Resource has been exhausted (e.g. check quota).",
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [
+              {
+                "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                "violations": [
+                  {
+                    "quotaMetric": "generate_content_free_tier_requests",
+                    "quotaId": "GenerateRequestsPerDay",
+                    "quotaValue": "0"
+                  }
+                ]
+              },
+              {
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                "retryDelay": "7s"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unauthorized",
+      "directive": {
+        "fault": "unauthorized"
+      },
+      "path": "/v1/projects/stuntllm-tests/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+      "request": {
+        "contents": "Why is the sky blue?"
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": 401,
+            "message": "...",
+            "status": "UNAUTHENTICATED"
+          }
+        }
+      }
+    }
+  ]
+}

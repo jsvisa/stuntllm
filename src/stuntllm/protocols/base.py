@@ -16,6 +16,7 @@ from stuntllm.core import formdata, jsonio
 from stuntllm.core.directives import Directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
+from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.response import Response
 
 
@@ -194,6 +195,10 @@ class Codec:
 
     name: ClassVar[str] = ""
     """The protocol's name, as the request log records it."""
+
+    rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = ()
+    """The provider's rate-limit response headers, each with what it limits. A test's
+    `rate_limits` replaces the values of these; a protocol that reports none lists none."""
 
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""

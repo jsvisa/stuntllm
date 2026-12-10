@@ -3,6 +3,10 @@
 The body is Anthropic's Messages body: the Messages shape lives in `anthropic_compat`, and this
 codec wraps it in Bedrock's routes, headers and error format. A stream sends each Messages
 event as one `chunk` of an AWS event stream, its JSON in the chunk's `bytes`.
+
+InvokeModel serves other families of models on the same routes, each with a body of its own:
+the model's id says which, and `bedrock_runtime.families` names the module that serves it.
+Those families answer in one body and never as a stream.
 """
 
 from __future__ import annotations
@@ -13,12 +17,12 @@ from typing import Any, ClassVar
 
 from stuntllm.core import jsonio
 from stuntllm.core.faults import ErrorKind
-from stuntllm.core.plan import RequestDescription, ResponsePlan
+from stuntllm.core.plan import RequestDescription, ResponsePlan, StopReason
 from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
-from stuntllm.protocols.bedrock_runtime import http
+from stuntllm.protocols.bedrock_runtime import families, http
 
 
 def chunk(data: dict[str, Any]) -> bytes:
@@ -43,23 +47,37 @@ class BedrockInvokeCodec(Codec):
         body = request.json
         if body is None:
             raise RefusedError(ErrorKind.INVALID_REQUEST, "the request body must be a JSON object")
-        return describe(
-            self.name,
-            request.operation,
-            request.params.get("modelId", ""),
-            body,
-            stream=request.operation == "invoke_stream",
-        )
+        model = request.params.get("modelId", "")
+        stream = request.operation == "invoke_stream"
+        family = families.family_of(model)
+        if family is not None:
+            if stream:
+                raise RefusedError(
+                    ErrorKind.INVALID_REQUEST,
+                    f"{model} is invoked without a response stream",
+                )
+            return family.describe(self.name, request.operation, model, body)
+        return describe(self.name, request.operation, model, body, stream=stream)
 
     def encode(self, plan: ResponsePlan) -> Response:
         headers = (
             ("content-type", "application/json"),
             *http.response_headers(http.request_id_of(plan.id)),
         )
+        family = families.family_of(plan.request.model)
+        if family is not None:
+            model = plan.request.model
+            if families.answers_images(model) and plan.stop is StopReason.CONTENT_FILTER:
+                # An image answer has no stop reason to say it was filtered with: it is an error.
+                return self.error(ErrorKind.CONTENT_FILTER)
+            return Response(
+                status=200, headers=headers, body=jsonio.dumps(family.body_of(plan)).encode()
+            )
         body = message.message(plan)
         return Response(status=200, headers=headers, body=jsonio.dumps(body).encode())
 
     async def stream(self, plan: ResponsePlan) -> AsyncIterator[bytes]:
+        # Only the Messages family streams; another family was refused when it was read.
         for _, data in message.events(plan):
             yield chunk(data)
 
