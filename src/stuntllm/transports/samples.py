@@ -1,7 +1,8 @@
-"""The fixed files a binary answer is made of: a small picture, a short sound, a plain vector.
+"""The fixed files a binary answer is made of: a small picture, a short sound, a one-frame video
+with its stills, a plain vector.
 
-A provider answers an image or an audio request with a file it made. The mock answers with
-one of these instead: a real file of the format the answer names, small and the same every
+A provider answers an image, an audio or a video request with a file it made. The mock answers
+with one of these instead: a real file of the format the answer names, small and the same every
 time, so a test checks what was answered without a recording. They live in `files/`, made by
 `tools/make_sample_files.py`.
 
@@ -50,6 +51,18 @@ AUDIO_TYPES: Final[dict[str, str]] = {
 }
 """What OpenAI's audio API answers each `response_format` with."""
 
+VIDEO_NAMES: Final[dict[str, str]] = {
+    "video": "video.mp4",
+    "thumbnail": "thumbnail.jpg",
+    "spritesheet": "spritesheet.jpg",
+}
+VIDEO_TYPES: Final[dict[str, str]] = {
+    "video": "video/mp4",
+    "thumbnail": "image/jpeg",
+    "spritesheet": "image/jpeg",
+}
+"""What a video download answers each `variant` with."""
+
 
 @cache
 def _file(name: str) -> bytes:
@@ -72,6 +85,14 @@ def audio(fmt: str = "mp3") -> Sample:
     fmt = fmt.lower().lstrip(".")
     name = f"audio.{fmt if fmt in AUDIO_FORMATS else 'mp3'}"
     return Sample(name, AUDIO_TYPES.get(fmt, "audio/mpeg"), _file(name))
+
+
+def video(variant: str = "video") -> Sample:
+    """The sample video, or one of its stills as a download's `variant` names it: `thumbnail`
+    or `spritesheet`. Any other name gives the video."""
+    variant = variant.lower()
+    name = VIDEO_NAMES.get(variant, "video.mp4")
+    return Sample(name, VIDEO_TYPES.get(variant, "video/mp4"), _file(name))
 
 
 def vector(index: int, dimensions: int) -> list[float]:

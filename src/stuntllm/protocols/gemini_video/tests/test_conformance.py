@@ -19,7 +19,7 @@ import httpx
 import pytest
 from google.genai import Client, errors, types
 
-from stuntllm.protocols import sample_files
+from stuntllm.transports import samples
 
 PROJECT, LOCATION, MODEL = "proj-1", "us-central1", "veo-3.1-generate-001"
 RESOURCE = f"projects/{PROJECT}/locations/{LOCATION}/publishers/google/models/{MODEL}"
@@ -32,7 +32,7 @@ NO_TOKENS = {
     "reasoning_tokens": 0,
 }
 
-SAMPLE = sample_files.read("video.mp4")
+SAMPLE = samples.video().data
 
 
 def directive(**fields: Any) -> str:

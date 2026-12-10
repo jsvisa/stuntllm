@@ -15,6 +15,8 @@ MAGICS = {
     "audio.aac": b"\xff\xf1",
     "audio.flac": b"fLaC",
     "audio.wav": b"RIFF",
+    "thumbnail.jpg": b"\xff\xd8\xff",
+    "spritesheet.jpg": b"\xff\xd8\xff",
 }
 LARGEST = 16 * 1024
 """Nothing here is kept for its content, so nothing here is large."""
@@ -51,6 +53,40 @@ def test_the_sound_in_each_format_openai_names() -> None:
     assert samples.audio("ogg").name == "audio.mp3"
 
 
+def test_the_video_and_its_stills_as_a_download_names_them() -> None:
+    for variant, kind, name in (
+        ("video", "video/mp4", "video.mp4"),
+        ("thumbnail", "image/jpeg", "thumbnail.jpg"),
+        ("spritesheet", "image/jpeg", "spritesheet.jpg"),
+    ):
+        found = samples.video(variant)
+        assert (found.content_type, found.name) == (kind, name)
+        assert found.size == len(found.data)
+    assert samples.video().name == "video.mp4"
+    assert samples.video("poster").name == "video.mp4", "an unknown variant gives the video"
+    assert samples.video("THUMBNAIL").content_type == "image/jpeg"
+
+
+def test_the_video_is_a_small_mp4_file_of_h264() -> None:
+    data = samples.video().data
+    assert 0 < len(data) < LARGEST
+    assert data[4:8] == b"ftyp", "an MP4 file starts with its file type box"
+    assert b"avc1" in data, "and names H.264 as its video's format"
+
+
+def picture_size(jpeg: bytes) -> tuple[int, int]:
+    """A JPEG's width and height, from the first frame its markers describe."""
+    at = jpeg.find(b"\xff\xc0")
+    assert at > 0, "a baseline JPEG has a SOF marker"
+    height, width = struct.unpack_from(">HH", jpeg, at + 5)
+    return width, height
+
+
+def test_a_thumbnail_is_one_still_and_a_spritesheet_is_four_side_by_side() -> None:
+    assert picture_size(samples.video("thumbnail").data) == (16, 16)
+    assert picture_size(samples.video("spritesheet").data) == (4 * 16, 16)
+
+
 def test_pcm_is_raw_16_bit_samples_at_24000_hz() -> None:
     pcm = samples.audio("pcm")
     assert pcm.content_type == "audio/pcm"
@@ -70,6 +106,7 @@ def test_the_wav_is_the_same_sound() -> None:
 def test_a_sample_is_the_same_every_time() -> None:
     assert samples.image().data == samples.image().data
     assert samples.audio("flac").data == samples.audio("flac").data
+    assert samples.video().data == samples.video().data
 
 
 def test_the_vector_is_reproducible_and_differs_per_input() -> None:

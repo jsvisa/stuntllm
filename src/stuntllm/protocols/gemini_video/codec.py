@@ -38,11 +38,14 @@ from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import Job, JobBoard, JobState
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
 from stuntllm.core.response import Response
-from stuntllm.protocols import sample_files
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
+from stuntllm.transports import samples
 
 KIND = "video"
 """What sort of job a video operation is on the board."""
+
+VIDEO = samples.video()
+"""The one sample video a done operation answers with."""
 
 VERTEX_MODEL = "publishers/google/models/{model}"
 """The model of a Vertex request, as its path names it after the project and the location."""
@@ -172,8 +175,7 @@ def operation_object(job: Job) -> dict[str, Any]:
 
 def _response(form: str, response_type: str, identifier: str) -> dict[str, Any]:
     """A done operation's `response`: the one sample video, inline, as its form carries it."""
-    encoded = base64.b64encode(sample_files.read("video.mp4")).decode()
-    kind = sample_files.content_type("video.mp4")
+    encoded = base64.b64encode(VIDEO.data).decode()
     if form == "gemini":
         return {
             "@type": response_type,
@@ -183,7 +185,7 @@ def _response(form: str, response_type: str, identifier: str) -> dict[str, Any]:
                         "video": {
                             "uri": f"/v1beta/files/{identifier}:download?alt=media",
                             "encodedVideo": encoded,
-                            "encoding": kind,
+                            "encoding": VIDEO.content_type,
                         }
                     }
                 ],
@@ -196,7 +198,7 @@ def _response(form: str, response_type: str, identifier: str) -> dict[str, Any]:
             {
                 "gcsUri": f"gs://stuntllm/{identifier}.mp4",
                 "bytesBase64Encoded": encoded,
-                "mimeType": kind,
+                "mimeType": VIDEO.content_type,
             }
         ],
         **UNFILTERED,
@@ -326,8 +328,8 @@ class GeminiVideoCodec(Codec):
             )
         return Response(
             status=200,
-            headers=(("content-type", sample_files.content_type("video.mp4")),),
-            body=sample_files.read("video.mp4"),
+            headers=(("content-type", VIDEO.content_type),),
+            body=VIDEO.data,
         )
 
     def _read_start(self, request: IncomingRequest) -> RequestDescription:

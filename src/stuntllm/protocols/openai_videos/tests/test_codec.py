@@ -11,13 +11,9 @@ from stuntllm.core.jobs import JobBoard
 from stuntllm.core.plan import ResponsePlan, build_plan
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import IncomingRequest, RefusedError
-from stuntllm.protocols.openai_videos.codec import (
-    DEFAULT_LIMIT,
-    OpenAIVideosCodec,
-    VideoRequest,
-    media,
-)
+from stuntllm.protocols.openai_videos.codec import DEFAULT_LIMIT, OpenAIVideosCodec, VideoRequest
 from stuntllm.tests.helpers import counter
+from stuntllm.transports import samples
 
 NOW = 1_700_000_000
 BOUNDARY = "stuntllm9f3b2c1d4e5a"
@@ -367,7 +363,7 @@ def test_a_download_hands_out_the_sample_file_of_a_completed_video() -> None:
             codec, incoming("download", video_id=video["id"], headers=(), variant=variant)
         )
         assert (response.status, response.headers[0]) == (200, ("content-type", content_type))
-        assert response.body == media(variant)
+        assert response.body == samples.video(variant).data
         assert len(response.body) > 100
         assert plan.request.seconds == 0
     # The request that finds a video complete by asking for its content carries its seconds.

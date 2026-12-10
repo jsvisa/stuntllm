@@ -13,7 +13,7 @@ import pytest
 from openai import APIStatusError, NotFoundError, OpenAI
 from openai.types import Video, VideoDeleteResponse
 
-from stuntllm.protocols.openai_videos.codec import media
+from stuntllm.transports import samples
 
 pytestmark = pytest.mark.filterwarnings("ignore:The Sora API is scheduled:DeprecationWarning")
 """The SDK's own notice on each of these calls, said once in the module's docstring."""
@@ -61,8 +61,9 @@ def test_a_video_is_created_asked_for_and_downloaded(openai_client: OpenAI) -> N
     assert (done.status, done.progress, done.completed_at is not None) == ("completed", 100, True)
     for variant in ("video", "thumbnail", "spritesheet"):
         content = openai_client.videos.download_content(video.id, variant=variant)  # type: ignore[arg-type]
-        assert content.content == media(variant)
-    assert openai_client.videos.download_content(video.id).content[:8] == media("video")[:8]
+        assert content.content == samples.video(variant).data
+    first = openai_client.videos.download_content(video.id).content
+    assert first[:8] == samples.video().data[:8]
 
 
 def test_the_sdk_polling_helper_sees_what_a_directive_in_the_header_says(server_url: str) -> None:

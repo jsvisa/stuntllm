@@ -11,10 +11,10 @@ from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import JobBoard
 from stuntllm.core.plan import ResponsePlan, build_plan
 from stuntllm.core.response import Response
-from stuntllm.protocols import sample_files
 from stuntllm.protocols.base import IncomingRequest, RefusedError
 from stuntllm.protocols.gemini_video.codec import FAILURE, GeminiVideoCodec, OperationRequest
 from stuntllm.tests.helpers import counter
+from stuntllm.transports import samples
 
 NOW = 1_700_000_000
 JSON = (("content-type", "application/json"),)
@@ -28,7 +28,7 @@ NO_USAGE = {
 MODEL = "veo-3.1-generate-001"
 VERTEX = f"projects/proj-1/locations/us-central1/publishers/google/models/{MODEL}"
 GEMINI = f"models/{MODEL}"
-ENCODED = base64.b64encode(sample_files.read("video.mp4")).decode()
+ENCODED = base64.b64encode(samples.video().data).decode()
 VERTEX_TYPES = (
     "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningMetadata",
     "type.googleapis.com/google.cloud.aiplatform.v1.PredictLongRunningResponse",
@@ -454,8 +454,8 @@ def test_a_download_hands_out_the_sample_video_of_a_done_operation() -> None:
     served(codec, incoming("poll", form="gemini", identifier=identifier), "job=complete")
     response, plan = served(codec, incoming("download", identifier=identifier))
     assert (response.status, response.headers[0]) == (200, ("content-type", "video/mp4"))
-    assert response.body == sample_files.read("video.mp4")
-    assert (len(response.body), plan.request.seconds) == (818, 0)
+    assert response.body == samples.video().data
+    assert plan.request.seconds == 0, "a download is not metered"
     # A download that finds the operation done is what its seconds are logged on.
     codec, _ = make()
     operation = start(codec, form="gemini", durationSeconds=8)
