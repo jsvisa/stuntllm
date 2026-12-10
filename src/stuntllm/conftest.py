@@ -17,6 +17,7 @@ import httpx
 import pytest
 import uvicorn
 from anthropic import Anthropic
+from cohere import ClientV2
 from openai import OpenAI
 
 from stuntllm.core.recorder import Recorder
@@ -175,6 +176,17 @@ def openai_client(server_url: str) -> Iterator[OpenAI]:
         client.close()
 
 
+@pytest.fixture
+def cohere_client(server_url: str) -> Iterator[ClientV2]:
+    """Cohere's official client for its v2 API, pointed at the in-process server."""
+    client = ClientV2(base_url=server_url, api_key=TEST_KEY, timeout=15)
+    try:
+        yield client
+    finally:
+        # The client has no close of its own; its HTTP client is the thing to let go.
+        client._client_wrapper.httpx_client.httpx_client.close()  # type: ignore[attr-defined]
+
+
 SIGV4_IN_FORM = (
     "AWS4-HMAC-SHA256 Credential=AKIASTUNTLLMTEST/20261210/us-east-1/bedrock/aws4_request, "
     "SignedHeaders=host;x-amz-date, Signature=" + "0" * 64
@@ -196,6 +208,26 @@ def bedrock(server_url: str) -> Iterator[Any]:
 
     client = boto3.client(
         "bedrock-runtime",
+        endpoint_url=server_url,
+        region_name="us-east-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+        config=Config(retries={"max_attempts": 0}, connect_timeout=5, read_timeout=20),
+    )
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def bedrock_agent(server_url: str) -> Iterator[Any]:
+    """boto3's Agents for Bedrock Runtime client, where Rerank lives, pointed at the mock."""
+    import boto3
+    from botocore.config import Config
+
+    client = boto3.client(
+        "bedrock-agent-runtime",
         endpoint_url=server_url,
         region_name="us-east-1",
         aws_access_key_id="testing",

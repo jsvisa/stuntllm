@@ -139,6 +139,15 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
     if isinstance(holder.get("prompt"), str):
         holder["prompt"] = f"{holder['prompt']} {marker}"
         return body
+    if isinstance(holder.get("query"), str):
+        holder["query"] = f"{holder['query']} {marker}"
+        return body
+    queries = holder.get("queries")
+    if isinstance(queries, list) and queries and isinstance(queries[0], dict):
+        text = queries[0].get("textQuery")
+        if isinstance(text, dict) and isinstance(text.get("text"), str):
+            text["text"] = f"{text['text']} {marker}"
+            return body
     if isinstance(messages, list) and messages:
         last = messages[-1]
         content = last.get("content") if isinstance(last, dict) else None

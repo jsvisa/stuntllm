@@ -14,12 +14,14 @@ from stuntllm.protocols.azure_openai.codec import AzureOpenAICodec
 from stuntllm.protocols.base import Codec
 from stuntllm.protocols.bedrock_converse.codec import BedrockConverseCodec
 from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
+from stuntllm.protocols.bedrock_rerank.codec import BedrockRerankCodec
 from stuntllm.protocols.openai_audio.codec import OpenAIAudioCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
 from stuntllm.protocols.openai_compatible.codec import OpenAICompatibleCodec
 from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
 from stuntllm.protocols.openai_images.codec import OpenAIImagesCodec
 from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
+from stuntllm.protocols.rerank.codec import RerankCodec
 
 
 def default_codecs() -> Sequence[Codec]:
@@ -35,4 +37,6 @@ def default_codecs() -> Sequence[Codec]:
         OpenAIAudioCodec(),
         AzureOpenAICodec(),
         OpenAICompatibleCodec(),
+        RerankCodec(),
+        BedrockRerankCodec(),
     )

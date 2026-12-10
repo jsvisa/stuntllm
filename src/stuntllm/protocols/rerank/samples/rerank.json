@@ -1,0 +1,162 @@
+{
+  "protocol": "rerank",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.cohere.com/reference/rerank",
+    "pinned": false,
+    "note": "Written from Cohere's published rerank documentation as it was known on 2026-12-10, and from the cohere SDK's models (v2rerank_response, api_meta, api_meta_billed_units). The documentation was not re-read for this file. Not recorded from a real provider: values are placeholders or the documentation's remembered examples. The ranking is the mock's own: the documents in the order given."
+  },
+  "samples": [
+    {
+      "name": "rerank_v2",
+      "directive": {
+        "search_units": 1
+      },
+      "request": {
+        "model": "rerank-v3.5",
+        "query": "What is the capital of the United States?",
+        "top_n": 3,
+        "documents": [
+          "Carson City is the capital city of Nevada.",
+          "The Commonwealth of the Northern Mariana Islands is in the Pacific Ocean.",
+          "Washington, D.C. is the capital of the United States.",
+          "Capital punishment has existed in the United States since before it was a country."
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-request-id"
+        ],
+        "body": {
+          "id": "9dcead9e-06da-4a2e-a1cd-74ba9ff6b7cb",
+          "results": [
+            {
+              "index": 2,
+              "relevance_score": 0.98089528
+            },
+            {
+              "index": 0,
+              "relevance_score": 0.92623657
+            },
+            {
+              "index": 3,
+              "relevance_score": 0.28333282
+            }
+          ],
+          "meta": {
+            "api_version": {
+              "version": "2",
+              "is_deprecated": false,
+              "is_experimental": false
+            },
+            "billed_units": {
+              "search_units": 1,
+              "classifications": 0,
+              "input_tokens": 0,
+              "output_tokens": 0
+            },
+            "tokens": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "rerank_v1",
+      "directive": {
+        "search_units": 1
+      },
+      "path": "/v1/rerank",
+      "request": {
+        "model": "rerank-english-v3.0",
+        "query": "What is the capital of the United States?",
+        "top_n": 1,
+        "return_documents": true,
+        "documents": [
+          "Carson City is the capital city of Nevada.",
+          "The Commonwealth of the Northern Mariana Islands is in the Pacific Ocean.",
+          "Washington, D.C. is the capital of the United States.",
+          "Capital punishment has existed in the United States since before it was a country."
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "xxxx",
+          "results": [
+            {
+              "document": {
+                "text": "Washington, D.C. is the capital of the United States."
+              },
+              "index": 2,
+              "relevance_score": 0.98
+            }
+          ],
+          "meta": {
+            "api_version": {
+              "version": "1",
+              "is_experimental": false
+            },
+            "billed_units": {
+              "search_units": 1,
+              "classifications": 0,
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "unauthorized",
+      "directive": {
+        "fault": "unauthorized"
+      },
+      "request": {
+        "model": "rerank-v3.5",
+        "query": "What is the capital of the United States?",
+        "documents": [
+          "Carson City is the capital city of Nevada.",
+          "The Commonwealth of the Northern Mariana Islands is in the Pacific Ocean.",
+          "Washington, D.C. is the capital of the United States.",
+          "Capital punishment has existed in the United States since before it was a country."
+        ]
+      },
+      "response": {
+        "status": 401,
+        "body": {
+          "message": "no api key supplied"
+        }
+      }
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "path": "/v1/rerank",
+      "request": {
+        "model": "rerank-v3.5",
+        "query": "What is the capital of the United States?",
+        "documents": [
+          "Carson City is the capital city of Nevada.",
+          "The Commonwealth of the Northern Mariana Islands is in the Pacific Ocean.",
+          "Washington, D.C. is the capital of the United States.",
+          "Capital punishment has existed in the United States since before it was a country."
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "retry-after"
+        ],
+        "body": {
+          "message": "rate limit exceeded: number of requests per minute has exceeded your rate limit"
+        }
+      }
+    }
+  ]
+}
