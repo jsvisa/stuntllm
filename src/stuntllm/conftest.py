@@ -173,3 +173,36 @@ def openai_client(server_url: str) -> Iterator[OpenAI]:
         yield client
     finally:
         client.close()
+
+
+SIGV4_IN_FORM = (
+    "AWS4-HMAC-SHA256 Credential=AKIASTUNTLLMTEST/20261210/us-east-1/bedrock/aws4_request, "
+    "SignedHeaders=host;x-amz-date, Signature=" + "0" * 64
+)
+"""An `Authorization` header in SigV4's form. The mock checks the form and never the signature."""
+
+
+@pytest.fixture
+def signed() -> dict[str, str]:
+    """Headers that make a plain HTTP request look signed to Bedrock."""
+    return {"Authorization": SIGV4_IN_FORM}
+
+
+@pytest.fixture
+def bedrock(server_url: str) -> Iterator[Any]:
+    """boto3's Bedrock Runtime client, pointed at the in-process server with placeholder keys."""
+    import boto3
+    from botocore.config import Config
+
+    client = boto3.client(
+        "bedrock-runtime",
+        endpoint_url=server_url,
+        region_name="us-east-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+        config=Config(retries={"max_attempts": 0}, connect_timeout=5, read_timeout=20),
+    )
+    try:
+        yield client
+    finally:
+        client.close()

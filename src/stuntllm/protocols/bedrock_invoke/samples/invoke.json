@@ -1,0 +1,205 @@
+{
+  "protocol": "bedrock_invoke",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModelWithResponseStream.html",
+    "pinned": false,
+    "note": "Transcribed from the API reference and the Bedrock user guide's streaming examples, December 2026. Not recorded from a real provider. InvokeModel answers Anthropic's Message; a stream sends each Messages event as one chunk whose bytes hold the event's JSON, as the guide's Python example reads them. That framing is not verified against a real response."
+  },
+  "samples": [
+    {
+      "name": "invoke",
+      "directive": {
+        "text": "Hello!",
+        "input": 11,
+        "output": 3
+      },
+      "request": {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          "x-amzn-requestid",
+          "x-amzn-bedrock-invocation-latency",
+          "content-type"
+        ],
+        "body": {
+          "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+          "type": "message",
+          "role": "assistant",
+          "model": "anthropic.claude-test-v1:0",
+          "content": [
+            {
+              "type": "text",
+              "text": "Hello!"
+            }
+          ],
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 11,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "path": "/model/anthropic.claude-test-v1:0/invoke-with-response-stream",
+      "directive": {
+        "text": "Hi there",
+        "input": 25,
+        "output": 5
+      },
+      "request": {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ]
+      },
+      "stream": [
+        {
+          "event": "message_start",
+          "data": {
+            "type": "message_start",
+            "message": {
+              "type": "message",
+              "role": "assistant",
+              "model": "anthropic.claude-test-v1:0",
+              "content": [],
+              "stop_reason": null,
+              "usage": {
+                "input_tokens": 25,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              }
+            }
+          }
+        },
+        {
+          "event": "content_block_start",
+          "data": {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {
+              "type": "text",
+              "text": ""
+            }
+          }
+        },
+        {
+          "event": "content_block_delta",
+          "data": {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {
+              "type": "text_delta",
+              "text": "Hi t"
+            }
+          }
+        },
+        {
+          "event": "content_block_delta",
+          "data": {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {
+              "type": "text_delta",
+              "text": "here"
+            }
+          }
+        },
+        {
+          "event": "content_block_stop",
+          "data": {
+            "type": "content_block_stop",
+            "index": 0
+          }
+        },
+        {
+          "event": "message_delta",
+          "data": {
+            "type": "message_delta",
+            "delta": {
+              "stop_reason": "end_turn",
+              "stop_sequence": null
+            },
+            "usage": {
+              "output_tokens": 5
+            }
+          }
+        },
+        {
+          "event": "message_stop",
+          "data": {
+            "type": "message_stop"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_limit",
+      "directive": {
+        "fault": "429"
+      },
+      "request": {
+        "max_tokens": 64,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ]
+      },
+      "response": {
+        "status": 429,
+        "headers": [
+          "x-amzn-errortype",
+          "x-amzn-requestid"
+        ],
+        "body": {
+          "message": "Too many requests, please wait before trying again."
+        }
+      }
+    },
+    {
+      "name": "server_error",
+      "directive": {
+        "fault": "500"
+      },
+      "request": {
+        "max_tokens": 64,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ]
+      },
+      "response": {
+        "status": 500,
+        "headers": [
+          "x-amzn-errortype"
+        ],
+        "body": {
+          "message": "The model produced an error while processing the request."
+        }
+      }
+    }
+  ]
+}

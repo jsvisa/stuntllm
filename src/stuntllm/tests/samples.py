@@ -7,6 +7,7 @@ the answer has every key of the sample, with the same kind of value, in the same
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 from pathlib import Path
@@ -66,7 +67,13 @@ def sample_names(package: Path, name: str) -> list[str]:
 
 
 def run_sample(
-    http: httpx.Client, package: Path, name: str, sample_name: str, *, path: str
+    http: httpx.Client,
+    package: Path,
+    name: str,
+    sample_name: str,
+    *,
+    path: str,
+    headers: dict[str, str] | None = None,
 ) -> None:
     """Send one sample's request, with its directive in the last user turn, and check the answer.
 
@@ -78,7 +85,7 @@ def run_sample(
     assert source["pinned"] is False, source
     sample = next(item for item in document["samples"] if item["name"] == sample_name)
     body = with_marker(sample["request"], sample["directive"])
-    response = http.post(sample.get("path", path), json=body)
+    response = http.post(sample.get("path", path), json=body, headers=headers)
     expected = sample.get("response")
     if expected is not None:
         assert response.status_code == expected["status"], response.text
@@ -93,15 +100,22 @@ def run_sample(
 def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str, Any]:
     """The sample's request with the directive's marker in its last user turn."""
     body = copy.deepcopy(request)
-    messages = body.get("messages")
+    holder = body["input"] if isinstance(body.get("input"), dict) else body
+    if isinstance(holder.get("converse"), dict):
+        holder = holder["converse"]
+    messages = holder.get("messages")
     marker = json_marker(directive)
     if isinstance(messages, list) and messages:
         last = messages[-1]
-        if isinstance(last, dict) and isinstance(last.get("content"), str):
-            last["content"] = f"{last['content']} {marker}"
+        content = last.get("content") if isinstance(last, dict) else None
+        if isinstance(content, str):
+            last["content"] = f"{content} {marker}"
+            return body
+        if isinstance(content, list):
+            last["content"] = [*content, {"type": "text", "text": marker}]
             return body
     if isinstance(messages, list):
-        body["messages"] = [*messages, {"role": "user", "content": marker}]
+        holder["messages"] = [*messages, {"role": "user", "content": marker}]
         return body
     if isinstance(body.get("input"), str):
         body["input"] = f"{body['input']} {marker}"
@@ -116,8 +130,14 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
     raise AssertionError("the sample's request has nowhere to put the marker")
 
 
+EVENT_STREAM_TYPE = "application/vnd.amazon.eventstream"
+
+
 def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
-    """`(event, data)` of an SSE response, in order."""
+    """`(event, data)` of a stream, in order: server-sent events, or the events of an AWS event
+    stream with each `chunk`'s bytes decoded, as Bedrock's InvokeModel sends them."""
+    if response.headers.get("content-type", "").startswith(EVENT_STREAM_TYPE):
+        return aws_events_of(response.content)
     events: list[tuple[str | None, Any]] = []
     for block in response.text.split("\n\n"):
         event: str | None = None
@@ -130,6 +150,27 @@ def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
         if data:
             joined = "\n".join(data)
             events.append((event, json.loads(joined) if joined != "[DONE]" else "[DONE]"))
+    return events
+
+
+def aws_events_of(data: bytes) -> list[tuple[str, Any]]:
+    """`(event, payload)` of an AWS event stream, decoded with `botocore`'s decoder.
+
+    InvokeModel's chunks each hold one Messages event in `bytes`; there the event is what is
+    named, so a sample reads like Anthropic's.
+    """
+    from botocore.eventstream import EventStreamBuffer
+
+    buffer = EventStreamBuffer()
+    buffer.add_data(data)
+    events: list[tuple[str, Any]] = []
+    for message in buffer:
+        payload: Any = json.loads(message.payload) if message.payload else {}
+        name = str(message.headers.get(":event-type") or message.headers.get(":exception-type"))
+        if name == "chunk" and isinstance(payload.get("bytes"), str):
+            payload = json.loads(base64.b64decode(payload["bytes"]))
+            name = str(payload.get("type", "chunk"))
+        events.append((name, payload))
     return events
 
 
@@ -149,7 +190,8 @@ def assert_stream_shape(response: httpx.Response, sample_stream: list[dict[str, 
                 (at for at, (event, _) in enumerate(remaining) if event == item["event"]),
                 -1,
             )
-            assert index >= 0, f"no {item['event']!r} event is left in {[e for e, _ in remaining]}"
+            names = [event for event, _ in remaining]
+            assert index >= 0, f"no {item['event']!r} event is left in {names}"
             assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
             remaining = remaining[index + 1 :]
         return

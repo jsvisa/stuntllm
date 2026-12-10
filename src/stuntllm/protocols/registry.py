@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import Codec
+from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
 from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
 from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
@@ -23,4 +24,5 @@ def default_codecs() -> Sequence[Codec]:
         OpenAIChatCodec(),
         OpenAIResponsesCodec(),
         OpenAIEmbeddingsCodec(),
+        BedrockInvokeCodec(),
     )

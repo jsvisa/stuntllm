@@ -1,0 +1,172 @@
+"""Reading a Bedrock Runtime request and building a Converse answer."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from stuntllm.core import jsonio
+from stuntllm.core.directives import last_turn
+from stuntllm.core.faults import ErrorKind
+from stuntllm.core.plan import (
+    ReasoningRequest,
+    RequestDescription,
+    ResponsePlan,
+    StopReason,
+    TextBlock,
+    ThinkingBlock,
+    ToolCallBlock,
+    pieces,
+)
+from stuntllm.protocols.anthropic_compat.message import sign
+from stuntllm.protocols.bedrock_runtime import http
+
+THINKING_TYPES = ("enabled", "adaptive")
+"""Claude's `thinking.type` values that turn thinking on, as passed in
+`additionalModelRequestFields`."""
+
+STOP_REASONS: dict[StopReason, str] = {
+    StopReason.END_TURN: "end_turn",
+    StopReason.TOOL_CALLS: "tool_use",
+    StopReason.CONTENT_FILTER: "content_filtered",
+}
+
+
+def thinking_enabled(body: Mapping[str, Any]) -> bool:
+    fields = body.get("additionalModelRequestFields")
+    if not isinstance(fields, Mapping):
+        return False
+    thinking = fields.get("thinking")
+    return isinstance(thinking, Mapping) and thinking.get("type") in THINKING_TYPES
+
+
+def describe(
+    protocol: str,
+    operation: str,
+    model: str,
+    body: Mapping[str, Any],
+    *,
+    stream: bool = False,
+) -> RequestDescription:
+    """The common description of a Converse request.
+
+    A body marker may sit in the last user turn, or else in `requestMetadata`.
+    """
+    return RequestDescription(
+        protocol=protocol,
+        operation=operation,
+        model=model,
+        stream=stream,
+        reasoning=ReasoningRequest(enabled=thinking_enabled(body)),
+        body_markers=(last_turn(body.get("messages")), body.get("requestMetadata")),
+    )
+
+
+def usage_of(plan: ResponsePlan) -> dict[str, Any]:
+    """Converse's usage. The cache counts are reported only when there was a cache."""
+    counted = plan.usage
+    usage: dict[str, Any] = {
+        "inputTokens": counted.input_tokens,
+        "outputTokens": counted.output_tokens,
+        "totalTokens": counted.input_tokens + counted.output_tokens,
+    }
+    if counted.cache_read_tokens:
+        usage["cacheReadInputTokens"] = counted.cache_read_tokens
+    if counted.cache_write_tokens:
+        usage["cacheWriteInputTokens"] = counted.cache_write_tokens
+    return usage
+
+
+def content_of(plan: ResponsePlan) -> list[dict[str, Any]]:
+    """The blocks of the assistant's message: reasoning, text and tool uses, in the plan's order."""
+    blocks: list[dict[str, Any]] = []
+    for block in plan.blocks:
+        if isinstance(block, ThinkingBlock):
+            blocks.append(
+                {
+                    "reasoningContent": {
+                        "reasoningText": {
+                            "text": block.text,
+                            "signature": sign(f"{plan.request.protocol}:{block.text}"),
+                        }
+                    }
+                }
+            )
+        elif isinstance(block, TextBlock):
+            blocks.append({"text": block.text})
+        elif isinstance(block, ToolCallBlock):
+            blocks.append(
+                {
+                    "toolUse": {
+                        "toolUseId": f"toolu_{block.id}",
+                        "name": block.name,
+                        "input": block.input,
+                    }
+                }
+            )
+    return blocks
+
+
+def response_of(plan: ResponsePlan) -> dict[str, Any]:
+    """A complete ConverseResponse."""
+    return {
+        "output": {
+            "message": {"role": "assistant", "content": content_of(plan)},
+        },
+        "stopReason": STOP_REASONS[plan.stop],
+        "usage": usage_of(plan),
+        "metrics": {"latencyMs": 5},
+    }
+
+
+def events_of(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
+    """The events of a Converse stream as `(event type, payload)`, in the service's order.
+
+    Text, reasoning and tool arguments arrive in deltas of a few characters. The usage comes in
+    the last event, `metadata`.
+    """
+    stream: list[tuple[str, dict[str, Any]]] = [("messageStart", {"role": "assistant"})]
+    for index, block in enumerate(content_of(plan)):
+        at = {"contentBlockIndex": index}
+        if "text" in block:
+            # `start` names a tool use or a result; for text the event carries the index only.
+            stream.append(("contentBlockStart", at))
+            stream.extend(
+                ("contentBlockDelta", {**at, "delta": {"text": piece}})
+                for piece in pieces(block["text"])
+            )
+        elif "reasoningContent" in block:
+            reasoning = block["reasoningContent"]["reasoningText"]
+            stream.append(("contentBlockStart", at))
+            stream.extend(
+                ("contentBlockDelta", {**at, "delta": {"reasoningContent": {"text": piece}}})
+                for piece in pieces(reasoning["text"])
+            )
+            stream.append(
+                (
+                    "contentBlockDelta",
+                    {**at, "delta": {"reasoningContent": {"signature": reasoning["signature"]}}},
+                )
+            )
+        else:
+            tool = block["toolUse"]
+            start = {"toolUse": {"toolUseId": tool["toolUseId"], "name": tool["name"]}}
+            stream.append(("contentBlockStart", {**at, "start": start}))
+            stream.extend(
+                ("contentBlockDelta", {**at, "delta": {"toolUse": {"input": piece}}})
+                for piece in pieces(jsonio.dumps(tool["input"]))
+            )
+        stream.append(("contentBlockStop", at))
+    stream.append(("messageStop", {"stopReason": STOP_REASONS[plan.stop]}))
+    stream.append(("metadata", {"usage": usage_of(plan), "metrics": {"latencyMs": 5}}))
+    return stream
+
+
+def count_tokens_of(plan: ResponsePlan) -> dict[str, Any]:
+    """What `count-tokens` answers: the input count of the plan's usage."""
+    return {"inputTokens": plan.usage.input_tokens}
+
+
+def stream_exception(kind: ErrorKind) -> bytes:
+    """The exception a Converse stream raises in the middle of itself."""
+    return http.stream_exception(kind)
