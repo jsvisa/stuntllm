@@ -257,10 +257,10 @@ looks in its own metadata field (`metadata`, or `requestMetadata` for Converse).
 Chat Completions sends its usage chunk only when the request asks for it with
 `stream_options.include_usage`. The other protocols always report their usage.
 
-## Phase 2: Gemini, Vertex AI, Azure, images, audio and rerank
+## Gemini, Vertex AI, Azure, images, audio and rerank
 
-These protocols were added after the six of phase 1. A directive means the same on all of
-them; each subsection says where its protocol differs from the others.
+A directive means the same on all of them as on the protocols above; each subsection says
+where its protocol differs from the others.
 
 ### Gemini API and Vertex AI
 
@@ -565,9 +565,9 @@ were written, so these are the shapes to check first against a recorded response
 Optional fields a real response may carry (`service_tier`, `system_fingerprint` beyond the
 mock's own, logprobs, annotations) are left out.
 
-### Added in phase 2
+### Gemini, Vertex AI, Azure, images, audio and rerank
 
-The same holds for the protocols added in phase 2. No sample is recorded from a real provider.
+The same holds for these protocols. No sample is recorded from a real provider.
 Each shape was written from the provider's documentation as it was known, and from what the
 SDKs model (`openai`, `google-genai` 3.9.0, `cohere`, and the service models `botocore` ships).
 The conformance tests send every kind of answer through those SDKs. What the SDKs settled
@@ -601,7 +601,7 @@ Most worth checking first against a recorded response:
 The pictures and the sounds are small valid files, the same every time, and not anything a
 model drew or a voice said.
 
-### Phase 3: files, batches, video and Realtime
+### Files, batches, video and Realtime
 
 None of these is recorded from a real provider either. Each sample file says what it was
 written from. To check first against a recorded response:
