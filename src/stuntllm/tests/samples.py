@@ -15,7 +15,16 @@ from typing import Any
 
 import httpx
 
-EXACT_KEYS = {"type", "role", "object", "stop_reason", "finish_reason"}
+EXACT_KEYS = {
+    "type",
+    "role",
+    "object",
+    "stop_reason",
+    "finish_reason",
+    "stopReason",
+    "finishReason",
+    "blockReason",
+}
 """String values under these keys are not placeholders: the mock must send the same."""
 
 
@@ -141,6 +150,10 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
         return body
     if isinstance(holder.get("query"), str):
         holder["query"] = f"{holder['query']} {marker}"
+        return body
+    params = holder.get("textToImageParams")
+    if isinstance(params, dict) and isinstance(params.get("text"), str):
+        params["text"] = f"{params['text']} {marker}"
         return body
     queries = holder.get("queries")
     if isinstance(queries, list) and queries and isinstance(queries[0], dict):

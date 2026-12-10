@@ -31,8 +31,13 @@ ERRORS: dict[ErrorKind, tuple[int, str]] = {
     ErrorKind.RATE_LIMIT: (429, "ThrottlingException"),
     ErrorKind.SERVER_ERROR: (500, "InternalServerException"),
     ErrorKind.OVERLOADED: (503, "ServiceUnavailableException"),
+    ErrorKind.CONTENT_FILTER: (400, "ValidationException"),
 }
-"""`(status, exception type)` of each error kind, as the service model lists them."""
+"""`(status, exception type)` of each error kind, as the service model lists them.
+
+A content filter is an error only for a model whose answer has no stop reason to say it with,
+such as an image model; a text model ends its message with a stop reason instead.
+"""
 
 ERROR_MESSAGES: dict[ErrorKind, str] = {
     ErrorKind.INVALID_REQUEST: (
@@ -46,6 +51,10 @@ ERROR_MESSAGES: dict[ErrorKind, str] = {
     ErrorKind.RATE_LIMIT: "Too many requests, please wait before trying again.",
     ErrorKind.SERVER_ERROR: "The model produced an error while processing the request.",
     ErrorKind.OVERLOADED: "The service is temporarily unavailable. Please try again later.",
+    ErrorKind.CONTENT_FILTER: (
+        "The model generated content which violates the content moderation policy. Please try "
+        "again with a different prompt."
+    ),
 }
 
 STREAM_EXCEPTIONS: dict[ErrorKind, str] = {
@@ -55,6 +64,7 @@ STREAM_EXCEPTIONS: dict[ErrorKind, str] = {
     ErrorKind.RATE_LIMIT: "throttlingException",
     ErrorKind.SERVER_ERROR: "internalServerException",
     ErrorKind.OVERLOADED: "serviceUnavailableException",
+    ErrorKind.CONTENT_FILTER: "validationException",
 }
 """How each error kind is raised inside a stream. An event stream names an exception by the
 member it is in the operation's output, and the SDK can read only those names."""

@@ -208,6 +208,20 @@ def test_base64_under_a_binary_key_is_replaced_using_what_the_object_says() -> N
     assert bodies.without_binary({"data": IMAGE_B64}) == {"data": png}
 
 
+def test_the_keys_the_image_models_put_an_input_picture_under() -> None:
+    described = {"content_type": "image/png", "size": len(PNG)}
+    body = {
+        "inPaintingParams": {"image": IMAGE_B64, "maskPrompt": "the sky"},
+        "imageVariationParams": {"images": [IMAGE_B64, IMAGE_B64], "similarityStrength": 0.7},
+        "inputImage": "https://example.example/a-picture.png",
+    }
+    assert bodies.without_binary(body) == {
+        "inPaintingParams": {"image": described, "maskPrompt": "the sky"},
+        "imageVariationParams": {"images": [described, described], "similarityStrength": 0.7},
+        "inputImage": "https://example.example/a-picture.png",
+    }
+
+
 def test_a_string_that_is_not_a_file_is_left_alone() -> None:
     text = "hello " * 8
     assert len(text) % 4 == 0

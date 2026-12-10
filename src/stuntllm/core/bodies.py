@@ -16,8 +16,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Final
 
-BINARY_KEYS: Final[tuple[str, ...]] = ("data", "bytes", "file_data", "blob")
-"""The keys a provider puts inline binary data under, in a JSON request."""
+BINARY_KEYS: Final[tuple[str, ...]] = ("data", "bytes", "file_data", "blob", "image")
+"""The keys a provider puts one inline file under, in a JSON request."""
+
+LIST_KEYS: Final[tuple[str, ...]] = ("images",)
+"""The keys a provider puts a list of inline files under."""
 
 TYPE_KEYS: Final[tuple[str, ...]] = (
     "mime_type",
@@ -253,7 +256,8 @@ def without_binary(value: Any) -> Any:
     if isinstance(value, dict):
         hint = _hint_of(value)
         return {
-            key: _without(item, hint if key in BINARY_KEYS else None) for key, item in value.items()
+            key: _without(item, hint if key in BINARY_KEYS or key in LIST_KEYS else None)
+            for key, item in value.items()
         }
     if isinstance(value, list):
         return [without_binary(item) for item in value]
@@ -261,7 +265,12 @@ def without_binary(value: Any) -> Any:
 
 
 def _without(text: Any, inline: str | None) -> Any:
-    """A string with the file it may carry replaced; anything else read further."""
+    """A string with the file it may carry replaced; anything else read further.
+
+    A list under a key that holds files holds one file in each of its strings.
+    """
+    if isinstance(text, list) and inline is not None:
+        return [_without(piece, inline) for piece in text]
     if not isinstance(text, str):
         return without_binary(text)
     url = _data_url(text)
@@ -303,6 +312,7 @@ def _data_url(text: str) -> tuple[str, bytes] | None:
 __all__ = [
     "BINARY_KEYS",
     "DEFAULT_TYPE",
+    "LIST_KEYS",
     "Form",
     "Upload",
     "boundary_of",
