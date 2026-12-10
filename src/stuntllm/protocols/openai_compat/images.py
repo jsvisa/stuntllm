@@ -180,9 +180,11 @@ def usage_of(plan: ResponsePlan) -> dict[str, Any]:
     """A GPT image model's usage: the tokens, with the image ones apart on each side.
 
     What the test set as image tokens is the image part of the input; the rest of the input
-    is text. The output of an image answer is image tokens, except its reasoning.
+    is text. The output of an image answer is image tokens, except its reasoning, which cannot
+    be more than the output it is part of.
     """
     counted = plan.usage
+    reasoning = min(counted.reasoning_tokens, counted.output_tokens)
     return {
         "total_tokens": counted.input_tokens + counted.output_tokens,
         "input_tokens": counted.input_tokens,
@@ -192,8 +194,8 @@ def usage_of(plan: ResponsePlan) -> dict[str, Any]:
             "image_tokens": counted.image_tokens,
         },
         "output_tokens_details": {
-            "image_tokens": counted.output_tokens - counted.reasoning_tokens,
-            "text_tokens": counted.reasoning_tokens,
+            "image_tokens": counted.output_tokens - reasoning,
+            "text_tokens": reasoning,
         },
     }
 

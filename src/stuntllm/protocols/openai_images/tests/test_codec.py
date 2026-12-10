@@ -208,6 +208,13 @@ def test_the_usage_without_image_tokens_counts_the_input_as_text() -> None:
     }
 
 
+def test_more_reasoning_than_output_reports_no_negative_count() -> None:
+    """What the directive asks beyond the output is not reported: a count cannot be negative."""
+    usage = body_of({"input": 12, "output": 5, "reasoning": 9})["usage"]
+    assert usage["output_tokens_details"] == {"image_tokens": 0, "text_tokens": 5}
+    assert usage["total_tokens"] == 17
+
+
 def test_the_output_format_names_the_file_answered() -> None:
     for asked, name in (("jpeg", "image.jpg"), ("webp", "image.webp"), ("png", "image.png")):
         body = body_of({}, output_format=asked)
