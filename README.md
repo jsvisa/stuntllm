@@ -34,7 +34,8 @@ uv run stuntllm --port 8000
 
 The server listens on `127.0.0.1` by default, because its request log keeps request bodies.
 `--host 0.0.0.0` opens it to other machines. `--no-log` turns the request log off, and `-q`
-prints no line per request.
+prints no line per request. None of this is needed inside a test: see
+[In a test process](#in-a-test-process).
 
 ### Point a client at it
 
@@ -79,6 +80,42 @@ To script a fault instead, change the directive:
 ```python
 messages = [{"role": "user", "content": 'hi [[stuntllm:{"fault": "429", "retry_after": 7}]]'}]
 ```
+
+### In a test process
+
+Inside a test there is no process to start and no port to pick: the mock runs on a thread of
+the test's own process, and nothing beyond the package is needed for it.
+
+```python
+from openai import OpenAI
+from stuntllm.testing import running
+
+with running() as mock, OpenAI(base_url=mock.url + "/v1", api_key="stuntllm") as gpt:
+    gpt.chat.completions.create(
+        model="gpt-4o",
+        messages=[{"role": "user", "content": 'hi [[stuntllm:{"input": 100, "tag": "t1"}]]'}],
+    )
+    entry = mock.requests(tag="t1")[0]
+
+assert entry["usage"]["input_tokens"] == 100
+```
+
+`mock.url` is the base URL, `mock.requests()` the request log as `GET /stuntllm/requests`
+gives it, and `mock.reset()` forgets everything received so far. A request is in the log by
+the time the client's call has returned. The mock stops on leaving the `with` block, and two
+can run side by side, each on a port of its own with a log of its own.
+
+Under pytest the fixture `stuntllm` is the same mock, a new one for each test:
+
+```python
+def test_a_gateway_is_asked_for_a_model(stuntllm):
+    assert ask_gateway(stuntllm.url + "/v1")
+    assert [entry["model"] for entry in stuntllm.requests()] == ["gpt-4o"]
+```
+
+`running()` takes what the command is run with: `log=False` keeps no request log, as
+`--no-log` does; `log_capacity` is how many requests it keeps; `quiet=True` prints no line
+per request, as `-q` does; `log_level` is the server's own log level.
 
 ## The directive
 

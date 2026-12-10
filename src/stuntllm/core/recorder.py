@@ -110,6 +110,23 @@ class Recorder:
         self._entries: list[dict[str, Any]] = []
         self._next_id = 1
         self._lock = threading.Lock()
+        self._sending: set[int] = set()
+
+    def sent(self, arrival: Arrival) -> None:
+        """Note that a request's answer is on its way out, just before its last bytes.
+
+        The entry is written once the answer is done, which is after a client can have read
+        all of it. A log read from another thread waits for `pending` to be nothing, and so
+        never misses that entry. Noting a request twice is noting it once.
+        """
+        with self._lock:
+            self._sending.add(arrival.id)
+
+    @property
+    def pending(self) -> int:
+        """How many requests have been noted with `sent` and are not in the log yet."""
+        with self._lock:
+            return len(self._sending)
 
     def start(
         self,
@@ -157,6 +174,8 @@ class Recorder:
         `status` is 0 when the connection went away before an answer, and `usage` is None
         when nothing that carried usage was sent.
         """
+        with self._lock:
+            self._sending.discard(arrival.id)
         if not self.enabled:
             return
         duration = (self._clock() - arrival.received_at).total_seconds() * 1000

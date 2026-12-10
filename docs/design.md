@@ -140,6 +140,8 @@ asynchronous invocation and Realtime were built.
 | Realtime's usage | Input is counted as text, with `cache_read` as cached. Output counts as audio tokens only when the answer said something in audio. | The rule is the mock's own: no recording says how the provider counts, and the README lists it as unverified. |
 | Realtime's faults | An error is one `error` event and the conversation goes on. `content_filter` is a `response.done` whose status is `incomplete`. `cut`, `hang` and `reset` take the socket away, so no `response.done` comes. `midstream` is an `error` event after a few events, on a socket that stays. | The same directive means the same thing on every protocol, and on a socket there is no status line: an error is an event. |
 | Dotted paths in steps | A `{field}` in a step's path may be a dotted path into an earlier answer, as `{response.videos.0.uri}`. | A video's id exists only after its create, and a later step has to name it. |
+| The mock in a test process | `stuntllm/testing/`: `running()` starts the server on a free port of the loopback, on a thread of the caller's process, and returns a `Running` with `url`, `requests()`, `reset()` and `stop()`. It takes what the command is run with. The pytest fixture `stuntllm` is in `pytest_plugin.py`, a module of the package's top level. | A test needs no process, no port and no runner of its own. pytest loads the plugin at the start of every run through an entry point, so it is a module that imports pytest and nothing else of the package until a test asks for a mock: importing the server costs a quarter of a second. It is named as its module, so `-p stuntllm.pytest_plugin` loads it too. |
+| An answer read before it is logged | `AsgiConnection` keeps back the last message of an answer and sends it from `finish()`, `drop()` or `reset()`, after `ending` has noted the request (`Recorder.sent`). The entry is written when the answer is done. `Running.requests()` and `reset()` wait for `Recorder.pending` to be nothing. | The server writes the entry on its own thread after sending the answer, and a client on another thread can return in between: a log read then would miss the request. A client that has the whole answer is always behind the note. As the length is declared, a client has the whole answer once it has the body, so the note comes before the last bytes and not only before the final message. A request still in progress is never noted, so a read never waits for a slow answer. |
 
 ## Protocols
 
@@ -215,6 +217,10 @@ type and size. A form is kept by its fields and its files, and any other binary 
 size and its content type: the log keeps no byte of a file. Each event of a WebSocket
 conversation is an entry of its own, of method `WS`.
 
+Inside a test process the log is read with no request at all (`Running.requests()`, in the
+README's "In a test process"). That read waits for the answers already sent to be written,
+and so never misses a request whose answer the test has just received.
+
 ## Architecture
 
 Three layers. A layer imports only from layers above it in this list.
@@ -281,6 +287,8 @@ stuntllm/
     bedrock_embeddings/  # library modules of bedrock_invoke's families, as bedrock_images/
   server.py           # builds the ASGI app from the registry
   cli.py
+  testing/            # the mock in a test process: running() and Running
+  pytest_plugin.py    # the pytest fixture `stuntllm`: the one module that imports pytest
 ```
 
 ### The response plan

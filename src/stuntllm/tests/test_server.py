@@ -11,7 +11,6 @@ from typing import Any, ClassVar
 import httpx
 import pytest
 
-from stuntllm.conftest import Running
 from stuntllm.core.directives import Directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
@@ -26,6 +25,7 @@ from stuntllm.server import (
     find_transport,
     path_segments,
 )
+from stuntllm.testing import Running
 from stuntllm.tests.echo import EchoCodec
 
 SECRET_HEADERS = {
@@ -389,7 +389,7 @@ def test_a_body_over_the_limit_is_refused() -> None:
     app = build_app([EchoCodec()], max_body_bytes=16, access_log=False)
     running = Running(app)
     try:
-        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+        with httpx.Client(base_url=running.url, timeout=10) as client:
             response = client.post("/v1/echo", content=b"x" * 17)
     finally:
         running.stop()
@@ -401,7 +401,7 @@ def test_a_disabled_log_keeps_nothing() -> None:
     app = build_app([EchoCodec()], recorder=Recorder(enabled=False), access_log=False)
     running = Running(app)
     try:
-        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+        with httpx.Client(base_url=running.url, timeout=10) as client:
             client.post("/v1/echo", json=echo_body())
             assert client.get("/stuntllm/requests").json() == {"requests": [], "count": 0}
     finally:
@@ -443,7 +443,7 @@ def serve(codec: Codec) -> Running:
 def test_a_codec_that_raises_is_a_500_in_its_own_format() -> None:
     running = serve(BrokenCodec())
     try:
-        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+        with httpx.Client(base_url=running.url, timeout=10) as client:
             response = client.post("/v1/echo", json=echo_body())
     finally:
         running.stop()
@@ -454,7 +454,7 @@ def test_a_codec_that_raises_is_a_500_in_its_own_format() -> None:
 def test_a_codec_may_refuse_a_request() -> None:
     running = serve(PickyCodec())
     try:
-        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+        with httpx.Client(base_url=running.url, timeout=10) as client:
             response = client.post("/v1/echo", json=echo_body())
             entry = client.get("/stuntllm/requests").json()["requests"][0]
     finally:
@@ -474,7 +474,7 @@ def test_a_codec_settles_a_request_with_its_directive_and_meters_it_in_seconds()
     codec = RenderingCodec()
     running = serve(codec)
     try:
-        with httpx.Client(base_url=running.base_url, timeout=10) as client:
+        with httpx.Client(base_url=running.url, timeout=10) as client:
             answered = client.post("/v1/echo", json=echo_body(marker(job="complete")))
             entry = client.get("/stuntllm/requests").json()["requests"][0]
             refused = client.post("/v1/echo", json=echo_body(marker(fault=429)))

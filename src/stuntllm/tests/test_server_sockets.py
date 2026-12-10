@@ -12,7 +12,6 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as socket_connect
 
-from stuntllm.conftest import Running
 from stuntllm.core.directives import strings_of
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import JobBoard
@@ -20,6 +19,7 @@ from stuntllm.core.plan import RequestDescription, ResponsePlan, pieces, token_h
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
 from stuntllm.server import build_app
+from stuntllm.testing import Running
 from stuntllm.transports import websocket
 
 TIMEOUT = 5.0
@@ -166,7 +166,7 @@ def say(socket: ClientConnection, text: str = "", **event: Any) -> None:
 
 
 def log_of(running: Running) -> list[dict[str, Any]]:
-    with httpx.Client(base_url=running.base_url, timeout=10) as client:
+    with httpx.Client(base_url=running.url, timeout=10) as client:
         return client.get("/stuntllm/requests").json()["requests"]
 
 
@@ -185,7 +185,7 @@ def chat() -> Iterator[tuple[Running, ChatCodec]]:
 
 def test_over_http_a_socket_route_asks_for_an_upgrade(chat: tuple[Running, ChatCodec]) -> None:
     running, _ = chat
-    with httpx.Client(base_url=running.base_url, timeout=10) as client:
+    with httpx.Client(base_url=running.url, timeout=10) as client:
         response = client.get("/v1/socket")
         assert client.post("/v1/socket").status_code == 405
         assert [entry["status"] for entry in log_of(running)] == [426, 405]
@@ -427,10 +427,10 @@ def test_slow_delays_the_answer(chat: tuple[Running, ChatCodec]) -> None:
 
 def test_reset_reaches_the_codecs_and_their_jobs(chat: tuple[Running, ChatCodec]) -> None:
     running, codec = chat
-    with httpx.Client(base_url=running.base_url, timeout=10) as client:
+    with httpx.Client(base_url=running.url, timeout=10) as client:
         assert client.post("/v1/socket/jobs").status_code == 200
     assert len(codec.jobs) == 1
-    with httpx.Client(base_url=running.base_url, timeout=10) as client:
+    with httpx.Client(base_url=running.url, timeout=10) as client:
         assert client.post("/stuntllm/reset").json() == {"ok": True}
         assert client.get("/stuntllm/requests").json()["count"] == 0
     assert (len(codec.jobs), codec.resets) == (0, 1)

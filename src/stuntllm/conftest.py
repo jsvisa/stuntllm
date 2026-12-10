@@ -8,20 +8,17 @@ something to a real provider.
 from __future__ import annotations
 
 import socket
-import threading
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
 import pytest
-import uvicorn
 from anthropic import Anthropic
 from cohere import ClientV2
 from openai import OpenAI
 
-from stuntllm.core.recorder import Recorder
-from stuntllm.server import Stuntllm, build_app
+from stuntllm.server import Stuntllm
+from stuntllm.testing import Running, running
 from stuntllm.tests.echo import EchoCodec
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0", b"127.0.0.1", b"::1", b"localhost"}
@@ -50,69 +47,32 @@ def block_outside_network() -> None:
 block_outside_network()
 
 
-class Running:
-    """A server on its own thread of this process, with the port it listens on."""
-
-    def __init__(self, app: Stuntllm) -> None:
-        config = uvicorn.Config(
-            app,
-            host="127.0.0.1",
-            port=0,
-            log_level="warning",
-            access_log=False,
-            lifespan="off",
-            timeout_graceful_shutdown=1,
-        )
-        listener = config.bind_socket()
-        self.port: int = listener.getsockname()[1]
-        self.server = uvicorn.Server(config)
-        self.thread = threading.Thread(
-            target=self.server.run, kwargs={"sockets": [listener]}, daemon=True
-        )
-        self.thread.start()
-        _wait_for(lambda: self.server.started, "the server did not start")
-
-    @property
-    def base_url(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
-
-    def stop(self) -> None:
-        self.server.should_exit = True
-        self.thread.join(timeout=10)
-        assert not self.thread.is_alive(), "the server did not stop"
-
-
-def _wait_for(condition: Callable[[], bool], message: str, timeout: float = 15.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise RuntimeError(message)
-        time.sleep(0.005)
-
-
 # --- the server, with one codec made for tests of the server itself ---
 
 
 @pytest.fixture(scope="session")
-def echo_app() -> Stuntllm:
-    return build_app([EchoCodec()], recorder=Recorder(capacity=10_000), access_log=False)
+def echo() -> Iterator[Running]:
+    """The server with one codec made for tests of the server itself. Its log is large
+    enough for a whole session of tests."""
+    mock = running([EchoCodec()], log_capacity=10_000)
+    try:
+        yield mock
+    finally:
+        mock.stop()
 
 
 @pytest.fixture(scope="session")
-def echo(echo_app: Stuntllm) -> Iterator[Running]:
-    running = Running(echo_app)
-    try:
-        yield running
-    finally:
-        running.stop()
+def echo_app(echo: Running) -> Stuntllm:
+    """The application behind `echo`, for a test that calls it with no server in between."""
+    return echo.app
 
 
 @pytest.fixture
-def base_url(echo: Running, echo_app: Stuntllm) -> Iterator[str]:
+def base_url(echo: Running) -> Iterator[str]:
     """The server's URL, with an empty log and a full fault budget for the test."""
-    echo_app.reset()
-    yield echo.base_url
-    echo_app.reset()
+    echo.reset()
+    yield echo.url
+    echo.reset()
 
 
 @pytest.fixture
@@ -125,25 +85,22 @@ def client(base_url: str) -> Iterator[httpx.Client]:
 
 
 @pytest.fixture(scope="session")
-def registry_app() -> Stuntllm:
-    return build_app(recorder=Recorder(capacity=10_000), access_log=False)
-
-
-@pytest.fixture(scope="session")
-def registry_server(registry_app: Stuntllm) -> Iterator[Running]:
-    running = Running(registry_app)
+def registry_server() -> Iterator[Running]:
+    """The server with every registered protocol. Its log is large enough for a whole
+    session of tests."""
+    mock = running(log_capacity=10_000)
     try:
-        yield running
+        yield mock
     finally:
-        running.stop()
+        mock.stop()
 
 
 @pytest.fixture
-def server_url(registry_server: Running, registry_app: Stuntllm) -> Iterator[str]:
+def server_url(registry_server: Running) -> Iterator[str]:
     """The URL of the server that serves every registered protocol, its log emptied."""
-    registry_app.reset()
-    yield registry_server.base_url
-    registry_app.reset()
+    registry_server.reset()
+    yield registry_server.url
+    registry_server.reset()
 
 
 @pytest.fixture

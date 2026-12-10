@@ -16,6 +16,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -101,13 +102,24 @@ def _transport_in(value: object, depth: int) -> asyncio.Transport | None:
     return None
 
 
+def _nothing() -> None:
+    """The note of an answer that no request of the log is waiting for."""
+
+
 class AsgiConnection:
-    """`core.faults.Connection` for ASGI."""
+    """`core.faults.Connection` for ASGI.
+
+    The last of an answer's messages is kept back and sent by what ends the answer, after
+    `ending` has been called. So a client that has read a whole answer is always behind that
+    call, and the note that the request is on its way out is never made too late.
+    """
 
     def __init__(self, send: Send, receive: Receive) -> None:
         self._send = send
         self._receive = receive
         self.started = False
+        self._held: bytes | None = None
+        self.ending: Callable[[], None] = _nothing
 
     async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None:
         raw = [(name.lower().encode("latin-1"), value.encode("latin-1")) for name, value in headers]
@@ -116,9 +128,13 @@ class AsgiConnection:
 
     async def write(self, data: bytes) -> None:
         if data:
-            await self._send({"type": "http.response.body", "body": data, "more_body": True})
+            held, self._held = self._held, data
+            if held is not None:
+                await self._emit(held)
 
     async def finish(self) -> None:
+        self.ending()
+        await self._release()
         await self._send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def send(self, response: Response) -> None:
@@ -130,13 +146,28 @@ class AsgiConnection:
 
     async def drop(self) -> None:
         """Close the connection without ending the response."""
-        self._transport().close()
+        transport = self._transport()
+        self.ending()
+        await self._release()
+        transport.close()
         await self._settle()
 
     async def reset(self) -> None:
         """Reset the connection."""
-        self._transport().abort()
+        transport = self._transport()
+        self.ending()
+        await self._release()
+        transport.abort()
         await self._settle()
+
+    async def _release(self) -> None:
+        """Send the message kept back, if there is one."""
+        held, self._held = self._held, None
+        if held is not None:
+            await self._emit(held)
+
+    async def _emit(self, data: bytes) -> None:
+        await self._send({"type": "http.response.body", "body": data, "more_body": True})
 
     def _transport(self) -> asyncio.Transport:
         transport = find_transport(self._send, self._receive)
@@ -157,9 +188,10 @@ class AsgiConnection:
 class SocketConnection(AsgiConnection):
     """`core.faults.Connection` for one answer of a WebSocket conversation.
 
-    An answer is a run of events, each one text message. `start` and `finish` do nothing: the
-    conversation goes on after an answer. `drop` and `reset` close the connection underneath
-    the socket, so the client gets no close frame, as it does not when a server goes away.
+    An answer is a run of events, each one text message. `start` does nothing, and `finish`
+    only sends the event kept back: the conversation goes on after an answer. `drop` and
+    `reset` close the connection underneath the socket, so the client gets no close frame,
+    as it does not when a server goes away.
     """
 
     def __init__(self, channel: websocket.Channel) -> None:
@@ -170,12 +202,12 @@ class SocketConnection(AsgiConnection):
     async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None:
         self.started = True
 
-    async def write(self, data: bytes) -> None:
-        if data:
-            await self.channel.write(data.decode())
+    async def _emit(self, data: bytes) -> None:
+        await self.channel.write(data.decode())
 
     async def finish(self) -> None:
-        return None
+        self.ending()
+        await self._release()
 
     async def drop(self) -> None:
         self.gone = True
@@ -279,14 +311,22 @@ class Stuntllm:
             headers=headers,
             body=body or b"",
         )
+        ending = partial(self.recorder.sent, arrival)
+        connection.ending = ending
         outcome = _Outcome()
         status = 0
         try:
             if body is None:
-                status = await _reject(send, 413, "the request body is too large", close=True)
+                status = await _reject(
+                    send, 413, "the request body is too large", close=True, ending=ending
+                )
             elif routed is None:
                 status = await _reject(
-                    send, 404, f"No route for {method} {path}.", routes=self._routes()
+                    send,
+                    404,
+                    f"No route for {method} {path}.",
+                    routes=self._routes(),
+                    ending=ending,
                 )
             elif not routed.method_allowed:
                 allowed = ", ".join(self.allowed_methods(routed))
@@ -295,6 +335,7 @@ class Stuntllm:
                     405,
                     f"{routed.route.path} takes {allowed} only.",
                     allow=allowed,
+                    ending=ending,
                 )
             elif routed.route.socket:
                 status = await _reject(
@@ -302,6 +343,7 @@ class Stuntllm:
                     426,
                     f"{path} is a WebSocket route: connect with the WebSocket protocol.",
                     upgrade=True,
+                    ending=ending,
                 )
             else:
                 status, outcome = await self._answer(routed, scope, headers, body, connection)
@@ -315,7 +357,7 @@ class Stuntllm:
                 if fallback is not None:
                     await connection.send(fallback)
                 else:
-                    await _reject(send, 500, "internal error")
+                    await _reject(send, 500, "internal error", ending=ending)
         self.recorder.finish(
             arrival,
             model=outcome.model,
@@ -407,6 +449,8 @@ class Stuntllm:
             body=incoming.body,
             binary=binary,
         )
+        # The connection is one for the whole conversation: each answer notes its own request.
+        connection.ending = partial(self.recorder.sent, arrival)
         status = 0
         outcome = _Outcome()
         try:
@@ -593,10 +637,12 @@ class Stuntllm:
             }
         elif method == "GET" and remainder == "requests":
             params = request.query_params
-            entries = self.recorder.entries(tag=params.get("tag"), label=params.get("label"))
             limit = params.get("limit", "")
-            if limit.isdigit():
-                entries = entries[-int(limit) :] if int(limit) else []
+            entries = self.request_log(
+                tag=params.get("tag"),
+                label=params.get("label"),
+                limit=int(limit) if limit.isdigit() else None,
+            )
             body = {"requests": entries, "count": len(entries)}
         elif method == "POST" and remainder == "reset":
             self.reset()
@@ -605,6 +651,19 @@ class Stuntllm:
             await _reject(send, 404, f"No control endpoint for {method} {request.url.path}.")
             return
         await _send_bytes(send, 200, jsonio.dumps(body).encode())
+
+    def request_log(
+        self, *, tag: str | None = None, label: str | None = None, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """The request log, oldest first: narrowed to a tag or a label, and keeping the last
+        `limit` entries when there is one, none when it is not positive.
+
+        This is what `GET /stuntllm/requests` answers with, read without a request.
+        """
+        entries = self.recorder.entries(tag=tag, label=label)
+        if limit is None:
+            return entries
+        return entries[-limit:] if limit > 0 else []
 
     def reset(self) -> None:
         """Forget every request received, every fault spent and every job and file kept."""
@@ -670,7 +729,11 @@ def _query(scope: Scope) -> tuple[tuple[str, str], ...]:
 
 
 async def _send_bytes(
-    send: Send, status: int, body: bytes, headers: Sequence[tuple[str, str]] = ()
+    send: Send,
+    status: int,
+    body: bytes,
+    headers: Sequence[tuple[str, str]] = (),
+    ending: Callable[[], None] = _nothing,
 ) -> None:
     """A complete response written straight to the connection."""
     raw = [(name.lower().encode("latin-1"), value.encode("latin-1")) for name, value in headers]
@@ -679,6 +742,8 @@ async def _send_bytes(
         (b"content-length", str(len(body)).encode()),
     ]
     await send({"type": "http.response.start", "status": status, "headers": [*raw, *declared]})
+    # With the length declared, a client has the whole answer once it has the body.
+    ending()
     await send({"type": "http.response.body", "body": body})
 
 
@@ -691,6 +756,7 @@ async def _reject(
     allow: str | None = None,
     close: bool = False,
     upgrade: bool = False,
+    ending: Callable[[], None] = _nothing,
 ) -> int:
     """A request the server itself refuses: no codec is involved in these."""
     kind = "not_found" if status == 404 else "invalid_request"
@@ -704,7 +770,7 @@ async def _reject(
         headers.extend((("upgrade", "websocket"), ("connection", "upgrade")))
     if close:
         headers.append(("connection", "close"))
-    await _send_bytes(send, status, jsonio.dumps({"error": error}).encode(), headers)
+    await _send_bytes(send, status, jsonio.dumps({"error": error}).encode(), headers, ending)
     return status
 
 
