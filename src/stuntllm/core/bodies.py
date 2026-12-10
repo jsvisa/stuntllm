@@ -4,6 +4,9 @@ The request log keeps no byte of an uploaded or inline file. It keeps what the f
 size, its content type and, for an upload, its name. A prompt is read the same way for the
 prompt cache, so a picture counts the same whatever its bytes.
 
+A codec whose route takes an upload reads the form through the same reader, so a file comes
+back byte for byte and is described to the log in the same terms everywhere.
+
 This lives in `core`, although it is an encoding, because the request log reads bodies and
 `core` may import nothing from below it.
 """
@@ -163,10 +166,20 @@ def boundary_of(content_type: str | None) -> str | None:
     return _unquoted(found)
 
 
+_LINE_ENDINGS: Final[tuple[bytes, ...]] = (b"\r\n", b"\n")
+
+_END_OF_HEADERS: Final = re.compile(rb"\A(?:\r\n|\n)|(?:\r\n|\n)(?:\r\n|\n)")
+
+
 def read_form(body: bytes, content_type: str | None) -> Form | None:
     """The form in a multipart body; None when the content type is not a multipart form.
 
     A part without a filename and without a type of its own is a field; any other is a file.
+
+    The parts are read from the bytes as they are: a file comes back byte for byte, with the
+    line ending in front of the next boundary left out and its own kept. The line endings may
+    be line feeds alone, a boundary line may end in padding, and a part that starts with a
+    blank line has no headers: it is kept as a field without a name.
     """
     boundary = boundary_of(content_type)
     if boundary is None:
@@ -176,17 +189,47 @@ def read_form(body: bytes, content_type: str | None) -> Form | None:
     for piece in body.split(b"--" + boundary.encode("latin-1"))[1:]:
         if piece.startswith(b"--"):
             break
-        head, separator, content = piece.lstrip(b"\r\n").partition(b"\r\n\r\n")
-        if not separator:
+        rest = _after_line(_unpadded(piece))
+        found = _END_OF_HEADERS.search(rest)
+        if found is None:
             continue
+        head, content = rest[: found.start()], _without_ending(rest[found.end() :])
         name, filename, part_type = _part_headers(head)
         if name is None:
+            if head:
+                continue
+            fields.append(("", _text(content)))
             continue
         if filename is None and part_type is None:
-            fields.append((name, content.removesuffix(b"\r\n").decode("utf-8", "replace")))
+            fields.append((name, _text(content)))
         else:
-            files.append(Upload(name, content.removesuffix(b"\r\n"), filename, part_type))
+            files.append(Upload(name, content, filename, part_type))
     return Form(tuple(fields), tuple(files))
+
+
+def _text(data: bytes) -> str:
+    return data.decode("utf-8", "replace")
+
+
+def _unpadded(piece: bytes) -> bytes:
+    """A piece of the body split at a boundary, without the boundary line's padding."""
+    return piece.lstrip(b" \t")
+
+
+def _after_line(rest: bytes) -> bytes:
+    """What follows a boundary line's line ending, which may be a line feed alone or missing."""
+    for ending in _LINE_ENDINGS:
+        if rest.startswith(ending):
+            return rest[len(ending) :]
+    return rest
+
+
+def _without_ending(content: bytes) -> bytes:
+    """A part's content without the line ending that belongs to the boundary after it."""
+    for ending in _LINE_ENDINGS:
+        if content.endswith(ending):
+            return content[: -len(ending)]
+    return content
 
 
 def _part_headers(head: bytes) -> tuple[str | None, str | None, str | None]:
@@ -194,7 +237,7 @@ def _part_headers(head: bytes) -> tuple[str | None, str | None, str | None]:
     name: str | None = None
     filename: str | None = None
     part_type: str | None = None
-    for line in head.decode("latin-1").split("\r\n"):
+    for line in re.split(r"\r\n|\n", head.decode("latin-1")):
         key, separator, value = line.partition(":")
         if not separator:
             continue

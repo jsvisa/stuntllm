@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
-from stuntllm.core import formdata, models
+from stuntllm.core import bodies, models
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import FileStore, StoredFile
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
@@ -203,26 +203,25 @@ class AnthropicFilesCodec(Codec):
         }
 
     def _read_upload(self, request: IncomingRequest) -> FilesRequest:
-        if not formdata.is_form(request.header("content-type")):
+        form = request.form
+        if form is None:
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST,
                 "upload a file as multipart/form-data with a `file` part",
             )
-        parts = request.form
-        file = formdata.named(parts, "file")
+        file = form.file("file")
         if file is None:
             raise RefusedError(ErrorKind.INVALID_REQUEST, "an upload needs a `file` part")
-        fields = formdata.fields(parts)
-        raw = fields.get("expires_in_seconds", "")
+        raw = form.value("expires_in_seconds") or ""
         return FilesRequest(
             protocol=self.name,
             operation="upload",
             carries_tokens=False,
             upload=Upload(
                 filename=file.filename or "unnamed",
-                content_type=file.content_type or formdata.OCTET_STREAM,
+                content_type=file.content_type or bodies.DEFAULT_TYPE,
                 data=file.data,
                 expires_in=int(raw) if raw.isdigit() and int(raw) > 0 else None,
             ),
-            body_markers=tuple(part.text for part in parts if not part.is_file),
+            body_markers=tuple(value for _, value in form.fields),
         )

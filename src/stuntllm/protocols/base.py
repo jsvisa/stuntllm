@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from stuntllm.core import formdata, jsonio
+from stuntllm.core import bodies, jsonio
 from stuntllm.core.directives import Directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
@@ -155,12 +155,9 @@ class IncomingRequest:
         return jsonio.object_of(self.body)
 
     @property
-    def form(self) -> tuple[formdata.Part, ...]:
-        """The parts of a `multipart/form-data` body; none for any other body."""
-        content_type = self.header("content-type")
-        if not formdata.is_form(content_type):
-            return ()
-        return formdata.read(content_type, self.body)
+    def form(self) -> bodies.Form | None:
+        """The `multipart/form-data` body of the request; None for any other body."""
+        return bodies.read_form(self.body, self.header("content-type"))
 
     def header(self, name: str) -> str | None:
         for key, value in self.headers:

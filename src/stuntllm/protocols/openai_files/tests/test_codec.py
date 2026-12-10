@@ -6,7 +6,6 @@ from typing import Any
 import httpx
 import pytest
 
-from stuntllm.core import formdata
 from stuntllm.core.directives import Directive, parse_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import FileStore
@@ -311,6 +310,9 @@ def test_errors_are_in_openais_format() -> None:
 def test_a_multipart_reader_round_trips_what_httpx_writes() -> None:
     content = bytes(range(256)) * 2
     request = upload(content=content)
-    parts = formdata.read(request.header("content-type"), request.body)
-    assert formdata.named(parts, "file").data == content  # type: ignore[union-attr]
-    assert formdata.fields(parts) == {"purpose": "batch"}
+    form = request.form
+    assert form is not None
+    file = form.file("file")
+    assert file is not None
+    assert file.data == content
+    assert form.value("purpose") == "batch"

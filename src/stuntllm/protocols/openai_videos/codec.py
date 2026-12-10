@@ -20,7 +20,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
-from stuntllm.core import formdata, models
+from stuntllm.core import models
 from stuntllm.core.directives import Directive, without_markers
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import Job, JobBoard, JobState
@@ -309,28 +309,27 @@ class OpenAIVideosCodec(Codec):
 
     def _read_create(self, request: IncomingRequest) -> RequestDescription:
         """Read the request that creates a video: its prompt, and what else it names."""
-        if not formdata.is_form(request.header("content-type")):
+        form = request.form
+        if form is None:
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST,
                 "create a video with a multipart/form-data request that carries a `prompt`",
             )
-        parts = request.form
-        fields = formdata.fields(parts)
-        prompt = fields.get("prompt", "")
+        prompt = form.value("prompt", "")
         if not prompt:
             raise RefusedError(ErrorKind.INVALID_REQUEST, "a `prompt` is required")
-        seconds = fields.get("seconds") or str(DEFAULT_SECONDS)
+        seconds = form.value("seconds") or str(DEFAULT_SECONDS)
         if seconds not in ("4", "8", "12"):
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST,
                 f"seconds must be one of: {', '.join(map(str, SECONDS))}.",
             )
-        size = fields.get("size") or DEFAULT_SIZE
+        size = form.value("size") or DEFAULT_SIZE
         if size not in SIZES:
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST, f"size must be one of: {', '.join(SIZES)}."
             )
-        model = fields.get("model") or DEFAULT_MODEL
+        model = form.value("model") or DEFAULT_MODEL
         return VideoRequest(
             protocol=self.name,
             operation="create",
@@ -339,5 +338,5 @@ class OpenAIVideosCodec(Codec):
             create=Create(
                 prompt=without_markers(prompt), model=model, seconds=int(seconds), size=size
             ),
-            body_markers=tuple(part.text for part in parts if not part.is_file),
+            body_markers=tuple(value for _, value in form.fields),
         )

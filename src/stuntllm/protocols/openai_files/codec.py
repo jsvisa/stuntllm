@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
-from stuntllm.core import formdata, jsonio, models
+from stuntllm.core import bodies, jsonio, models
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import FileStore, StoredFile
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
@@ -209,15 +209,14 @@ class OpenAIFilesCodec(Codec):
 
     def _read_upload(self, request: IncomingRequest) -> FilesRequest:
         """Read a multipart upload: its file, and what it is for."""
-        if not formdata.is_form(request.header("content-type")):
+        form = request.form
+        if form is None:
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST,
                 "upload a file as multipart/form-data, with a `file` part and a `purpose` field",
             )
-        parts = request.form
-        fields = formdata.fields(parts)
-        file = formdata.named(parts, "file")
-        purpose = fields.get("purpose", "")
+        file = form.file("file")
+        purpose = form.value("purpose", "")
         if file is None or not purpose:
             raise RefusedError(
                 ErrorKind.INVALID_REQUEST, "an upload needs a `file` part and a `purpose` field"
@@ -232,12 +231,12 @@ class OpenAIFilesCodec(Codec):
             carries_tokens=False,
             upload=Upload(
                 filename=file.filename or "unnamed",
-                content_type=file.content_type or formdata.OCTET_STREAM,
+                content_type=file.content_type or bodies.DEFAULT_TYPE,
                 data=file.data,
                 purpose=purpose,
-                expires_in=_seconds(fields),
+                expires_in=_seconds(dict(form.fields)),
             ),
-            body_markers=tuple(part.text for part in parts if not part.is_file),
+            body_markers=tuple(value for _, value in form.fields),
         )
 
 
