@@ -323,8 +323,8 @@ What the numbers say:
 
 - One worker answers about 1,670 requests a second one at a time, 0.6 ms each, and saturates
   near 2,200 with four or more in flight. Where the time goes inside the worker was not
-  profiled, and one process did not go past that here: a load test that needs more runs
-  several processes, on several ports.
+  profiled, and one process did not go past that here. A load test that needs more than that
+  runs several processes, on several ports.
 - The request log costs 4% to 5% at saturation and nothing measurable one request at a time.
   It keeps the last 1,000 requests, so it does not grow with the run.
 - A line per request costs a further 5%: one `logging` record for every request. A load run

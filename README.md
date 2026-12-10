@@ -15,10 +15,11 @@ the content is scripted.
 This is phase 1: text and embeddings. Gemini, Azure, images, audio, video, batch and files
 come later. See `docs/design.md` for the design.
 
-Phase 3 adds to that OpenAI Files, Batch, Videos and the Realtime API, Anthropic Files and
-Message Batches, Amazon Bedrock's model invocation jobs and asynchronous invocation, and video
-generation on the Gemini API and Vertex AI: see [Jobs](#jobs-batches-files-video-and-asynchronous-calls)
-and [Realtime over WebSocket](#realtime-over-websocket) below.
+Phase 3 has since been built. It adds OpenAI Files, Batch, Videos and the Realtime API, Anthropic
+Files and Message Batches, Amazon Bedrock's model invocation jobs and asynchronous invocation,
+and video generation on the Gemini API and Vertex AI: see
+[Jobs](#jobs-batches-files-video-and-asynchronous-calls) and
+[Realtime over WebSocket](#realtime-over-websocket) below.
 
 ## Quick start
 
@@ -444,8 +445,9 @@ docker build -t stuntllm .
 docker run --rm -p 8000:8000 stuntllm
 ```
 
-Checked on 2026-12-11: the image builds, the server starts in it as an ordinary user, and a
-Chat Completions request is answered with its directive's text and usage.
+Checked on 2026-12-11: the image builds, the server starts in it as an ordinary user, a Chat
+Completions request is answered with its directive's text and usage, and the Realtime route
+takes a WebSocket conversation and answers 426 to plain HTTP.
 
 ## License
 
