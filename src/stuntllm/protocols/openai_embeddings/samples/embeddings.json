@@ -4,63 +4,116 @@
     "kind": "documentation",
     "url": "https://platform.openai.com/docs/api-reference/embeddings",
     "pinned": false,
-    "note": "Transcribed from the API reference, December 2026. Not recorded from a real provider. The documentation's example vector has 1536 floats; this sample asks for 3 dimensions so the list can be written out."
+    "note": "Written from OpenAI's published Embeddings documentation as it was known on 2026-12-10, and from the openai SDK's models. The documentation was not re-read for this file. Not recorded from a real provider. The vector is a placeholder: the mock's are fixed and reproducible, not a model's."
   },
   "samples": [
     {
       "name": "embeddings",
-      "directive": { "input": 8 },
+      "directive": {
+        "input": 8
+      },
       "request": {
         "model": "text-embedding-3-small",
         "dimensions": 3,
         "encoding_format": "float",
-        "input": ["The food was delicious and the waiter..."]
+        "input": [
+          "The food was delicious and the waiter..."
+        ]
       },
       "response": {
         "status": 200,
-        "headers": ["x-request-id"],
+        "headers": [
+          "x-request-id"
+        ],
         "body": {
           "object": "list",
           "data": [
             {
               "object": "embedding",
               "index": 0,
-              "embedding": [-0.006929283495992422, -0.005336422007858872, -4.547132266456536e-05]
+              "embedding": [
+                -0.006929283495992422,
+                -0.005336422007858872,
+                -4.547132266456536e-05
+              ]
             }
           ],
           "model": "text-embedding-3-small",
-          "usage": { "prompt_tokens": 8, "total_tokens": 8 }
+          "usage": {
+            "prompt_tokens": 8,
+            "total_tokens": 8
+          }
         }
       }
     },
     {
       "name": "several_inputs",
-      "directive": { "input": 12 },
+      "directive": {
+        "input": 12
+      },
       "request": {
         "model": "text-embedding-3-small",
         "dimensions": 2,
-        "input": ["first", "second", "third"]
+        "input": [
+          "first",
+          "second",
+          "third"
+        ]
       },
       "response": {
         "status": 200,
         "body": {
           "object": "list",
           "data": [
-            { "object": "embedding", "index": 0, "embedding": [0.0, 0.0] },
-            { "object": "embedding", "index": 1, "embedding": [0.0, 0.0] },
-            { "object": "embedding", "index": 2, "embedding": [0.0, 0.0] }
+            {
+              "object": "embedding",
+              "index": 0,
+              "embedding": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "object": "embedding",
+              "index": 1,
+              "embedding": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "object": "embedding",
+              "index": 2,
+              "embedding": [
+                0.0,
+                0.0
+              ]
+            }
           ],
-          "usage": { "prompt_tokens": 12, "total_tokens": 12 }
+          "usage": {
+            "prompt_tokens": 12,
+            "total_tokens": 12
+          }
         }
       }
     },
     {
       "name": "rate_limit",
-      "directive": { "fault": "429" },
-      "request": { "model": "text-embedding-3-small", "input": ["hello"] },
+      "directive": {
+        "fault": "429"
+      },
+      "request": {
+        "model": "text-embedding-3-small",
+        "input": [
+          "hello"
+        ]
+      },
       "response": {
         "status": 429,
-        "headers": ["x-request-id", "retry-after"],
+        "headers": [
+          "x-request-id",
+          "retry-after"
+        ],
         "body": {
           "error": {
             "message": "Rate limit reached for text-embedding-3-small in organization on requests per min (RPM): Limit 5000, Used 5000, Requested 1.",

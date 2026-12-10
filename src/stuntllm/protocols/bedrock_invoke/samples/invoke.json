@@ -4,7 +4,7 @@
     "kind": "documentation",
     "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModelWithResponseStream.html",
     "pinned": false,
-    "note": "Transcribed from the API reference and the Bedrock user guide's streaming examples, December 2026. Not recorded from a real provider. InvokeModel answers Anthropic's Message; a stream sends each Messages event as one chunk whose bytes hold the event's JSON, as the guide's Python example reads them. That framing is not verified against a real response."
+    "note": "Written from the API reference and the Bedrock user guide's streaming examples as they were known on 2026-12-10, and from botocore's service model. Not recorded from a real provider. That a chunk's bytes hold one Messages event's JSON is not verified against a real response."
   },
   "samples": [
     {
