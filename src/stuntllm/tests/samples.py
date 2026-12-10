@@ -106,8 +106,12 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
     if isinstance(body.get("input"), str):
         body["input"] = f"{body['input']} {marker}"
         return body
-    if isinstance(body.get("input"), list) and body["input"]:
-        body["input"] = [*body["input"], marker]
+    items = body.get("input")
+    if isinstance(items, list) and items:
+        if isinstance(items[-1], str):
+            items[-1] = f"{items[-1]} {marker}"
+        else:
+            body["input"] = [*items, marker]
         return body
     raise AssertionError("the sample's request has nowhere to put the marker")
 
