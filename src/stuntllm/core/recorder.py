@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from stuntllm.core import bodies
 from stuntllm.core.directives import Resolved
 from stuntllm.core.usage import Usage
 
@@ -132,7 +133,7 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body),
+            **self._bounded_body(body, _content_type(headers)),
         )
 
     def finish(
@@ -185,8 +186,15 @@ class Recorder:
         with self._lock:
             return len(self._entries)
 
-    def _bounded_body(self, body: bytes) -> dict[str, Any]:
-        """The body as the log keeps it: parsed JSON when it is small enough, else text."""
+    def _bounded_body(self, body: bytes, content_type: str | None = None) -> dict[str, Any]:
+        """The body as the log keeps it, which is never a file's bytes.
+
+        JSON is kept parsed, with an inline file replaced by its size and its type. A
+        multipart form keeps its fields and its files by size and type, and a binary body
+        keeps its size and its type only. Anything else is kept as text, cut at the limit.
+        """
+        if not is_text_type(content_type):
+            return self._binary_body(body, content_type)
         if len(body) > self.body_limit:
             return {
                 "body": body[: self.body_limit].decode("utf-8", "replace"),
@@ -196,10 +204,31 @@ class Recorder:
         kept: dict[str, Any] = {"body_bytes": len(body), "truncated": False}
         if body:
             try:
-                kept["body"] = json.loads(body)
+                kept["body"] = bodies.without_binary(json.loads(body))
             except ValueError:
                 kept["body"] = body.decode("utf-8", "replace")
         return kept
+
+    def _binary_body(self, body: bytes, content_type: str | None) -> dict[str, Any]:
+        """A body that is not text: a form by its fields and its files, a file by what it is."""
+        if not body:
+            return {"body_bytes": 0, "truncated": False}
+        kept: dict[str, Any] = {"body_bytes": len(body), "truncated": False}
+        if len(body) > self.body_limit:
+            kept["truncated"] = True
+        elif bodies.boundary_of(content_type) is not None:
+            form = bodies.read_form(body, content_type)
+            kept["body"] = bodies.described(form) if form is not None else None
+        else:
+            kept["body"] = bodies.describe(body, content_type)
+        return kept
+
+
+is_text_type = bodies.is_text_type
+
+
+def _content_type(headers: Sequence[tuple[str, str]]) -> str | None:
+    return next((value for name, value in headers if name.lower() == "content-type"), None)
 
 
 def _matches(entry: dict[str, Any], *, tag: str | None, label: str | None) -> bool:

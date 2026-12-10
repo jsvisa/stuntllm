@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from stuntllm.core import bodies
+
 
 def dumps(value: object) -> str:
     """Compact JSON, with non-ASCII characters kept as they are."""
@@ -12,8 +14,17 @@ def dumps(value: object) -> str:
 
 
 def canonical(value: object) -> str:
-    """Compact JSON with its keys sorted: the same value always reads the same."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Compact JSON with its keys sorted: the same value always reads the same.
+
+    An inline file is read as its type and its size, not its bytes, so a prompt that carries
+    one counts the same whatever the file holds.
+    """
+    return json.dumps(
+        bodies.without_binary(value),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
 
 
 def object_of(data: bytes | str) -> dict[str, Any] | None:
