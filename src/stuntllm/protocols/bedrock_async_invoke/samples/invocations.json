@@ -1,0 +1,407 @@
+{
+  "protocol": "bedrock_async_invoke",
+  "source": {
+    "kind": "documentation",
+    "url": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_StartAsyncInvoke.html",
+    "pinned": false,
+    "note": "Written from the API reference as it was known on 2026-12-10 and from botocore's service model for bedrock-runtime, which lists every member, its type and whether it is required. The documentation was not re-read for this file. Not recorded from a real provider: the status an invocation reports right after it starts, the failure messages, the default order of the list, what the model ARN of an inference profile is and what an unknown ARN is answered are placeholders."
+  },
+  "samples": [
+    {
+      "name": "started_then_completed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "clientRequestToken": "token-1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "x-amzn-requestid",
+              "content-type"
+            ],
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              "x-amzn-requestid"
+            ],
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "Completed",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "clientRequestToken": "token-1",
+              "lastModifiedTime": "2023-11-14T22:13:20Z",
+              "endTime": "2023-11-14T22:13:20Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pending_then_completed",
+      "steps": [
+        {
+          "directive": {
+            "job": "pending",
+            "polls": 1
+          },
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "InProgress",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "lastModifiedTime": "2023-11-14T22:13:20Z"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "Completed",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "endTime": "2023-11-14T22:13:20Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "steps": [
+        {
+          "directive": {
+            "job": "fail",
+            "job_error": "The model could not be reached."
+          },
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "Failed",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "failureMessage": "The model could not be reached.",
+              "endTime": "2023-11-14T22:13:20Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "marker_in_the_model_input",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking [[stuntllm:job=pending, polls=50]]"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "InProgress",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          }
+        },
+        {
+          "directive": {
+            "job": "complete"
+          },
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/{invocationArn}"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+              "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+              "status": "Completed",
+              "submitTime": "2023-11-14T22:13:20Z",
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "listed",
+      "steps": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "clientRequestToken": "token-1"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/async-invoke",
+            "json": {
+              "modelId": "example.video-test-v1:0",
+              "modelInput": {
+                "taskType": "TEXT_VIDEO",
+                "textToVideoParams": {
+                  "text": "A cat walking"
+                }
+              },
+              "outputDataConfig": {
+                "s3OutputDataConfig": {
+                  "s3Uri": "s3://example-bucket/output/"
+                }
+              },
+              "clientRequestToken": "token-2"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke",
+            "params": {
+              "maxResults": "1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "nextToken": "page-1",
+              "asyncInvokeSummaries": [
+                {
+                  "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+                  "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+                  "status": "Completed",
+                  "submitTime": "2023-11-14T22:13:20Z",
+                  "outputDataConfig": {
+                    "s3OutputDataConfig": {
+                      "s3Uri": "s3://example-bucket/output/"
+                    }
+                  },
+                  "clientRequestToken": "token-2",
+                  "endTime": "2023-11-14T22:13:20Z"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke",
+            "params": {
+              "maxResults": "1",
+              "nextToken": "page-1"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "asyncInvokeSummaries": [
+                {
+                  "invocationArn": "arn:aws:bedrock:us-east-1:000000000000:async-invoke/0123456789ab",
+                  "modelArn": "arn:aws:bedrock:us-east-1:000000000000:foundation-model/example.video-test-v1:0",
+                  "status": "Completed",
+                  "submitTime": "2023-11-14T22:13:20Z",
+                  "outputDataConfig": {
+                    "s3OutputDataConfig": {
+                      "s3Uri": "s3://example-bucket/output/"
+                    }
+                  },
+                  "clientRequestToken": "token-1"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "not_found",
+      "steps": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/async-invoke/arn:aws:bedrock:us-east-1:000000000000:async-invoke/000000000000"
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              "x-amzn-errortype"
+            ],
+            "body": {
+              "message": "The specified asynchronous invocation 'arn:aws:bedrock:us-east-1:000000000000:async-invoke/000000000000' does not exist."
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

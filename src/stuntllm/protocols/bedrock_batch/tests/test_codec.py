@@ -17,7 +17,7 @@ from stuntllm.protocols.bedrock_batch.codec import (
     BedrockBatchCodec,
     JobRequest,
 )
-from stuntllm.protocols.bedrock_runtime.invocations import ACCOUNT
+from stuntllm.protocols.bedrock_runtime.invocations import ACCOUNT, ListRequest
 from stuntllm.tests.helpers import counter
 
 NOW = 1_700_000_000
@@ -197,7 +197,7 @@ def test_a_list_is_read_into_its_filters_and_its_page() -> None:
             submitTimeBefore=A_SECOND_LATER,
         )
     )
-    assert isinstance(described, JobRequest)
+    assert isinstance(described, ListRequest)
     assert (
         described.limit,
         described.token,
@@ -208,7 +208,7 @@ def test_a_list_is_read_into_its_filters_and_its_page() -> None:
         described.before,
     ) == (5, "page-10", "Completed", "nightly", True, NOW, NOW + 1)
     plain = CODEC.parse(incoming("list", maxResults="5000"))
-    assert isinstance(plain, JobRequest)
+    assert isinstance(plain, ListRequest)
     assert (plain.limit, plain.token, plain.ascending, plain.after, plain.before) == (
         100,
         "",

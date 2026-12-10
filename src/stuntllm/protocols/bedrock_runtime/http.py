@@ -70,12 +70,13 @@ def request_id_of(plan_id: str) -> str:
     return str(uuid.UUID(hex=plan_id.rjust(32, "0")[:32]))
 
 
-def response_headers(request_id: str) -> list[tuple[str, str]]:
-    """The headers of an answer: the service's request id and how long the invocation took."""
-    return [
-        ("x-amzn-requestid", request_id),
-        ("x-amzn-bedrock-invocation-latency", LATENCY_MS),
-    ]
+def response_headers(request_id: str, *, invoked: bool = True) -> list[tuple[str, str]]:
+    """The headers of an answer: the service's request id, and how long the invocation took.
+    An answer that ran no model, a job's status say, leaves the latency out."""
+    headers = [("x-amzn-requestid", request_id)]
+    if invoked:
+        headers.append(("x-amzn-bedrock-invocation-latency", LATENCY_MS))
+    return headers
 
 
 def stream_headers(request_id: str) -> list[tuple[str, str]]:
