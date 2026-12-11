@@ -28,6 +28,11 @@ dependencies = [
   "websockets>=13,<18",
 ]
 
+[project.urls]
+Homepage = "https://github.com/jsvisa/stuntllm"
+Repository = "https://github.com/jsvisa/stuntllm"
+Issues = "https://github.com/jsvisa/stuntllm/issues"
+
 [project.scripts]
 stuntllm = "stuntllm.cli:main"
 

@@ -25,12 +25,14 @@ and [Realtime over WebSocket](#realtime-over-websocket). The routes are all list
 
 ### Run it
 
-From a checkout (the package is not on PyPI yet):
+The package is on PyPI, and `uvx` runs its command straight from there:
 
 ```sh
-uv sync
-uv run stuntllm --port 8000
+uvx stuntllm --port 8000
 ```
+
+`pip install stuntllm` installs the same `stuntllm` command. From a checkout it is `uv sync`
+and then `uv run stuntllm --port 8000`.
 
 The server listens on `127.0.0.1` by default, because its request log keeps request bodies.
 `--host 0.0.0.0` opens it to other machines. `--no-log` turns the request log off, and `-q`
