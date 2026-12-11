@@ -1,0 +1,100 @@
+# The results site: how a test run came out against the mock.
+#
+# Every push to main, every night, and every pull request runs the suite with the results
+# plugin. A pull request gets its site as an artifact to download, and publishes nothing.
+# main, and the nightly, publish the site to Pages, built on the runs the site already has,
+# so that its history grows one run at a time.
+
+name: results
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "3 4 * * *" # nightly, off the hour
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Run the suite with the results plugin
+        run: uv run --frozen pytest -q -p stuntllm.results.pytest_plugin --stuntllm-results results
+      - name: Keep the runs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results
+          path: results
+          retention-days: 14
+          if-no-files-found: error
+
+  site:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: results
+          path: results
+      - name: Build the site from this run
+        if: github.event_name == 'pull_request'
+        run: uv run python -m stuntllm.results site results --out site/results
+      - name: Keep the site as an artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-preview
+          path: site
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        id: pages
+        if: github.event_name != 'pull_request'
+      - name: Fetch the runs the site already has
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p previous
+          status=$(curl -sS -o previous/runs.json -w '%{http_code}' \
+            "${{ steps.pages.outputs.base_url }}/results/data/runs.json") || status=000
+          case $status in
+            200) echo "the site already holds $(wc -c < previous/runs.json) bytes of runs" ;;
+            404) rm -f previous/runs.json
+                 echo "the site is new: this build has no history behind it" ;;
+            *) echo "fetching the previous runs failed: HTTP $status" >&2
+               exit 1 ;;
+          esac
+      - name: Build the site with its history
+        if: github.event_name != 'pull_request'
+        run: uv run python -m stuntllm.results site results previous --out site/results
+      - name: Ready the site for Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: [test, site]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
