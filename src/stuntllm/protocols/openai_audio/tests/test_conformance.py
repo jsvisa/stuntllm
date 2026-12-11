@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import mimetypes
 from typing import Any
 
 import httpx
@@ -211,8 +212,9 @@ def test_the_log_keeps_the_sound_by_what_it_is(openai_client: OpenAI, http: http
     text = http.get("/stuntllm/requests").text
     entry = http.get("/stuntllm/requests", params={"tag": "sound"}).json()["requests"][0]
     sound = entry["body"]["files"]["file"]
-    # The type is the one the client declared for the upload, which it reads off the name.
-    assert sound["content_type"] in ("audio/wav", "audio/x-wav")
+    # The type is the one the client declared for the upload, which httpx reads off the name with
+    # the platform's MIME table: `audio/x-wav` on macOS, `audio/vnd.wave` on Linux under 3.14.
+    assert sound["content_type"] == mimetypes.guess_type("clip.wav")[0]
     assert sound["filename"] == "clip.wav"
     assert sound["size"] == samples.audio("wav").size
     assert entry["body"]["fields"]["model"] == "whisper-1"
