@@ -74,6 +74,11 @@ dev = [
   "pytest>=8",
   "ruff>=0.6",
 ]
+litellm = [
+  # The LiteLLM compatibility suite: `uv sync --group litellm` brings it in, and the tests
+  # under src/stuntllm/tests/test_litellm_*.py skip without it.
+  "litellm>=1.113",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]

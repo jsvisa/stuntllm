@@ -6,11 +6,11 @@ at stuntllm instead of a real provider, and each test says in the request itself
 stands in for the provider the way a stunt double stands in for an actor: the shape is exact,
 the content is scripted.
 
-- It speaks each provider's wire protocol: Anthropic Messages, Files and Message Batches;
-  OpenAI Chat Completions, Responses, Embeddings, Images, Audio, Files, Batch, Videos and
-  Realtime; Amazon Bedrock's Converse, InvokeModel with its embeddings and image models,
-  Rerank, model invocation jobs and asynchronous invocation; the Gemini API and Vertex AI,
-  video included; Azure OpenAI; and the OpenAI-compatible providers.
+- It speaks each provider's wire protocol: Anthropic Messages, Files, Message Batches and
+  Models; OpenAI Chat Completions, Responses, Embeddings, Images, Audio, Files, Batch,
+  Models, Videos and Realtime; Amazon Bedrock's Converse, InvokeModel with its embeddings
+  and image models, Rerank, model invocation jobs and asynchronous invocation; the Gemini
+  API and Vertex AI, video included; Azure OpenAI; and the OpenAI-compatible providers.
 - A test sets every usage field, so billing and cost code can be checked to the cent.
 - A test injects faults a real provider produces rarely and never on demand.
 - The system under test needs no configuration beyond `api_base`.
@@ -335,17 +335,20 @@ split across them, so a load run uses one worker or `--no-log`.
 | Amazon Bedrock embeddings and image models | Titan and Cohere embeddings, Titan Image Generator and Nova Canvas, on `/model/{modelId}/invoke`, told apart by the model's id | never |
 | Amazon Bedrock InvokeModel | `/model/{modelId}/invoke`, `/invoke-with-response-stream` | AWS event stream of `chunk`s |
 | OpenAI Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}`; the same under `/files` | never |
+| OpenAI Models | `GET /v1/models`, `GET /v1/models/{model_id}` | never |
 | OpenAI Batch | `POST /v1/batches`, `GET /v1/batches`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`; the same under `/batches` | never |
 | OpenAI Videos | `POST /v1/videos` (multipart), `GET /v1/videos`, `GET /v1/videos/{video_id}`, `DELETE /v1/videos/{video_id}`, `GET /v1/videos/{video_id}/content`; the same under `/videos` | a fixed MP4 on download |
 | OpenAI Realtime | `GET /v1/realtime` (WebSocket) | JSON events over the socket |
 | Anthropic Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}` | never |
+| Anthropic Models | `GET /v1/models`, `GET /v1/models/{model_id}` | never |
 | Anthropic Message Batches | `POST /v1/messages/batches`, `GET /v1/messages/batches`, `GET /v1/messages/batches/{batch_id}`, `GET /v1/messages/batches/{batch_id}/results`, `POST /v1/messages/batches/{batch_id}/cancel`, `DELETE /v1/messages/batches/{batch_id}` | `application/x-ndjson` from `results` |
 | Amazon Bedrock model invocation jobs | `POST /model-invocation-job`, `GET /model-invocation-jobs`, `GET /model-invocation-job/{jobArn}`, `POST /model-invocation-job/{jobArn}/stop` | never |
 | Amazon Bedrock asynchronous invocation | `POST /async-invoke`, `GET /async-invoke`, `GET /async-invoke/{invocationArn}` | never |
 | Gemini and Vertex AI video | `POST /v1beta/models/{model}:predictLongRunning`, `GET /v1beta/models/{model}/operations/{operation}`, `GET /v1beta/files/{file}:download`; Vertex AI: `POST /v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model}:predictLongRunning`, the same ending in `:fetchPredictOperation`, `GET /v1beta1/{resource}/operations/{operation}`, and both methods again on `/v1beta1/publishers/google/models/{model}` for a client that names no project | a fixed MP4 on download |
 
 `/v1/files` is OpenAI's path and Anthropic's: a request that carries an `anthropic-*` header,
-as their SDK always sends one, is Anthropic's, and every other is OpenAI's. The model invocation
+as their SDK always sends one, is Anthropic's, and every other is OpenAI's. `GET /v1/models`
+is shared the same way, and answers in the header's provider's shape. The model invocation
 jobs are on the `bedrock` service and the asynchronous invocation on `bedrock-runtime`; each
 answers at the path of its endpoint, which is the path its SDK sends.
 
@@ -759,6 +762,20 @@ uv run pytest                  # unit, shape and SDK conformance tests
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                    # strict, over the package
 ```
+
+The LiteLLM compatibility suite (`src/stuntllm/tests/test_litellm_*.py`) needs LiteLLM
+itself, which the default sync does not install:
+
+```sh
+uv sync --group litellm
+uv run pytest src/stuntllm/tests/test_litellm_openai.py    # the gateway on the mock
+```
+
+These tests drive LiteLLM's completion API against the mock and pin, per provider, what the
+gateway sends upstream — read back from the request log — and what it hands the client. Each
+pin was observed on the LiteLLM version named in the module's docstring; a test that fails
+after an upgrade says the gateway changed, and its comment says which side of the change is
+which. The tests skip when LiteLLM is not installed.
 
 The tests never leave the machine: the test suite makes `socket` refuse anything that is not
 loopback, and the SDK clients point at the server running in the test process with a
