@@ -145,6 +145,24 @@ asynchronous invocation and Realtime were built.
 | A configuration file | `stuntllm --config file.toml`, or the file `STUNTLLM_CONFIG` names, holds the keys of the flags (`host`, `port`, `log`, `log_capacity`, `quiet`, `log_level`) and a `[defaults]` table. A flag given on the command line beats the file, and the file beats the built-in default. A key the file does not know, a value of the wrong kind, a file that cannot be read: the command exits with 2, in one line that names the file and the key. `running(defaults=...)` takes the same table. | A run that wants one answer from every request should not have to put a directive on each, and a flag is the more specific instruction, so it wins. An unknown key is refused as a directive's is: a typo should fail at start and not be ignored. `tomllib` is in the standard library from 3.11, the package's floor, so the file costs no dependency. |
 | The server's defaults | `[defaults]` is merged under the request's own directive, as raw keys, and the two are validated together as one `Directive` (`parse_defaults`, `defaults=` on `resolve_directive`). The log's `channel` is the request's own when it carries a directive, `defaults` when only the table applied, and `null` when neither did. `Stuntllm` sets `Codec.defaults`, and a batch codec, which resolves a line with no server call in between, reads it from itself. | A key means the same thing wherever it is written, and a directive is checked as a whole, so the two are merged before they are validated. The defaults are checked where they are given, so a bad key is reported at start and not by the first request that lacks a key of its own. |
 
+## Decisions taken in phase 4
+
+Each of these settles something the design left open while the results site was built: how a
+test run against the mock is recorded, and how the runs are shown.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| A run, not JUnit XML | The reporter writes the run in a format of its own, `results/model.py`: pydantic models, `extra="forbid"`, a format number on the run. A run names the target it tested (name, version, a line of about), when it started and ended, its exit status, and every case with its id, kind, outcome, duration, message and detail. | JUnit XML has no room for what the site shows: an outcome beyond pass and fail, and a reason in more than one part. One format read back by the builder keeps the writer and the reader on one contract. |
+| The outcomes of a case | `passed`, `failed`, `errored`, `skipped`, `unsupported`, `not run`. `unsupported` says the target has no way to speak the protocol at all; `not run` is for a case of a run that ended before it reached the case, and a run that claims to be complete and holds one is refused. | Pass and fail say too little: a case the mock cannot serve, and one it never reached, are neither of them failures of what they test. |
+| Who wrote a run | The target comes from `--stuntllm-target NAME@VERSION` and `--stuntllm-target-about`; without them it is the mock itself. The commit, repository and run URL come from the `GITHUB_*` variables of Actions, else from the checkout's `git origin`, whose SSH form is rewritten to HTTPS. No credential is read or kept. | A run has to say what it tested and where it came from, and say it the same way wherever it was made. |
+| The bundle | A site publishes `data/runs.json`: every run it keeps, in full. A build takes run files, bundles, or folders of either; the `id` of a run is its identity, and the same id twice that disagrees is an error. | The history grows one run at a time, with no artifacts to fetch and no database behind the site: the last site is all the next build needs of the past. |
+| What a site keeps | The newest `KEEP` runs of a target, 30. The site is static: an `index.html`, a page per group of cases (`groups/`), a page per run (`runs/`), and the bundle (`data/`). No JavaScript; relative links only; light and dark follow `prefers-color-scheme`; an outcome is never told by colour alone. | Pages limits a site to 1 GB, and thirty runs of a target bound it without cutting off a target's recent story. The rest keeps a page readable by itself, wherever it is opened. |
+| Where a reason is read | On a run's page, where an outcome's column is 30 rem, a case that did not pass opens its reason under its word. On a group's page, where a target's column is as wide as its word, the cell says why in a line and leads to the case's row on the page of the run it came from; each row of a run's page carries the `id` such a link names, and the row is ringed while the reader is on a link that led there. | A reason does not fit a column a word wide: opening one there made the column, and so the page, grow past its measure. The run's page is where the reason already lives. |
+| A narrow screen | At 40 rem and under, a run's page is not a table: each case is a block, its name the width of the page, its outcome under it, the reason it opens under that. The head of the columns stays for a screen reader and out of sight for the eye. A group's table keeps its columns and scrolls in its own box. | A sideways table at 390 px left the outcome a tenth of the page wide and past the case it belongs to; nothing of a case should sit where the reader must scroll the box to find. |
+| What the public site may say | No company, internal project or hostname. The text of a failure is published as pytest wrote it. | The repository is public, and the reason a case failed is the case's own words; anything else on a page names only what the repository already names. |
+| The workflow | `results.yml`: a push to main, a nightly, a manual run, a pull request. A pull request builds its own run into a site kept as an artifact, and publishes nothing. main, and the nightly, fetch the previous bundle from the live site (`configure-pages`'s `base_url`; a 200 is read, a 404 is the first build, anything else fails the job), build on it, and deploy with the Pages actions. Actions are pinned by commit SHA. There is no `concurrency` group. | A PR must not write the public site. A previous bundle that cannot be fetched must stop the build, not silently drop the history: a site built on nothing would look like a story that never was. Two builds at once would race on the bundle, and the second to deploy would keep only its own run; the nightly sits hours away from any push, so no group is kept. |
+| The deployment | Pages is enabled with `build_type=workflow`, by API, before the first deploy; the site sits at `/results/` of the Pages site. | The workflow artifact is what deploys it, and a place beside the root leaves the rest of the site's address to what may come later. |
+
 ## Protocols
 
 Text:
@@ -294,6 +312,13 @@ stuntllm/
   config.py          # the optional configuration file: the flags' keys and [defaults]
   testing/            # the mock in a test process: running() and Running
   pytest_plugin.py    # the pytest fixture `stuntllm`: the one module that imports pytest
+  results/            # how a run came out: the run, the reporter that writes it, the site
+    model.py          # Run and Case, the bundle, reading a run, a bundle, or a folder of either
+    pytest_plugin.py  # -p stuntllm.results.pytest_plugin: one run per pytest session
+    site.py           # the static site: index, a page per group, a page per run, the bundle
+    __main__.py       # python -m stuntllm.results site RUNS... --out DIR
+    style.css
+    tests/
 ```
 
 ### The response plan
@@ -442,8 +467,10 @@ described above in full.
    Messages, OpenAI Chat Completions and Responses, Bedrock, plus embeddings.
 2. Gemini / Vertex, Azure, images and audio.
 3. Video, Batch, Files, realtime.
+4. The results site: a run format, the pytest reporter that writes it, and the static site
+   that shows the runs, published to GitHub Pages.
 
-All three are built. The decisions taken while building each are recorded above.
+All four are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 

@@ -781,6 +781,26 @@ The tests never leave the machine: the test suite makes `socket` refuse anything
 loopback, and the SDK clients point at the server running in the test process with a
 placeholder key.
 
+## The results site
+
+The results plugin writes one JSON run per pytest session — the target it tested, each
+case's outcome, and why a case did not pass — and the `site` command builds a static site
+from runs:
+
+```sh
+uv run pytest -p stuntllm.results.pytest_plugin --stuntllm-results results   # write a run
+uv run python -m stuntllm.results site results --out site    # the site, from runs or bundles
+```
+
+`--stuntllm-target litellm@1.77.4` names what a session tested; without it the target is
+the mock itself. The site is static, without JavaScript: an index, a page per group of
+cases, a page per run, and `data/runs.json`, the bundle of the runs the site keeps — the
+next build reads that bundle back, so a site's history grows one run at a time. On GitHub,
+the `results` workflow builds it: a pull request gets its site as an artifact to download;
+main, and a nightly run, publish it at
+
+https://jsvisa.github.io/stuntllm/results/
+
 ## Docker
 
 ```sh

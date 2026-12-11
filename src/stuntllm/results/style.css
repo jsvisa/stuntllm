@@ -1,0 +1,583 @@
+/* The one stylesheet of the results site.
+   Light and dark follow the reader's scheme. Every colour is a token set per scheme, and a
+   tint is the token mixed into the page: nothing is painted a colour of its own. */
+
+:root {
+  color-scheme: light dark;
+  --page: #ffffff;
+  --ink: #1f2328;
+  --muted: #59636e;
+  --line: #d0d7de;
+  --soft: #f6f8fa;
+  --link: #0969da;
+  --ring: #0969da;
+  --passed: #1a7f37;
+  --failed: #cf222e;
+  --errored: #bc4c00;
+  --skipped: #9a6700;
+  --unsupported: #8250df;
+  --none: #5e6a75;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0d1117;
+    --ink: #e6edf3;
+    --muted: #8d96a0;
+    --line: #3d444d;
+    --soft: #161b22;
+    --link: #4493f8;
+    --ring: #4493f8;
+    --passed: #3fb950;
+    --failed: #f85149;
+    --errored: #db6d28;
+    --skipped: #d29922;
+    --unsupported: #a371f7;
+    --none: #8b949e;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--page);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- the frame every page has --- */
+
+header.top,
+main,
+footer {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 3vw, 2rem);
+}
+
+header.top {
+  padding-block: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  margin: 0;
+  font-weight: 600;
+}
+
+main {
+  padding-block: 1.5rem 2.5rem;
+}
+
+footer {
+  padding-block: 1rem 2rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+h2 {
+  margin: 2.25rem 0 0.75rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.lead {
+  margin: -0.5rem 0 1.25rem;
+  color: var(--muted);
+}
+
+.legend {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 0.9375rem;
+}
+
+/* --- what a target is called --- */
+
+.version {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: 0.15em;
+  white-space: nowrap;
+}
+
+.about {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.sub {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* A date is not broken in two; a mark after it goes under it when the column is narrow. */
+.sub a {
+  white-space: nowrap;
+}
+
+.flag {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--errored);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* --- tables --- */
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  /* The borders are each cell's own: a cell that stays put while its table scrolls (below)
+     keeps its border then, where one a table collapses takes from it. */
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375rem;
+}
+
+th,
+td {
+  padding: 0.5rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+/* The last column keeps its padding: a tinted cell whose text touched the edge of its tint
+   reads as cut off, and a table scrolled to its end needs room after its last number. */
+
+thead th {
+  border-bottom-width: 2px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+tbody tr {
+  --row: var(--page);
+}
+
+tbody tr:nth-child(even) {
+  --row: color-mix(in oklab, var(--soft) 55%, var(--page));
+  background: var(--row);
+}
+
+/* A row led to from another page is ringed while the reader is on the link that led there:
+   on a page of many rows, it says where they landed. */
+tr:target {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+tbody th[scope="row"] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A case is as wide as it needs, within these limits: a long name wraps inside them. It is the
+   header of its row, and is not in bold: the name is written in a monospace face, which says
+   enough. */
+th.case {
+  min-width: 15rem;
+  max-width: 40rem;
+}
+
+tbody th.case {
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* On a group's page the case stays where it is while the targets scroll past it: the table
+   has a column for each target, and there are as many of them as are tested. The cell is
+   painted in the colour of its row, as the columns that scroll are seen under it. A narrow
+   page has no room for a column that stays, and scrolls the table whole. */
+@media (min-width: 64rem) {
+  table.by-target .case {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--row, var(--page));
+  }
+}
+
+/* The column of an outcome is wide enough for its reason, and no wider. On a group's page the
+   cell of a case that is not a pass is a link to the reason, on the run's page: the word keeps
+   the colour of its outcome, and what it says of why is under it, muted, as it is where the
+   reason opens. */
+td.o {
+  min-width: 12rem;
+  max-width: 40rem;
+}
+
+td.o a.why {
+  display: block;
+  color: inherit;
+}
+
+/* On a group's page, where a target's column sits beside the cases, it is one width for every
+   target, and the cases have the rest of the table: a name that wraps is harder to read than
+   a reason that wraps. A browser gives a column the room a page has when a cell of it says
+   no width, so the rule names the page: a table by target is a table of cases too. */
+table.by-target td.o {
+  width: 12rem;
+}
+
+/* On a run's page a reader comes for why a case did not pass, so the column of an outcome is
+   given the room a failure's text needs, and the cases have the rest. */
+@media (min-width: 64rem) {
+  table.cases:not(.by-target) td.o {
+    width: 30rem;
+  }
+}
+
+.kind {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.name {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* A name is in parts, one per word of it, with what the test was given as the last. Each part
+   is kept on one line while it fits in the column, so a long name breaks between words, at the
+   underscore that joins them; a part that is too long by itself is as wide as the column, and
+   breaks inside. */
+.part {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.title,
+.where {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.where {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+/* --- outcomes: a word always, a colour besides --- */
+
+.o {
+  white-space: nowrap;
+}
+
+.o-passed {
+  color: var(--passed);
+}
+
+.o-failed {
+  color: var(--failed);
+}
+
+.o-errored {
+  color: var(--errored);
+}
+
+.o-skipped {
+  color: var(--skipped);
+}
+
+.o-unsupported {
+  color: var(--unsupported);
+}
+
+.o-not_run {
+  color: var(--none);
+}
+
+.o-none {
+  color: var(--none);
+}
+
+/* A count of zero: muted, and shown. */
+.z {
+  color: var(--muted);
+}
+
+/* The matrix: passed out of the group's cases. The cell is tinted with its worst outcome, and
+   its count is written in that outcome's colour brought a quarter of the way to the ink. On the
+   tint the colour alone is too faint to read: the ink darkens it in a light scheme, and
+   lightens it in a dark one. */
+.g {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.g-failed {
+  color: color-mix(in oklab, var(--failed) 75%, var(--ink));
+  background: color-mix(in oklab, var(--failed) 12%, var(--page));
+}
+
+.g-errored {
+  color: color-mix(in oklab, var(--errored) 75%, var(--ink));
+  background: color-mix(in oklab, var(--errored) 12%, var(--page));
+}
+
+.g-unsupported {
+  color: color-mix(in oklab, var(--unsupported) 75%, var(--ink));
+  background: color-mix(in oklab, var(--unsupported) 12%, var(--page));
+}
+
+.g-skipped {
+  color: color-mix(in oklab, var(--skipped) 75%, var(--ink));
+  background: color-mix(in oklab, var(--skipped) 14%, var(--page));
+}
+
+/* A cell that holds a case which did not run: neither a pass nor anything the target did. */
+.g-not_run {
+  color: color-mix(in oklab, var(--none) 75%, var(--ink));
+  background: color-mix(in oklab, var(--none) 16%, var(--page));
+}
+
+.g-passed {
+  color: color-mix(in oklab, var(--passed) 75%, var(--ink));
+  background: color-mix(in oklab, var(--passed) 9%, var(--page));
+}
+
+.rest {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* A reason opens under the word. The marker is drawn here, as the summary is a grid. */
+summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 22rem);
+  align-items: baseline;
+  justify-content: start;
+  column-gap: 0.35rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "\25b8";
+  color: var(--muted);
+}
+
+details[open] > summary::before {
+  content: "\25be";
+}
+
+summary .word {
+  grid-column: 2;
+}
+
+/* What a case says of why it did not pass, in two lines at the most under the word. The rest
+   of it is where the part opens, and on hover. In a link of a group's page the cell is no
+   grid, and where the word sits is of no matter. */
+.msg {
+  grid-column: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  margin-top: 0.5rem;
+  max-width: 44rem;
+  white-space: normal;
+}
+
+.reason p {
+  margin: 0 0 0.5rem;
+}
+
+.reason pre {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: var(--soft);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- how a run was made --- */
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 1.5rem;
+  margin: 0 0 1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --- narrow --- */
+
+@media (max-width: 40rem) {
+  h1 {
+    font-size: 1.375rem;
+  }
+
+  /* On a run's page the cases are not a table: each row is a block of its own, the name as
+     wide as the page and the word of an outcome, its message and the reason it opens under
+     it. Nothing of a row is out of view, where the table sideways would have to be scrolled
+     for. The head of the columns stays for a screen reader, and out of sight for the eye. */
+  table.cases:not(.by-target),
+  table.cases:not(.by-target) tbody,
+  table.cases:not(.by-target) tr,
+  table.cases:not(.by-target) th,
+  table.cases:not(.by-target) td {
+    display: block;
+  }
+
+  table.cases:not(.by-target) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  table.cases:not(.by-target) tr {
+    padding-block: 0.5rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  table.cases:not(.by-target) th,
+  table.cases:not(.by-target) td {
+    padding: 0.15rem 0;
+    border-bottom: 0;
+  }
+
+  table.cases:not(.by-target) th.case {
+    min-width: 0;
+    max-width: none;
+  }
+
+  table.cases:not(.by-target) td.o {
+    min-width: 0;
+    max-width: none;
+  }
+
+  /* A group's table keeps its columns, and scrolls in its box: the word of an outcome stays
+     in view, and its reason is read on the run's page it leads to. */
+  table.by-target td.o {
+    min-width: 0;
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+
+  .facts dd {
+    margin-bottom: 0.6rem;
+  }
+}
