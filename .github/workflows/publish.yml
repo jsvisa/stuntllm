@@ -67,5 +67,7 @@ jobs:
         with:
           name: dist
           path: dist/
+      # The arguments are the files themselves, as globs: given the directory alone, uv finds no
+      # files and uploads nothing.
       # Rerunning after a partial upload uploads what is missing and skips what is already there.
-      - run: uv publish dist/
+      - run: uv publish dist/*
