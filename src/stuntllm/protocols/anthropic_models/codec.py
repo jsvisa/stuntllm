@@ -5,17 +5,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
-from stuntllm.core.plan import RequestDescription, ResponsePlan
+from stuntllm.core.faults import ErrorKind
+from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
 from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import answers
 from stuntllm.protocols.base import Codec, IncomingRequest, Route, json_response
 
-CREATED_AT = "2026-01-01T00:00:00Z"
-"""The models' `created_at`, a fixed instant, as every value this mock answers is."""
-
 MODELS: tuple[str, ...] = ("claude-sonnet-4-5", "claude-haiku-4-5")
-"""The ids the list names. The mock answers every id, so the list is for discovery, not a
-limit: a client may ask for any model it likes."""
+"""The ids `list` names and `retrieve` answers. Messages answer any model, so the list is for
+discovery, not a limit; a retrieve of any other id is a 404, which a test may use as its own
+kind of answer."""
 
 
 class AnthropicModelsCodec(Codec):
@@ -50,8 +49,8 @@ class AnthropicModelsCodec(Codec):
             model = plan.request.model
             if model not in MODELS:
                 return answers.not_found("model", plan.id)
-            return json_response(model_object(model), headers)
-        models = [model_object(model) for model in MODELS]
+            return json_response(model_object(model, plan.created_at), headers)
+        models = [model_object(model, plan.created_at) for model in MODELS]
         return json_response(
             {
                 "data": models,
@@ -62,7 +61,22 @@ class AnthropicModelsCodec(Codec):
             headers,
         )
 
+    def error(
+        self,
+        kind: ErrorKind,
+        message: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
+    ) -> Response:
+        return answers.error_response(kind, message, status, retry_after, request_id=token_hex())
 
-def model_object(model: str) -> dict[str, str]:
-    """One Model object, Anthropic's fields."""
-    return {"id": model, "type": "model", "display_name": model, "created_at": CREATED_AT}
+
+def model_object(model: str, created_at: int) -> dict[str, str]:
+    """One Model object, Anthropic's fields, `created_at` the answer's moment as the wall
+    gives it, in the format Anthropic writes."""
+    return {
+        "id": model,
+        "type": "model",
+        "display_name": model,
+        "created_at": answers.rfc3339(created_at),
+    }

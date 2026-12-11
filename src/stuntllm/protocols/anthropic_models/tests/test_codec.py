@@ -4,8 +4,10 @@ import json
 from typing import Any
 
 from stuntllm.core.directives import Directive
+from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import build_plan
 from stuntllm.core.response import Response
+from stuntllm.protocols.anthropic_compat import answers
 from stuntllm.protocols.anthropic_models.codec import MODELS, AnthropicModelsCodec, model_object
 from stuntllm.protocols.base import IncomingRequest
 from stuntllm.tests.helpers import counter
@@ -41,7 +43,7 @@ def test_list_names_the_built_in_models() -> None:
 def test_retrieve_returns_one_model_object() -> None:
     response = answer(incoming("retrieve", model_id=MODELS[0]))
     assert response.status == 200
-    assert body_of(response) == model_object(MODELS[0])
+    assert body_of(response) == model_object(MODELS[0], NOW)
 
 
 def test_retrieve_of_an_unknown_id_is_404() -> None:
@@ -55,18 +57,25 @@ def test_a_request_with_an_anthropic_header_is_claimed() -> None:
     assert CODEC.claims((("content-type", "application/json"),)) is False
 
 
-def test_the_answer_records_no_usage() -> None:
+def test_the_answer_records_no_usage_and_reads_no_marker() -> None:
     parsed = CODEC.parse(incoming("list"))
     assert parsed.carries_tokens is False
     assert parsed.body_markers == ()
     assert parsed.operation == "list"
 
 
-def test_the_built_in_models_are_the_ones_the_routes_answer_well() -> None:
-    assert MODELS == ("claude-sonnet-4-5", "claude-haiku-4-5")
+def test_an_error_is_anthropics_body_for_the_kind() -> None:
+    """The server's refusals and faults go through `error`, whose answer the Anthropic routes
+    write in Anthropic's own shape, rate limit's retry-after included."""
+    response = CODEC.error(ErrorKind.RATE_LIMIT)
+    assert response.status == 429
+    assert body_of(response)["type"] == "error"
+    names = {name.lower() for name, _ in response.headers}
+    assert "retry-after" in names
 
 
 def test_model_object_has_anthropics_fields() -> None:
-    model = model_object("claude-sonnet-4-5")
+    model = model_object("claude-sonnet-4-5", NOW)
     assert set(model) == {"id", "type", "display_name", "created_at"}
     assert model["type"] == "model"
+    assert model["created_at"] == answers.rfc3339(NOW)

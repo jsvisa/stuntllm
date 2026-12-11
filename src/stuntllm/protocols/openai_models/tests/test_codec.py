@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from stuntllm.core.directives import Directive
+from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import build_plan
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import IncomingRequest
@@ -36,13 +37,13 @@ def test_list_names_the_built_in_models() -> None:
     body = body_of(response)
     assert body["object"] == "list"
     assert [model["id"] for model in body["data"]] == list(MODELS)
-    assert all(model == model_object(model["id"]) for model in body["data"])
+    assert all(model == model_object(model["id"], NOW) for model in body["data"])
 
 
 def test_retrieve_returns_one_model_object() -> None:
     response = answer(incoming("retrieve", model_id=MODELS[0]))
     assert response.status == 200
-    assert body_of(response) == model_object(MODELS[0])
+    assert body_of(response) == model_object(MODELS[0], NOW)
 
 
 def test_retrieve_of_an_unknown_id_is_openais_model_not_found() -> None:
@@ -66,11 +67,15 @@ def test_the_answer_records_no_usage_and_reads_no_marker() -> None:
     assert parsed.operation == "list"
 
 
-def test_the_built_in_models_are_the_ones_the_routes_answer_well() -> None:
-    assert MODELS == ("gpt-4o", "gpt-4o-mini")
+def test_an_error_is_openais_body_for_the_kind() -> None:
+    """The server's refusals and faults go through `error`, whose answer the OpenAI routes
+    write in OpenAI's own shape."""
+    response = CODEC.error(ErrorKind.RATE_LIMIT)
+    assert response.status == 429
+    assert body_of(response)["error"]["code"] == "rate_limit_exceeded"
 
 
 def test_model_object_has_openais_fields() -> None:
-    model = model_object("gpt-4o")
+    model = model_object("gpt-4o", NOW)
     assert set(model) == {"id", "object", "created", "owned_by"}
-    assert isinstance(model["created"], int)
+    assert model["created"] == NOW

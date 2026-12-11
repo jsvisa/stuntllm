@@ -12,12 +12,10 @@ from stuntllm.protocols.base import Codec, IncomingRequest, Route, json_response
 from stuntllm.protocols.openai_compat import errors
 from stuntllm.protocols.openai_compat.http import response_headers
 
-CREATED = 1735689600
-"""The models' `created`, a fixed instant, as every value this mock answers is."""
-
 MODELS: tuple[str, ...] = ("gpt-4o", "gpt-4o-mini")
-"""The ids the list names. The mock answers every id, so the list is for discovery, not a
-limit: a client may ask for any model it likes."""
+"""The ids `list` names and `retrieve` answers. Completions answer any model, so the list is
+for discovery, not a limit; a retrieve of any other id is a 404, which a test may use as its
+own kind of answer."""
 
 
 class OpenAIModelsCodec(Codec):
@@ -55,9 +53,18 @@ class OpenAIModelsCodec(Codec):
             model = plan.request.model
             if model not in MODELS:
                 return self._missing(plan.id, model)
-            return json_response(model_object(model), headers)
-        models: list[dict[str, Any]] = [model_object(model) for model in MODELS]
+            return json_response(model_object(model, plan.created_at), headers)
+        models: list[dict[str, Any]] = [model_object(model, plan.created_at) for model in MODELS]
         return json_response({"object": "list", "data": models}, headers)
+
+    def error(
+        self,
+        kind: ErrorKind,
+        message: str | None = None,
+        status: int | None = None,
+        retry_after: int | None = None,
+    ) -> Response:
+        return errors.error_response(kind, message, status, retry_after, request_id=token_hex())
 
     def _missing(self, request_id: str, model: str) -> Response:
         """The answer for a model the list does not name, OpenAI's own fields."""
@@ -71,16 +78,7 @@ class OpenAIModelsCodec(Codec):
         }
         return json_response(body, response_headers(request_id), 404)
 
-    def error(
-        self,
-        kind: ErrorKind,
-        message: str | None = None,
-        status: int | None = None,
-        retry_after: int | None = None,
-    ) -> Response:
-        return errors.error_response(kind, message, status, retry_after, request_id=token_hex())
 
-
-def model_object(model: str) -> dict[str, Any]:
-    """One Model object, OpenAI's fields."""
-    return {"id": model, "object": "model", "created": CREATED, "owned_by": "stuntllm"}
+def model_object(model: str, created: int) -> dict[str, Any]:
+    """One Model object, OpenAI's fields, `created` the answer's moment as the wall gives it."""
+    return {"id": model, "object": "model", "created": created, "owned_by": "stuntllm"}
