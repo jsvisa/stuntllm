@@ -1,0 +1,223 @@
+"""The Anthropic Messages request, as the API reference defines `/v1/messages`.
+
+The anchor is Anthropic's Messages API reference: `model`, `max_tokens` and `messages`
+required; `temperature` a number in [0, 1] — a range Anthropic constrains harder than
+OpenAI's; content blocks told apart by their `type`, each with the fields that type
+takes; `tool_choice` an object with a `type` of `auto`, `any`, `tool` or `none`, never a
+bare string. A name the reference does not know is refused, as the real API refuses one.
+The same message body travels on Bedrock's InvokeModel route, one `anthropic_version`
+field in front.
+"""
+
+from __future__ import annotations
+
+from stuntllm.specs import (
+    anything,
+    array,
+    boolean,
+    discriminated,
+    integer,
+    mapping,
+    nullable,
+    number,
+    string,
+)
+
+CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",))})
+"""The prompt-caching mark a block may carry."""
+
+UNKNOWN = "{where}: extra fields not permitted"
+MISSING = "{where}: field required"
+"""Anthropic's wordings, pydantic's: a path, then what is wrong there."""
+
+CONTENT_BLOCK = discriminated(
+    "type",
+    {
+        "text": mapping(
+            {"type": string(enum=("text",)), "text": string(), "cache_control": CACHE_CONTROL},
+            required=("type", "text"),
+        ),
+        "image": mapping(
+            {
+                "type": string(enum=("image",)),
+                "source": mapping(
+                    {
+                        "type": string(enum=("base64", "url")),
+                        "media_type": string(),
+                        "data": string(),
+                        "url": string(),
+                    },
+                    required=("type",),
+                ),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "source"),
+        ),
+        "tool_use": mapping(
+            {
+                "type": string(enum=("tool_use",)),
+                "id": string(),
+                "name": string(),
+                "input": anything(),
+            },
+            required=("type", "id", "name", "input"),
+        ),
+        "tool_result": mapping(
+            {
+                "type": string(enum=("tool_result",)),
+                "tool_use_id": string(),
+                "content": nullable(string(), array(anything())),
+                "is_error": boolean(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "tool_use_id"),
+        ),
+        "thinking": mapping(
+            {
+                "type": string(enum=("thinking",)),
+                "thinking": string(),
+                "signature": string(),
+            },
+            required=("type",),
+        ),
+        "redacted_thinking": mapping(
+            {"type": string(enum=("redacted_thinking",)), "data": string()},
+            required=("type", "data"),
+        ),
+        "document": mapping(
+            {
+                "type": string(enum=("document",)),
+                "source": mapping({"type": string()}, required=("type",)),
+                "title": string(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "source"),
+        ),
+    },
+)
+"""A block of a `content` list, told apart by its `type`; each type takes its own fields."""
+
+CONTENT = nullable(string(), array(CONTENT_BLOCK))
+"""A message's `content`: a plain string or a list of blocks."""
+
+MESSAGE = mapping(
+    {"role": string(enum=("user", "assistant")), "content": CONTENT},
+    required=("role", "content"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+
+TOOL = mapping(
+    {
+        "name": string(),
+        "description": string(),
+        "input_schema": anything(),
+        "type": string(),
+        "cache_control": CACHE_CONTROL,
+    },
+    required=("name", "input_schema"),
+)
+"""A tool definition: the name, and the JSON schema of what it takes. Anthropic's own
+`type` is `custom`; other types name tool families."""
+
+TOOL_CHOICE = mapping(
+    {
+        "type": string(enum=("auto", "any", "tool", "none")),
+        "name": string(),
+        "disable_parallel_tool_use": boolean(),
+    },
+    required=("type",),
+)
+
+METADATA = mapping({"user_id": string()})
+
+THINKING = mapping(
+    {
+        "type": string(enum=("enabled", "disabled", "adaptive")),
+        "budget_tokens": integer(),
+    },
+    required=("type",),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""Extended thinking's switch: on, off, or the model's call, with the token budget."""
+
+OUTPUT_FORMAT = mapping(
+    {
+        "type": string(enum=("json_schema",)),
+        "schema": anything(),
+    },
+    required=("type", "schema"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""Structured outputs: the JSON schema an answer must satisfy, `{type, schema}` flat —
+not OpenAI's nested `json_schema: {name, schema}` wrapper a gateway might carry over."""
+
+REQUEST = mapping(
+    {
+        "model": string(),
+        "messages": array(MESSAGE),
+        "max_tokens": integer(minimum=1),
+        "metadata": METADATA,
+        "stop_sequences": array(string()),
+        "stream": boolean(),
+        "system": nullable(string(), array(CONTENT_BLOCK)),
+        "temperature": number(minimum=0, maximum=1),
+        "thinking": THINKING,
+        "top_k": integer(),
+        "top_p": number(minimum=0, maximum=1),
+        "tools": array(TOOL),
+        "tool_choice": TOOL_CHOICE,
+        "output_format": OUTPUT_FORMAT,
+    },
+    required=("model", "max_tokens", "messages"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""The Create a Message request, whole. Three fields are required: which model, how long
+an answer may be, and what the conversation is."""
+
+
+def validate(body: object) -> list[str]:
+    """Every way the request fails the reference: an empty list is a request Anthropic takes."""
+    return REQUEST.check(body)
+
+
+COUNT_REQUEST = mapping(
+    {
+        "model": string(),
+        "messages": array(MESSAGE),
+        "system": nullable(string(), array(CONTENT_BLOCK)),
+        "tools": array(TOOL),
+        "tool_choice": TOOL_CHOICE,
+        "thinking": THINKING,
+        "metadata": METADATA,
+    },
+    required=("model", "messages"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""The Count tokens request: the Messages input the count covers — the conversation, the
+system prompt, the tools — and none of an answer's shape: no `max_tokens`, no sampling,
+no `stream`. What the model may not see, the count does not take."""
+
+
+def validate_count(body: object) -> list[str]:
+    """Every way a count_tokens body fails the reference."""
+    return COUNT_REQUEST.check(body)
+
+
+INVOKE_REQUEST = mapping(
+    {**REQUEST.fields, "anthropic_version": string()},
+    required=("anthropic_version", *REQUEST.required),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
+"""The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
+
+
+def validate_invoke(body: object) -> list[str]:
+    """Every way an InvokeModel body fails: the Messages request, versioned."""
+    return INVOKE_REQUEST.check(body)

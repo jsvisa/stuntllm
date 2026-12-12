@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import ClassVar
 
 from stuntllm.core import jsonio
@@ -11,6 +11,7 @@ from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.response import Response
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
 from stuntllm.protocols.bedrock_runtime import converse, http
+from stuntllm.specs import bedrock_converse as converse_spec
 
 
 class BedrockConverseCodec(Codec):
@@ -24,6 +25,10 @@ class BedrockConverseCodec(Codec):
             Route("POST", "/model/{modelId}/converse-stream", "converse_stream"),
             Route("POST", "/model/{modelId}/count-tokens", "count_tokens"),
         )
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """The ConverseRequest schema; CountTokens wraps its API's input and is not checked."""
+        return None if request.operation == "count_tokens" else converse_spec.validate
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         http.require_sigv4(request)

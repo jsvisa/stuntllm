@@ -40,7 +40,7 @@ from stuntllm.core.prompt_cache import PromptCache
 from stuntllm.core.recorder import Recorder
 from stuntllm.core.response import Response
 from stuntllm.core.usage import Usage
-from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
+from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, refuse_spec
 from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
 
@@ -515,6 +515,7 @@ class Stuntllm:
         """
         codec = routed.codec
         try:
+            _check_spec(codec, incoming)
             description = codec.parse(incoming)
         except RefusedError as refused:
             response = codec.error(refused.kind, refused.message)
@@ -701,6 +702,21 @@ def _is_answered(failure: Failure | None) -> bool:
 def _is_metered(request: RequestDescription) -> bool:
     """Whether an answer carries usage the request log keeps: tokens, or seconds of media."""
     return request.carries_tokens or request.seconds > 0
+
+
+def _check_spec(codec: Codec, incoming: IncomingRequest) -> None:
+    """The wire body must be a request the vendor's own API would take.
+
+    The codec's `spec_of` names the schema for the operation, and the first problem the
+    schema finds becomes the refusal's message, in the vendor's words. A codec with no
+    schema for an operation — or a body that is not an object, which `parse` refuses its
+    own way — passes through unchecked.
+    """
+    check = codec.spec_of(incoming)
+    if check is not None:
+        body = incoming.json
+        if isinstance(body, dict):
+            refuse_spec(check(body))
 
 
 def _incoming(

@@ -185,8 +185,10 @@ def anthic_body_with(turns: list[str]) -> dict[str, Any]:
 
 def test_count_tokens_counts_the_whole_prompt_with_cache_auto(http: httpx.Client) -> None:
     body = anthropic_body(["first"])
-    counted = http.post("/v1/messages/count_tokens", json=body).json()["input_tokens"]
-    message = http.post("/v1/messages/count_tokens", json=body).json()["input_tokens"]
+    # the count request is a Messages request without an answer's shape: no `max_tokens`
+    count_of = {key: value for key, value in body.items() if key != "max_tokens"}
+    counted = http.post("/v1/messages/count_tokens", json=count_of).json()["input_tokens"]
+    message = http.post("/v1/messages/count_tokens", json=count_of).json()["input_tokens"]
     assert counted == message
     assert counted > 2000
 

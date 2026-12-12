@@ -52,20 +52,19 @@ def test_an_o_series_model_gets_max_tokens_renamed(server_url, registry_server) 
     assert "max_tokens" not in body
 
 
-def test_provider_specific_params_pass_through_verbatim(server_url, registry_server) -> None:
+def test_provider_specific_params_are_refused_upstream(server_url, registry_server) -> None:
     """LiteLLM's documented design: a param it does not know is treated as provider-specific
     and sent in the body (https://docs.litellm.ai/docs/completion/provider_specific_params).
 
-    The mock answers any body, so the call succeeds here; api.openai.com would answer 400
-    `Unrecognized request argument supplied`. A gateway that lets clients choose parameters
-    must filter them before LiteLLM sees them (`drop_params`, `additional_drop_params`,
-    `extra_body.allowed_openai_params`). This pin fails when LiteLLM starts validating, so
-    the gateway's own filtering can be relaxed in step.
+    The mock reads OpenAI's request schema, so it refuses the body the way api.openai.com
+    does — 400 `Unrecognized request argument supplied`, naming the parameter. A gateway
+    that lets clients choose parameters must filter them before LiteLLM sees them
+    (`drop_params`, `additional_drop_params`, `extra_body.allowed_openai_params`): this pin
+    holds that line, and fails the other way if LiteLLM ever starts validating.
     """
-    chat(server_url, OPENAI, top_k=40, my_weird_param={"x": 1})
-    body = upstream(registry_server, "chat/completions")
-    assert body["top_k"] == 40
-    assert body["my_weird_param"] == {"x": 1}
+    with pytest.raises(litellm.BadRequestError) as raised:
+        chat(server_url, OPENAI, top_k=40, my_weird_param={"x": 1})
+    assert "Unrecognized request argument supplied: top_k" in str(raised.value)
 
 
 def test_a_stream_ends_with_a_usage_chunk_when_asked(server_url, registry_server) -> None:

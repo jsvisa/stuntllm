@@ -8,7 +8,7 @@ another codec; what several protocols share lives in a library module (see `open
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -187,11 +187,33 @@ class RefusedError(Exception):
         self.message = message
 
 
+def refuse_spec(problems: Sequence[str]) -> None:
+    """Refuse the request as its vendor's spec says to, when the spec found problems.
+
+    A codec checks the decoded body against the vendor's request schema (`stuntllm.specs`)
+    before it describes the request; the schema's first problem — the vendors name the
+    first thing wrong, not every one — becomes the refusal's message, in the vendor's
+    words. An empty list means the body is a request the vendor takes, and this raises
+    nothing.
+    """
+    if problems:
+        raise RefusedError(ErrorKind.INVALID_REQUEST, problems[0])
+
+
 class Codec:
     """Base class of every codec. Subclasses set `name` and implement every method."""
 
     name: ClassVar[str] = ""
     """The protocol's name, as the request log records it."""
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """The vendor's request schema for this operation, as a validator, or `None` where
+        the protocol carries no schema yet.
+
+        The server checks the decoded wire body against it before the codec parses; a body
+        the vendor would refuse is refused there, in the vendor's words, and never reaches
+        `parse` — whose unit tests may send partial or exotic bodies on purpose."""
+        return None
 
     rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = ()
     """The provider's rate-limit response headers, each with what it limits. A test's

@@ -9,7 +9,7 @@ results of a chat completion, its error codes and its headers.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar, Final
 
 from stuntllm.core import bodies
@@ -32,6 +32,7 @@ from stuntllm.protocols.openai_compat.request import (
     embeddings_description,
     responses_description,
 )
+from stuntllm.specs import openai_chat as chat_spec
 from stuntllm.transports import sse
 
 PATHS: Final[dict[str, str]] = {
@@ -113,6 +114,10 @@ class AzureOpenAICodec(Codec):
         if operation == "responses":
             return responses_description(self.name, operation, body)
         return chat_description(self.name, operation, body)
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """Azure's chat bodies are OpenAI's, minus the `model` the deployment names."""
+        return chat_spec.validate_azure if request.operation == "chat" else None
 
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.stop is StopReason.CONTENT_FILTER and plan.request.operation in WITHOUT_STOP_REASON:

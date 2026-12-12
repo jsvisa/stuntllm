@@ -635,6 +635,40 @@ the client sends is an entry of its own, with method `WS` and the event as its b
 `response.create` has usage. A binary frame is logged as any binary body is, by its size and
 its type, never as its bytes.
 
+## The vendor's spec, on the wire
+
+A mock that answers any body cannot catch the failure a gateway exists to prevent: a
+request translated into a body the real vendor would refuse. So the four first-party
+protocols carry the vendor's request schema — `stuntllm.specs`, one module per API, read
+from the provider's published reference and, where a wire question remained, from
+`botocore`'s own service models — and the server checks every request against it before
+the codec parses. A body the vendor would refuse, the mock refuses too, in the vendor's
+own words:
+
+- OpenAI: `Unrecognized request argument supplied: x`, `Missing required parameter: 'x'`.
+- Anthropic: `x: extra fields not permitted`, `x: field required` — pydantic's wordings,
+  the path naming the place. `count_tokens` takes a Message request without an answer's
+  shape: no `max_tokens`, no sampling.
+- Gemini: proto3 JSON's `Invalid JSON payload received. Unknown name "x": Cannot find
+  field`, taking either spelling (`top_k`, `topK`) of a field it knows and refusing any
+  name it does not.
+- Bedrock Converse: `The field 'top_k' is not a member of inferenceConfig. Valid fields:
+  maxTokens, temperature, topP, stopSequences.` — the message that matters, because the
+  model-generic `inferenceConfig` takes exactly four parameters and `top_k` is not one of
+  them (it belongs in `additionalModelRequestFields`).
+
+This is what turns the compatibility suite green for the right reason: a gateway pass-through
+that invents, mis-spells or misplaces a field now fails loudly at the mock, where before it
+was pinned as if it were fine. The LiteLLM matrix caught its own first one this way — a
+documented design of LiteLLM's is to send parameters it does not recognize into the body
+verbatim, which api.openai.com refuses; the pin now holds the refusal, the gateway's cue to
+filter (`drop_params`, `extra_body.allowed_openai_params`).
+
+The schemas are honest about their limits: `anything()` marks a member named but not yet
+constrained, the Azure chat body may omit `model` (the deployment names it in the path),
+Bedrock's `count-tokens` body is not yet checked, and OpenAI-compatible third parties
+(`/deepseek/...`) are deliberately looser than OpenAI proper.
+
 ## What is verified, and what is not
 
 The mock's answers are checked two ways. Unit and shape tests compare each codec's JSON and

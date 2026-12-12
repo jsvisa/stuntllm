@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar
 
 from stuntllm.core.faults import ErrorKind
@@ -12,6 +12,7 @@ from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
+from stuntllm.specs import anthropic_messages as messages_spec
 from stuntllm.transports import sse
 
 MESSAGES = "/v1/messages"
@@ -39,6 +40,12 @@ class AnthropicMessagesCodec(Codec):
             body,
             stream=bool(body.get("stream")),
         )
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """Anthropic's two bodies: the Message request, and the bare count of one's input."""
+        if request.operation == "count_tokens":
+            return messages_spec.validate_count
+        return messages_spec.validate
 
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.request.operation == "count_tokens":
