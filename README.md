@@ -777,6 +777,24 @@ pin was observed on the LiteLLM version named in the module's docstring; a test 
 after an upgrade says the gateway changed, and its comment says which side of the change is
 which. The tests skip when LiteLLM is not installed.
 
+### The LiteLLM version matrix
+
+The same suite, run once per LiteLLM release, is the compatibility matrix: every pin is a
+row, every version a column, and the results site lays the columns side by side.
+
+```sh
+uv run python tools/litellm_matrix.py versions              # the selection, printed
+uv run python tools/litellm_matrix.py run --out runs --site site
+```
+
+The selection is the LTS line (1.108, LiteLLM's pilot of 2026-11) plus the newest stable
+lines of LiteLLM's support window, each at its newest patch; `--versions` names the whole
+list instead, and `--extra` adds a version outside both. Each version runs under its own
+`uv run --with litellm==VERSION`, so nothing of the checkout's environment leaks into a
+run, and the run is named `--stuntllm-target litellm@VERSION` for the site. The `results`
+workflow runs the matrix on every push, pull request and nightly, and the site's history
+keeps one run per version per day.
+
 The tests never leave the machine: the test suite makes `socket` refuse anything that is not
 loopback, and the SDK clients point at the server running in the test process with a
 placeholder key.

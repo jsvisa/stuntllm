@@ -1,9 +1,10 @@
 # The results site: how a test run came out against the mock.
 #
 # Every push to main, every night, and every pull request runs the suite with the results
-# plugin. A pull request gets its site as an artifact to download, and publishes nothing.
-# main, and the nightly, publish the site to Pages, built on the runs the site already has,
-# so that its history grows one run at a time.
+# plugin, and runs the LiteLLM compatibility suite once per version of the LTS line and
+# of the support window. A pull request gets its site as an artifact to download, and
+# publishes nothing. main, and the nightly, publish the site to Pages, built on the runs
+# the site already has, so that its history grows one run at a time.
 
 name: results
 
@@ -36,8 +37,28 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  matrix:
+    # The LiteLLM compatibility suite, one run per version of the LTS line and of the
+    # support window: the columns of the compatibility matrix. The selection moves with
+    # PyPI, so a nightly run picks up a new stable line on its own.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Run the suite once per LiteLLM version
+        run: uv run python tools/litellm_matrix.py run --out results-matrix
+      - name: Keep the runs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-matrix
+          path: results-matrix
+          retention-days: 14
+          if-no-files-found: error
+
   site:
-    needs: test
+    needs: [test, matrix]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,9 +69,13 @@ jobs:
         with:
           name: results
           path: results
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: results-matrix
+          path: results-matrix
       - name: Build the site from this run
         if: github.event_name == 'pull_request'
-        run: uv run python -m stuntllm.results site results --out site/results
+        run: uv run python -m stuntllm.results site results results-matrix --out site/results
       - name: Keep the site as an artifact
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -77,7 +102,7 @@ jobs:
           esac
       - name: Build the site with its history
         if: github.event_name != 'pull_request'
-        run: uv run python -m stuntllm.results site results previous --out site/results
+        run: uv run python -m stuntllm.results site results results-matrix previous --out site/results
       - name: Ready the site for Pages
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -1,0 +1,203 @@
+"""The LiteLLM version matrix: one run of the compatibility suite per LiteLLM release.
+
+The suite under `src/stuntllm/tests/test_litellm_*.py` pins, per provider, what the
+gateway sends upstream and what the client gets back. Run once per version, each run is
+one column of the compatibility matrix, named by the results plugin's target:
+
+    python tools/litellm_matrix.py run --out runs --site site
+
+Versions come from PyPI. The default selection is the LTS line plus the newest stable
+lines of LiteLLM's support window (the last four lines, per LiteLLM's release policy),
+each at its newest patch:
+
+    python tools/litellm_matrix.py versions          # the selection, printed
+    python tools/litellm_matrix.py run --out runs --versions 1.108.30,1.113.2
+    python tools/litellm_matrix.py run --out runs --extra 1.105.7   # a line out of support
+
+Each version is one `uv run --with litellm==VERSION` of the suite, so every version gets
+its own resolved environment and nothing of the checkout's own env leaks into the run.
+The exit status is 0 when every case of every version passed, 1 when any failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+PYPI = "https://pypi.org/pypi/litellm/json"
+"""LiteLLM's release list: every published version with its files."""
+
+LTS_LINE = "1.108"
+"""The LTS line LiteLLM piloted from 2026-11-04; the pilot runs to the end of 2026-12.
+A later LTS line takes this place by `--lts-line`."""
+
+WINDOW = 4
+"""LiteLLM supports the last four stable lines with patches; the matrix keeps that
+window beside the LTS line, so the columns a user might be on are all there."""
+
+SUPPORT_WINDOW = 4
+"""LiteLLM's documented support window: the last four stable lines."""
+
+SUITE = tuple(
+    Path("src/stuntllm/tests") / name
+    for name in (
+        "test_litellm_openai.py",
+        "test_litellm_anthropic.py",
+        "test_litellm_bedrock.py",
+        "test_litellm_gemini_azure.py",
+    )
+)
+"""The compatibility suite's files, in the order the site's groups list them."""
+
+PER_VERSION_SECONDS = 900
+"""One version's ceiling: the suite itself is seconds; the ceiling is for resolution."""
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The versions a matrix run tests, each with where it came from."""
+
+    versions: list[str]
+
+    def __str__(self) -> str:
+        return ", ".join(self.versions)
+
+
+def stable_versions() -> list[str]:
+    """Every stable LiteLLM version on PyPI: three numeric parts, no pre or dev suffix."""
+    with urllib.request.urlopen(PYPI, timeout=30) as answer:
+        releases = json.load(answer)["releases"]
+    versions = []
+    for version in releases:
+        parts = version.split(".")
+        if len(parts) == 3 and all(part.isdigit() for part in parts):
+            versions.append(version)
+    return sorted(versions, key=lambda v: tuple(int(p) for p in v.split(".")))
+
+
+def latest_of_each_line(versions: list[str]) -> dict[str, str]:
+    """The newest patch of each stable line, as `line -> version`."""
+    newest: dict[str, str] = {}
+    for version in versions:
+        line, _, patch = version.rpartition(".")
+        known = newest.get(line)
+        if known is None or int(patch) > int(known.rpartition(".")[2]):
+            newest[line] = version
+    return newest
+
+
+def select(
+    *,
+    lines: int = SUPPORT_WINDOW,
+    lts_line: str | None = LTS_LINE,
+    extra: list[str] = (),
+    given: list[str] | None = None,
+) -> Selection:
+    """The versions to test: the newest patch of the LTS line and of the newest `lines`
+    stable lines, plus every extra named. `--versions` replaces the whole selection."""
+    if given:
+        return Selection(versions=list(dict.fromkeys(given)))
+    newest = latest_of_each_line(stable_versions())
+    chosen_lines = sorted(newest, key=lambda line: tuple(int(p) for p in line.split(".")))
+    keep = set(chosen_lines[-lines:])
+    if lts_line:
+        if lts_line in newest:
+            keep.add(lts_line)
+        else:
+            print(
+                f"warning: no LTS line {lts_line} on PyPI; the matrix keeps the window only",
+                file=sys.stderr,
+            )
+    versions = [
+        newest[line]
+        for line in sorted(keep, key=lambda name: tuple(int(part) for part in name.split(".")))
+    ]
+    versions.extend(extra)
+    return Selection(versions=list(dict.fromkeys(versions)))
+
+
+def run_one(version: str, results: Path) -> bool:
+    """The suite against one LiteLLM version, its run written beside the others."""
+    command = [
+        "uv",
+        "run",
+        "--with",
+        f"litellm=={version}",
+        "pytest",
+        "-q",
+        "-p",
+        "stuntllm.results.pytest_plugin",
+        f"--stuntllm-results={results}",
+        f"--stuntllm-target=litellm@{version}",
+        *SUITE,
+    ]
+    print(f"== litellm {version} ==")
+    finished = subprocess.run(command, timeout=PER_VERSION_SECONDS, check=False)
+    return finished.returncode == 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python tools/litellm_matrix.py",
+        description="Run the LiteLLM compatibility suite once per LiteLLM version.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    listed = commands.add_parser("versions", help="print the selection and exit")
+    listed.add_argument("--lines", type=int, default=SUPPORT_WINDOW, help="stable lines kept")
+    listed.add_argument("--lts-line", default=LTS_LINE, help="the LTS line, or empty for none")
+    listed.add_argument("--extra", action="append", default=[], help="a version added as is")
+
+    matrix = commands.add_parser("run", help="run the suite once per selected version")
+    matrix.add_argument("--out", type=Path, required=True, help="folder the runs are written to")
+    matrix.add_argument("--site", type=Path, help="also build the results site here")
+    matrix.add_argument("--lines", type=int, default=SUPPORT_WINDOW, help="stable lines kept")
+    matrix.add_argument("--lts-line", default=LTS_LINE, help="the LTS line, or empty for none")
+    matrix.add_argument("--extra", action="append", default=[], help="a version added as is")
+    matrix.add_argument("--versions", help="the whole selection, comma-separated")
+
+    given = parser.parse_args(argv)
+    selection = select(
+        lines=given.lines,
+        lts_line=given.lts_line or None,
+        extra=given.extra,
+        given=given.versions.split(",") if getattr(given, "versions", None) else None,
+    )
+    if given.command == "versions":
+        print(selection)
+        return 0
+
+    results: Path = given.out
+    results.mkdir(parents=True, exist_ok=True)
+    failed = [version for version in selection.versions if not run_one(version, results)]
+
+    if given.site:
+        subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "-m",
+                "stuntllm.results",
+                "site",
+                str(results),
+                "--out",
+                str(given.site),
+            ],
+            check=True,
+        )
+
+    if failed:
+        print(f"failed on: {', '.join(failed)}")
+        return 1
+    print(f"{len(selection.versions)} versions ran clean: {selection}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

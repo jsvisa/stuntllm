@@ -20,6 +20,8 @@ from stuntllm.tests.litellm_compat import (
 
 configure()
 
+TOOLS = [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}]
+
 
 def test_a_completion_comes_back_with_the_scripted_text_and_usage(
     server_url, registry_server
@@ -106,3 +108,182 @@ def test_the_anthropic_route_still_works_beside_the_openai_one(server_url, regis
     anthropic_answer = chat(server_url, ANTHROPIC)
     assert openai_answer.choices[0].message.content == "ok"
     assert anthropic_answer.choices[0].message.content == "ok"
+
+
+# --- the parameter grid ---
+#
+# One row per documented Chat Completions parameter: what the client names, the upstream
+# body carries unchanged. Observed on LiteLLM 1.113.2 and, identical, on the 1.108 LTS line.
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "key", "expected"),
+    [
+        pytest.param({"temperature": 0.5}, "temperature", 0.5, id="temperature"),
+        pytest.param({"top_p": 0.9}, "top_p", 0.9, id="top_p"),
+        pytest.param({"presence_penalty": 0.3}, "presence_penalty", 0.3, id="presence_penalty"),
+        pytest.param({"frequency_penalty": 0.2}, "frequency_penalty", 0.2, id="frequency_penalty"),
+        pytest.param({"seed": 42}, "seed", 42, id="seed"),
+        pytest.param({"user": "u1"}, "user", "u1", id="user"),
+        pytest.param({"logprobs": True}, "logprobs", True, id="logprobs"),
+        pytest.param({"top_logprobs": 2}, "top_logprobs", 2, id="top_logprobs"),
+        pytest.param({"n": 2}, "n", 2, id="n"),
+        pytest.param({"stop": "END"}, "stop", "END", id="stop-as-string"),
+        pytest.param({"stop": ["A", "B"]}, "stop", ["A", "B"], id="stop-as-list"),
+        pytest.param(
+            {"response_format": {"type": "json_object"}},
+            "response_format",
+            {"type": "json_object"},
+            id="response-format-json-object",
+        ),
+        pytest.param(
+            {"response_format": {"type": "text"}},
+            "response_format",
+            {"type": "text"},
+            id="response-format-text",
+        ),
+        pytest.param(
+            {"tool_choice": "none", "tools": TOOLS},
+            "tool_choice",
+            "none",
+            id="tool-choice-none",
+        ),
+        pytest.param(
+            {"tool_choice": "auto", "tools": TOOLS},
+            "tool_choice",
+            "auto",
+            id="tool-choice-auto",
+        ),
+        pytest.param(
+            {"tool_choice": {"type": "function", "function": {"name": "f"}}, "tools": TOOLS},
+            "tool_choice",
+            {"type": "function", "function": {"name": "f"}},
+            id="tool-choice-named",
+        ),
+        pytest.param(
+            {"parallel_tool_calls": True, "tools": TOOLS},
+            "parallel_tool_calls",
+            True,
+            id="parallel-tool-calls",
+        ),
+    ],
+)
+def test_openai_params_reach_upstream_verbatim(
+    server_url, registry_server, kwargs, key, expected
+) -> None:
+    """Every documented Chat Completions parameter lands in the upstream body unchanged."""
+    chat(server_url, OPENAI, **kwargs)
+    assert upstream(registry_server, "chat/completions")[key] == expected
+
+
+def test_a_developer_role_reaches_upstream_as_system(server_url, registry_server) -> None:
+    """OpenAI renamed the role `developer`; the gateway sends the API the role it still
+    calls `system` upstream (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        OPENAI,
+        messages=[{"role": "developer", "content": "be brief"}, {"role": "user", "content": "hi"}],
+    )
+    body = upstream(registry_server, "chat/completions")
+    assert body["messages"][0] == {"role": "system", "content": "be brief"}
+    assert body["messages"][1]["role"] == "user"
+
+
+def test_an_image_part_reaches_upstream_as_a_file_reference(server_url, registry_server) -> None:
+    """The data URL is not carried verbatim: the mock's file reference (`content_type` and
+    `size`) stands in the body where the base64 was, so the log holds no image bytes."""
+    png = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+        "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    marker = '[[stuntllm:{"input": 60, "image_tokens": 50, "tag": "img"}]]'
+    chat(
+        server_url,
+        OPENAI,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "what is this"},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+                    {"type": "text", "text": marker},
+                ],
+            }
+        ],
+    )
+    content = upstream(registry_server, "chat/completions")["messages"][0]["content"]
+    assert content[1] == {
+        "type": "image_url",
+        "image_url": {"url": {"content_type": "image/png", "size": 70}},
+    }
+    entry = registry_server.requests(tag="img")[-1]
+    assert entry["usage"]["input_tokens"] == 60
+
+
+def test_a_tool_conversation_round_trips_verbatim(server_url, registry_server) -> None:
+    """A full turn — the call, the result — reaches the OpenAI route unchanged, except the
+    gateway omits the assistant message's `content: null` where the client named it
+    (LiteLLM 1.113.2)."""
+    messages = [
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "the answer"},
+    ]
+    chat(server_url, OPENAI, messages=messages, tools=TOOLS)
+    assert upstream(registry_server, "chat/completions")["messages"] == [
+        messages[0],
+        {"role": "assistant", "tool_calls": messages[1]["tool_calls"]},
+        messages[2],
+    ]
+
+
+def test_scripted_reasoning_tokens_reach_the_client(server_url, registry_server) -> None:
+    marker = '[[stuntllm:{"reasoning": 30}]]'
+    answer = chat(server_url, OPENAI, messages=[{"role": "user", "content": marker}])
+    assert answer.usage.completion_tokens_details.reasoning_tokens == 30
+
+
+def test_n_does_not_multiply_the_requests(server_url, registry_server) -> None:
+    """`n: 2` goes upstream once and hands back one choice: the gateway repeats nothing,
+    so a client asking for two answers pays for one and gets one (LiteLLM 1.113.2)."""
+    answer = chat(server_url, OPENAI, n=2)
+    assert len(answer.choices) == 1
+    assert len(registry_server.requests()) == 1
+
+
+def test_a_stream_carries_the_finish_reason(server_url, registry_server) -> None:
+    chunks = list(chat(server_url, OPENAI, stream=True))
+    reasons = [chunk.choices[0].finish_reason for chunk in chunks if chunk.choices]
+    assert reasons[-1] == "stop"
+
+
+def test_an_o_series_model_rejects_temperature(server_url, registry_server) -> None:
+    """The gateway refuses before any request leaves: OpenAI's reasoning models take no
+    `temperature`, and with `drop_params` off the caller must drop it (LiteLLM 1.113.2)."""
+    with pytest.raises(litellm.UnsupportedParamsError):
+        chat(server_url, O_SERIES, temperature=0.5)
+    assert registry_server.requests() == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [
+        pytest.param("400", litellm.BadRequestError, id="400"),
+        pytest.param("unauthorized", litellm.AuthenticationError, id="401"),
+        pytest.param("429", litellm.RateLimitError, id="429"),
+        pytest.param("500", litellm.InternalServerError, id="500"),
+        pytest.param("529", litellm.ServiceUnavailableError, id="529"),
+    ],
+)
+def test_fault_statuses_map_to_exception_types(server_url, registry_server, fault, error) -> None:
+    """The mock's fault statuses come back as the exception class a gateway client is told
+    to catch (LiteLLM 1.113.2)."""
+    messages = [{"role": "user", "content": f'hi [[stuntllm:{{"fault": "{fault}"}}]]'}]
+    with pytest.raises(error):
+        chat(server_url, OPENAI, messages=messages)

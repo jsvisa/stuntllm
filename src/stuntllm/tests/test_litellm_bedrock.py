@@ -7,6 +7,8 @@ which is why a plain environment redirect of the gateway lands on the real AWS i
 
 from __future__ import annotations
 
+import pytest
+
 from stuntllm.tests.litellm_compat import (
     BEDROCK,
     TITAN,
@@ -71,3 +73,118 @@ def test_a_titan_embedding_is_an_invoke_with_usage(server_url, registry_server) 
     assert upstream_path(registry_server, "invoke").endswith(
         "/model/amazon.titan-embed-text-v2:0/invoke"
     )
+
+
+# --- the parameter grid ---
+#
+# Each row is a behavior of the Converse adapter observed on LiteLLM 1.113.2 and,
+# identical, on the 1.108 LTS line.
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "key", "expected"),
+    [
+        pytest.param({"temperature": 0.5}, "temperature", 0.5, id="temperature"),
+        pytest.param({"top_p": 0.9}, "topP", 0.9, id="top_p"),
+        pytest.param({"max_tokens": 77}, "maxTokens", 77, id="max_tokens"),
+    ],
+)
+def test_sampling_params_lands_in_the_inference_config(
+    server_url, registry_server, kwargs, key, expected
+) -> None:
+    chat(server_url, BEDROCK, **kwargs)
+    assert upstream(registry_server, "converse")["inferenceConfig"][key] == expected
+
+
+def test_a_tool_definition_defaults_its_description_to_the_name(
+    server_url, registry_server
+) -> None:
+    """The OpenAI definition has no description; the gateway fills Converse's required one
+    with the tool's own name (LiteLLM 1.113.2) — a shape a strict upstream might refuse."""
+    chat(server_url, BEDROCK, tools=TOOLS)
+    assert upstream(registry_server, "converse")["toolConfig"]["tools"] == [
+        {
+            "toolSpec": {
+                "name": "f",
+                "description": "f",
+                "inputSchema": {"json": {"type": "object", "properties": {}, "required": []}},
+            }
+        }
+    ]
+
+
+def test_a_named_tool_choice_names_the_tool(server_url, registry_server) -> None:
+    choice = {"type": "function", "function": {"name": "f"}}
+    chat(server_url, BEDROCK, tools=TOOLS, tool_choice=choice)
+    assert upstream(registry_server, "converse")["toolConfig"]["toolChoice"] == {
+        "tool": {"name": "f"}
+    }
+
+
+def test_a_system_message_is_lifted_to_the_system_field(server_url, registry_server) -> None:
+    """Converse keeps the instruction out of the conversation: the gateway lifts it to the
+    top-level `system` list (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        BEDROCK,
+        messages=[{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
+    )
+    body = upstream(registry_server, "converse")
+    assert body["system"] == [{"text": "be brief"}]
+    assert [message["role"] for message in body["messages"]] == ["user"]
+
+
+def test_a_tool_conversation_becomes_tool_use_and_tool_result(server_url, registry_server) -> None:
+    """The call arrives as a `toolUse` block, the result as a `toolResult` one whose
+    content is a list of text parts (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        BEDROCK,
+        tools=TOOLS,
+        messages=[
+            {"role": "user", "content": "hi"},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "f", "arguments": '{"a": 1}'},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": "call_1", "content": "the answer"},
+        ],
+    )
+    body = upstream(registry_server, "converse")
+    assert body["messages"][1]["content"] == [
+        {"toolUse": {"toolUseId": "call_1", "name": "f", "input": {"a": 1}}}
+    ]
+    assert body["messages"][2]["role"] == "user"
+    assert body["messages"][2]["content"] == [
+        {"toolResult": {"toolUseId": "call_1", "content": [{"text": "the answer"}]}}
+    ]
+
+
+def test_an_invoke_model_prefix_routes_to_the_invoke_path(server_url, registry_server) -> None:
+    """The `bedrock/invoke/` prefix picks InvokeModel over Converse: same endpoint host,
+    the `/invoke` route, an `anthropic_version` field, and a `max_tokens` the gateway
+    invents when the client names none (LiteLLM 1.113.2)."""
+    provider = {
+        **BEDROCK,
+        "model": "bedrock/invoke/us.anthropic.claude-3-5-sonnet-20240620-v1:0",
+    }
+    chat(server_url, provider)
+    assert upstream_path(registry_server, "invoke").endswith(
+        "/model/us.anthropic.claude-3-5-sonnet-20240620-v1:0/invoke"
+    )
+    body = upstream(registry_server, "invoke")
+    assert body["anthropic_version"] == "bedrock-2023-05-31"
+    assert body["max_tokens"] == 4096
+
+
+def test_a_rate_limit_fault_is_a_rate_limit_error(server_url, registry_server) -> None:
+    messages = [{"role": "user", "content": 'hi [[stuntllm:{"fault": "429", "tag": "rl"}]]'}]
+    with pytest.raises(litellm.RateLimitError):
+        chat(server_url, BEDROCK, messages=messages)
