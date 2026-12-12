@@ -795,6 +795,19 @@ run, and the run is named `--stuntllm-target litellm@VERSION` for the site. The 
 workflow runs the matrix on every push, pull request and nightly, and the site's history
 keeps one run per version per day.
 
+### The proxy harness
+
+`src/stuntllm/tests/test_litellm_proxy.py` pins what `litellm.completion()` never runs:
+the proxy process's config parsing, callback registry, auth layer, router, and `/v1`
+routes — the layers a gateway's own hooks live on. The harness
+(`src/stuntllm/tests/proxy_harness.py`) stands a real `litellm[proxy]` process up beside
+the mock the suite already uses: the version under test gets its own uv venv
+(`.proxy-venv/`, built once and reused), the config is written from the test's dict, and
+the deployments' `api_base` points at the mock in this process. The pins read the proxy's
+HTTP answers on one side and the mock's request log on the other, and they include the
+behavior a gateway hook exists to change — a fully blocked group's 403, a callback
+mounted from the config running before the request leaves.
+
 The tests never leave the machine: the test suite makes `socket` refuse anything that is not
 loopback, and the SDK clients point at the server running in the test process with a
 placeholder key.
