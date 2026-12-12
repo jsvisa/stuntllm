@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import ClassVar
 
 from stuntllm.core.faults import ErrorKind
@@ -13,6 +13,7 @@ from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route,
 from stuntllm.protocols.openai_compat import chat, errors
 from stuntllm.protocols.openai_compat.http import RATE_LIMIT_NAMES, response_headers, stream_headers
 from stuntllm.protocols.openai_compat.request import chat_description
+from stuntllm.specs import openai_chat as chat_spec
 from stuntllm.transports import sse
 
 
@@ -33,6 +34,9 @@ class OpenAIChatCodec(Codec):
         if body is None:
             raise RefusedError(ErrorKind.INVALID_REQUEST, "the request body must be a JSON object")
         return chat_description(self.name, request.operation, body)
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        return chat_spec.validate
 
     def encode(self, plan: ResponsePlan) -> Response:
         return json_response(chat.completion(plan), response_headers(plan.id))

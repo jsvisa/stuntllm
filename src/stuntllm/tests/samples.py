@@ -183,7 +183,12 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
             last["content"] = f"{content} {marker}"
             return body
         if isinstance(content, list):
-            last["content"] = [*content, {"type": "text", "text": marker}]
+            # A block takes the shape its siblings show: a typed block where the protocol
+            # names block types in the block (OpenAI, Anthropic), a bare text block where
+            # it does not (Bedrock's Converse, whose ContentBlock is a member union).
+            typed = any(isinstance(block, dict) and "type" in block for block in content)
+            block = {"type": "text", "text": marker} if typed else {"text": marker}
+            last["content"] = [*content, block]
             return body
     if isinstance(messages, list):
         holder["messages"] = [*messages, {"role": "user", "content": marker}]

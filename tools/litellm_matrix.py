@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -50,12 +51,18 @@ SUITE = tuple(
         "test_litellm_anthropic.py",
         "test_litellm_bedrock.py",
         "test_litellm_gemini_azure.py",
+        "test_litellm_proxy.py",
     )
 )
-"""The compatibility suite's files, in the order the site's groups list them."""
+"""The compatibility suite's files, in the order the site's groups list them.
 
-PER_VERSION_SECONDS = 900
-"""One version's ceiling: the suite itself is seconds; the ceiling is for resolution."""
+The proxy file stands a real `litellm[proxy]` process up per version, so a version's first
+run also installs its proxy venv; the ceiling below is for that, not for the suite itself.
+"""
+
+PER_VERSION_SECONDS = 1200
+"""One version's ceiling: the suite is seconds, but the version's first run also installs
+its `litellm[proxy]` venv for the proxy cases, which is minutes on a cold runner."""
 
 
 @dataclass(frozen=True)
@@ -177,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     failed = [version for version in selection.versions if not run_one(version, results)]
 
     if given.site:
+        if given.site.exists():
+            # the site is a derived artifact, wholly determined by the runs: a rebuild
+            # starts from nothing
+            shutil.rmtree(given.site)
         subprocess.run(
             [
                 "uv",

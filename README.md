@@ -635,6 +635,47 @@ the client sends is an entry of its own, with method `WS` and the event as its b
 `response.create` has usage. A binary frame is logged as any binary body is, by its size and
 its type, never as its bytes.
 
+## The vendor's spec, on the wire
+
+A mock that answers any body cannot catch the failure a gateway exists to prevent: a
+request translated into a body the real vendor would refuse. So the four first-party
+protocols carry the vendor's request schema — `stuntllm.specs`, one module per API, read
+from the provider's published reference and, where a wire question remained, from
+`botocore`'s own service models — and the server checks every request against it before
+the codec parses. A body the vendor would refuse, the mock refuses too, in the vendor's
+own words:
+
+- OpenAI: `Unrecognized request argument supplied: x`, `Missing required parameter: 'x'`.
+- Anthropic: `context_management: Extra inputs are not permitted`, `max_tokens: Field
+  required` — pydantic v2's own wordings, at the dotted place pydantic names
+  (`messages.1.content.0.text`). `count_tokens` takes a Message request without an
+  answer's shape: no `max_tokens`, no sampling.
+- Gemini: proto3 JSON's `Invalid JSON payload received. Unknown name "x": Cannot find
+  field`, taking either spelling (`top_k`, `topK`) of a field it knows and refusing any
+  name it does not.
+- Bedrock Converse: `The field 'top_k' is not a member of inferenceConfig. Valid fields:
+  maxTokens, temperature, topP, stopSequences.` — the message that matters, because the
+  model-generic `inferenceConfig` takes exactly four parameters and `top_k` is not one of
+  them (it belongs in `additionalModelRequestFields`).
+
+This is what turns the compatibility suite green for the right reason: a gateway pass-through
+that invents, mis-spells or misplaces a field now fails loudly at the mock, where before it
+was pinned as if it were fine. The LiteLLM matrix caught its own first ones this way — a
+documented design of LiteLLM's is to send parameters it does not recognize into the body
+verbatim, which api.openai.com refuses; the pin now holds the refusal, the gateway's cue to
+filter (`drop_params`, `extra_body.allowed_openai_params`). And the sweep found the schema's
+own gaps: four real OpenAI request fields (`modalities`, `prediction`, `web_search_options`,
+`prompt_cache_key`) and Anthropic's `service_tier` passed through by LiteLLM were missing
+from these schemas, and a mock that answers any body had been refusing requests the real
+vendors take. `tools/spec_sweep.py` is that sweep: every legal field of every schema, one at
+a time, through a LiteLLM version, each classified — mapped, mis-mapped, silently dropped,
+passed through, or refused before sending.
+
+The schemas are honest about their limits: `anything()` marks a member named but not yet
+constrained, the Azure chat body may omit `model` (the deployment names it in the path),
+Bedrock's `count-tokens` body is not yet checked, and OpenAI-compatible third parties
+(`/deepseek/...`) are deliberately looser than OpenAI proper.
+
 ## What is verified, and what is not
 
 The mock's answers are checked two ways. Unit and shape tests compare each codec's JSON and
@@ -794,6 +835,19 @@ list instead, and `--extra` adds a version outside both. Each version runs under
 run, and the run is named `--stuntllm-target litellm@VERSION` for the site. The `results`
 workflow runs the matrix on every push, pull request and nightly, and the site's history
 keeps one run per version per day.
+
+### The proxy harness
+
+`src/stuntllm/tests/test_litellm_proxy.py` pins what `litellm.completion()` never runs:
+the proxy process's config parsing, callback registry, auth layer, router, and `/v1`
+routes — the layers a gateway's own hooks live on. The harness
+(`src/stuntllm/tests/proxy_harness.py`) stands a real `litellm[proxy]` process up beside
+the mock the suite already uses: the version under test gets its own uv venv
+(`.proxy-venv/`, built once and reused), the config is written from the test's dict, and
+the deployments' `api_base` points at the mock in this process. The pins read the proxy's
+HTTP answers on one side and the mock's request log on the other, and they include the
+behavior a gateway hook exists to change — a fully blocked group's 403, a callback
+mounted from the config running before the request leaves.
 
 The tests never leave the machine: the test suite makes `socket` refuse anything that is not
 loopback, and the SDK clients point at the server running in the test process with a

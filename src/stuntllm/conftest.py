@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import socket
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -20,6 +21,13 @@ from openai import OpenAI
 from stuntllm.server import Stuntllm
 from stuntllm.testing import Running, running
 from stuntllm.tests.echo import EchoCodec
+from stuntllm.tests.proxy_harness import (
+    BLOCKED_CONFIG,
+    DEFAULT_CONFIG,
+    ProxyFixture,
+    filled,
+    venv_litellm,
+)
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0", b"127.0.0.1", b"::1", b"localhost"}
 
@@ -288,3 +296,82 @@ def bedrock_agent(server_url: str) -> Iterator[Any]:
         yield client
     finally:
         client.close()
+
+
+# --- the LiteLLM proxy, a real process beside the server ---
+#
+# The compatibility suite drives `litellm.completion()` as a library. A proxy deployment
+# runs more: the config parsing, the callback registry, the auth layer, the router, the
+# `/v1` routes. These fixtures stand the real proxy process up beside the server; see
+# `stuntllm.tests.proxy_harness`. Both processes share the registry server, reset per test.
+
+
+def _proxy_process(
+    mock: Running,
+    config: dict[str, Any],
+    *,
+    tmp_path_factory: pytest.TempPathFactory,
+    with_callback: bool = False,
+) -> ProxyFixture:
+    """The ready proxy of the `litellm` version installed here, its deployments on `mock`.
+
+    No `litellm` installed means these tests skip, like the rest of the LiteLLM suite. The
+    `litellm[proxy]` venv of the version installed here is built once beside the checkout.
+    """
+    pytest.importorskip("litellm")
+    import importlib.metadata
+
+    version = importlib.metadata.version("litellm")
+    root = Path(__file__).resolve().parents[2]
+    from stuntllm.tests.proxy_harness import ProxyProcess
+
+    process = ProxyProcess.start(
+        venv_litellm(version, root),
+        filled(config, mock.url),
+        workdir=tmp_path_factory.mktemp("proxy"),
+        with_callback=with_callback,
+    )
+    return ProxyFixture(process, mock)
+
+
+@pytest.fixture(scope="session")
+def proxy_process(
+    registry_server: Running, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ProxyFixture]:
+    """The proxy on the default config: one deployment per protocol, both on the server."""
+    fixture = _proxy_process(registry_server, DEFAULT_CONFIG, tmp_path_factory=tmp_path_factory)
+    try:
+        yield fixture
+    finally:
+        fixture.process.close()
+
+
+@pytest.fixture
+def proxy(proxy_process: ProxyFixture) -> Iterator[ProxyFixture]:
+    """The default proxy, the server's log emptied for the test."""
+    proxy_process.mock.reset()
+    yield proxy_process
+    proxy_process.mock.reset()
+
+
+@pytest.fixture(scope="session")
+def proxy_cases_process(
+    registry_server: Running, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ProxyFixture]:
+    """A second proxy whose config adds the special cases: a group whose only deployment is
+    blocked, and a custom callback. It shares the server with `proxy`, reset per test."""
+    fixture = _proxy_process(
+        registry_server, BLOCKED_CONFIG, tmp_path_factory=tmp_path_factory, with_callback=True
+    )
+    try:
+        yield fixture
+    finally:
+        fixture.process.close()
+
+
+@pytest.fixture
+def proxy_cases(proxy_cases_process: ProxyFixture) -> Iterator[ProxyFixture]:
+    """The cases proxy, the server's log emptied for the test."""
+    proxy_cases_process.mock.reset()
+    yield proxy_cases_process
+    proxy_cases_process.mock.reset()

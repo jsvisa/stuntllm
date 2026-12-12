@@ -8,7 +8,7 @@ class: no instance of it is registered.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar, Final
 
 from stuntllm.core import jsonio
@@ -35,6 +35,7 @@ from stuntllm.protocols.gemini_compat.request import (
     generate_description,
     target_of,
 )
+from stuntllm.specs import gemini_generate as generate_spec
 from stuntllm.transports import sse
 
 OPERATIONS: Final[dict[str, str]] = {
@@ -56,6 +57,12 @@ class GoogleCodec(Codec):
     """The methods this API serves on a model."""
     parameter: ClassVar[str] = "resource"
     """The path parameter that holds a model's name and the method called on it."""
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """The GenerateContentRequest schema, on the two methods that carry one."""
+        if request.operation in (OPERATIONS[GENERATE], OPERATIONS[STREAM]):
+            return generate_spec.validate
+        return None
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         target = target_of(request.params.get(self.parameter, ""))
