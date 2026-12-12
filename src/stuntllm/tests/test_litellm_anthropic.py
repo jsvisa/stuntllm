@@ -5,7 +5,9 @@ Pinned on LiteLLM 1.113.2.
 
 from __future__ import annotations
 
-from stuntllm.tests.litellm_compat import ANTHROPIC, chat, configure, upstream
+import pytest
+
+from stuntllm.tests.litellm_compat import ANTHROPIC, chat, configure, litellm, upstream
 
 configure()
 
@@ -93,14 +95,6 @@ def test_a_thinking_budget_reaches_upstream_and_raises_max_tokens(
     assert body["max_tokens"] > 1024
 
 
-def test_reasoning_effort_maps_to_a_thinking_budget(server_url, registry_server) -> None:
-    chat(server_url, ANTHROPIC, reasoning_effort="low")
-    assert upstream(registry_server, "messages")["thinking"] == {
-        "type": "enabled",
-        "budget_tokens": 1024,
-    }
-
-
 def test_a_stream_yields_a_usage_chunk_when_asked(server_url, registry_server) -> None:
     """Anthropic reports usage upstream on every answer, yet the gateway only hands the
     client a usage chunk when `include_usage` asks for it — same rule as OpenAI's."""
@@ -116,3 +110,213 @@ def test_a_stream_yields_a_usage_chunk_when_asked(server_url, registry_server) -
     carried = [chunk for chunk in chunks if getattr(chunk, "usage", None) is not None]
     assert carried
     assert carried[-1].usage.prompt_tokens == 10
+
+
+# --- the parameter grid ---
+#
+# Each row is a behavior of the Anthropic adapter observed on LiteLLM 1.113.2 and,
+# identical, on the 1.108 LTS line.
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "key", "expected"),
+    [
+        pytest.param({"temperature": 0.5}, "temperature", 0.5, id="temperature"),
+        pytest.param({"top_p": 0.9}, "top_p", 0.9, id="top_p"),
+        pytest.param({"top_k": 5}, "top_k", 5, id="top_k"),
+    ],
+)
+def test_sampling_params_reach_upstream_verbatim(
+    server_url, registry_server, kwargs, key, expected
+) -> None:
+    chat(server_url, ANTHROPIC, max_tokens=64, **kwargs)
+    assert upstream(registry_server, "messages")[key] == expected
+
+
+def test_a_stop_string_becomes_a_one_element_list(server_url, registry_server) -> None:
+    chat(server_url, ANTHROPIC, max_tokens=64, stop="END")
+    assert upstream(registry_server, "messages")["stop_sequences"] == ["END"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "unsupported"),
+    [
+        pytest.param({"presence_penalty": 0.3}, "presence_penalty", id="presence-penalty"),
+        pytest.param({"frequency_penalty": 0.2}, "frequency_penalty", id="frequency-penalty"),
+        pytest.param({"seed": 42}, "seed", id="seed"),
+    ],
+)
+def test_params_anthropic_does_not_take_are_refused(
+    server_url, registry_server, kwargs, unsupported
+) -> None:
+    """`drop_params` is off, so the gateway refuses in place rather than deciding behind
+    the caller's back; no request leaves (LiteLLM 1.113.2)."""
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        chat(server_url, ANTHROPIC, max_tokens=64, **kwargs)
+    assert unsupported in str(raised.value)
+    assert registry_server.requests() == []
+
+
+def test_a_system_message_is_lifted_to_the_system_field(server_url, registry_server) -> None:
+    """Messages API has no `system` role: the gateway lifts it to the top-level `system`
+    list and the conversation keeps only non-system messages (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        ANTHROPIC,
+        max_tokens=64,
+        messages=[{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
+    )
+    body = upstream(registry_server, "messages")
+    assert body["system"] == [{"type": "text", "text": "be brief"}]
+    assert [message["role"] for message in body["messages"]] == ["user"]
+
+
+def test_a_tool_definition_becomes_a_custom_tool(server_url, registry_server) -> None:
+    """The function-shaped definition goes upstream as Anthropic's `custom` tool, with the
+    JSON schema in `input_schema` (LiteLLM 1.113.2)."""
+    chat(server_url, ANTHROPIC, max_tokens=64, tools=TOOLS)
+    assert upstream(registry_server, "messages")["tools"] == [
+        {"type": "custom", "name": "f", "input_schema": {"type": "object", "properties": {}}}
+    ]
+
+
+def test_a_tool_choice_of_none_is_served(server_url, registry_server) -> None:
+    chat(server_url, ANTHROPIC, max_tokens=64, tools=TOOLS, tool_choice="none")
+    assert upstream(registry_server, "messages")["tool_choice"] == {"type": "none"}
+
+
+def test_a_named_tool_choice_carries_the_name(server_url, registry_server) -> None:
+    choice = {"type": "function", "function": {"name": "f"}}
+    chat(server_url, ANTHROPIC, max_tokens=64, tools=TOOLS, tool_choice=choice)
+    assert upstream(registry_server, "messages")["tool_choice"] == {"type": "tool", "name": "f"}
+
+
+def test_an_image_part_becomes_a_base64_source(server_url, registry_server) -> None:
+    """The OpenAI-shaped image part the client names becomes Anthropic's `image` block;
+    the bytes themselves are the mock's file reference, not base64 (LiteLLM 1.113.2)."""
+    png = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+        "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    marker = '[[stuntllm:{"input": 60, "image_tokens": 50, "tag": "img"}]]'
+    chat(
+        server_url,
+        ANTHROPIC,
+        max_tokens=64,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "what is this"},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+                    {"type": "text", "text": marker},
+                ],
+            }
+        ],
+    )
+    content = upstream(registry_server, "messages")["messages"][0]["content"]
+    assert content[1] == {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": {"content_type": "image/png", "size": 70},
+        },
+    }
+    entry = registry_server.requests(tag="img")[-1]
+    assert entry["usage"]["input_tokens"] == 60
+
+
+def test_a_cache_control_block_reaches_upstream_untouched(server_url, registry_server) -> None:
+    """The prompt-caching mark travels as the block's `cache_control`, the bytes of the
+    directive beside it (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        ANTHROPIC,
+        max_tokens=64,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "hi", "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": '[[stuntllm:{"cache_read": 300}]]'},
+                ],
+            }
+        ],
+    )
+    content = upstream(registry_server, "messages")["messages"][0]["content"]
+    assert content[0]["cache_control"] == {"type": "ephemeral"}
+
+
+@pytest.mark.parametrize(
+    ("effort", "max_tokens", "budget"),
+    [
+        pytest.param("low", 2048, 1024, id="low"),
+        pytest.param("medium", 2048, 2048, id="medium"),
+        pytest.param("high", 4096, 4096, id="high"),
+    ],
+)
+def test_reasoning_effort_maps_to_a_thinking_budget(
+    server_url, registry_server, effort, max_tokens, budget
+) -> None:
+    """The effort names a budget: `low` caps at 1024 regardless, `medium` at 2048, and
+    `high` takes the client's `max_tokens` as the budget (LiteLLM 1.113.2)."""
+    chat(server_url, ANTHROPIC, max_tokens=max_tokens, reasoning_effort=effort)
+    body = upstream(registry_server, "messages")
+    assert body["thinking"] == {"type": "enabled", "budget_tokens": budget}
+
+
+def test_a_tool_conversation_becomes_tool_use_and_tool_result(server_url, registry_server) -> None:
+    """The call arrives as an assistant `tool_use` block, the result as a user
+    `tool_result` one (LiteLLM 1.113.2)."""
+    chat(
+        server_url,
+        ANTHROPIC,
+        max_tokens=64,
+        tools=TOOLS,
+        messages=[
+            {"role": "user", "content": "hi"},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "f", "arguments": '{"a": 1}'},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": "call_1", "content": "the answer"},
+        ],
+    )
+    body = upstream(registry_server, "messages")
+    assert body["messages"][1]["content"] == [
+        {"type": "tool_use", "id": "call_1", "name": "f", "input": {"a": 1}}
+    ]
+    assert body["messages"][2]["role"] == "user"
+    assert body["messages"][2]["content"] == [
+        {"type": "tool_result", "tool_use_id": "call_1", "content": "the answer"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "detail"),
+    [
+        pytest.param("500", "api_error", id="500"),
+        pytest.param("529", "overloaded_error", id="529"),
+    ],
+)
+def test_fault_statuses_map_to_internal_server_error(
+    server_url, registry_server, fault, detail
+) -> None:
+    """Both a server error and an overload come back `InternalServerError`, the body
+    carrying Anthropic's own error type (LiteLLM 1.113.2)."""
+    messages = [
+        {
+            "role": "user",
+            "content": f'hi [[stuntllm:{{"fault": "{fault}", "tag": "f-{detail}"}}]]',
+        }
+    ]
+    with pytest.raises(litellm.InternalServerError):
+        chat(server_url, ANTHROPIC, max_tokens=64, messages=messages)
