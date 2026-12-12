@@ -107,6 +107,31 @@ MESSAGE = mapping(
 """One message of the conversation. `content` may be null where the spec allows it — an
 assistant message that carries `tool_calls` and no text."""
 
+WEB_SEARCH_OPTIONS = mapping(
+    {
+        "search_context_size": string(enum=("low", "medium", "high")),
+        "user_location": mapping(
+            {
+                "type": string(enum=("approximate",)),
+                "approximate": mapping(
+                    {
+                        "city": string(),
+                        "country": string(),
+                        "region": string(),
+                        "timezone": string(),
+                    }
+                ),
+            },
+            required=("type",),
+            unknown=UNKNOWN,
+            missing=MISSING,
+        ),
+    },
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""Web search: how much context to fetch, and roughly where to fetch it for."""
+
 REQUEST = mapping(
     {
         "model": string(),
@@ -135,6 +160,16 @@ REQUEST = mapping(
         "stream": boolean(),
         "stream_options": mapping({"include_usage": boolean()}),
         "safety_identifier": string(),
+        "prompt_cache_key": string(),
+        "modalities": array(string(enum=("text", "audio"))),
+        "verbosity": string(enum=("low", "medium", "high")),
+        "prediction": mapping(
+            {"type": string(enum=("content",)), "content": string()},
+            required=("type", "content"),
+            unknown=UNKNOWN,
+            missing=MISSING,
+        ),
+        "web_search_options": WEB_SEARCH_OPTIONS,
     },
     required=("model", "messages"),
     unknown=UNKNOWN,

@@ -26,9 +26,10 @@ from stuntllm.specs import (
 CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",))})
 """The prompt-caching mark a block may carry."""
 
-UNKNOWN = "{where}: extra fields not permitted"
-MISSING = "{where}: field required"
-"""Anthropic's wordings, pydantic's: a path, then what is wrong there."""
+UNKNOWN = "{where}: Extra inputs are not permitted"
+MISSING = "{where}: Field required"
+"""Anthropic's wordings, pydantic v2's own: the dotted place (`messages.1.content.0.text`),
+then what is wrong there. Current api.anthropic.com answers in exactly these words."""
 
 CONTENT_BLOCK = discriminated(
     "type",
@@ -154,29 +155,36 @@ OUTPUT_FORMAT = mapping(
 """Structured outputs: the JSON schema an answer must satisfy, `{type, schema}` flat —
 not OpenAI's nested `json_schema: {name, schema}` wrapper a gateway might carry over."""
 
-REQUEST = mapping(
-    {
-        "model": string(),
-        "messages": array(MESSAGE),
-        "max_tokens": integer(minimum=1),
-        "metadata": METADATA,
-        "stop_sequences": array(string()),
-        "stream": boolean(),
-        "system": nullable(string(), array(CONTENT_BLOCK)),
-        "temperature": number(minimum=0, maximum=1),
-        "thinking": THINKING,
-        "top_k": integer(),
-        "top_p": number(minimum=0, maximum=1),
-        "tools": array(TOOL),
-        "tool_choice": TOOL_CHOICE,
-        "output_format": OUTPUT_FORMAT,
-    },
-    required=("model", "max_tokens", "messages"),
-    unknown=UNKNOWN,
-    missing=MISSING,
+REQUEST = (
+    mapping(
+        {
+            "model": string(),
+            "messages": array(MESSAGE),
+            "max_tokens": integer(minimum=1),
+            "metadata": METADATA,
+            "service_tier": string(enum=("auto", "standard_only")),
+            "stop_sequences": array(string()),
+            "stream": boolean(),
+            "system": nullable(string(), array(CONTENT_BLOCK)),
+            "temperature": number(minimum=0, maximum=1),
+            "thinking": THINKING,
+            "top_k": integer(),
+            "top_p": number(minimum=0, maximum=1),
+            "tools": array(TOOL),
+            "tool_choice": TOOL_CHOICE,
+            "output_format": OUTPUT_FORMAT,
+        },
+        required=("model", "max_tokens", "messages"),
+        unknown=UNKNOWN,
+        missing=MISSING,
+    )
+    .styled(True)
+    .at("")
 )
 """The Create a Message request, whole. Three fields are required: which model, how long
-an answer may be, and what the conversation is."""
+an answer may be, and what the conversation is. `service_tier` is the Priority Tier
+switch, `auto` or `standard_only`. Its paths read pydantic's way — `messages.1.content.0`
+— because that is the place Anthropic's refusals name."""
 
 
 def validate(body: object) -> list[str]:
@@ -184,19 +192,23 @@ def validate(body: object) -> list[str]:
     return REQUEST.check(body)
 
 
-COUNT_REQUEST = mapping(
-    {
-        "model": string(),
-        "messages": array(MESSAGE),
-        "system": nullable(string(), array(CONTENT_BLOCK)),
-        "tools": array(TOOL),
-        "tool_choice": TOOL_CHOICE,
-        "thinking": THINKING,
-        "metadata": METADATA,
-    },
-    required=("model", "messages"),
-    unknown=UNKNOWN,
-    missing=MISSING,
+COUNT_REQUEST = (
+    mapping(
+        {
+            "model": string(),
+            "messages": array(MESSAGE),
+            "system": nullable(string(), array(CONTENT_BLOCK)),
+            "tools": array(TOOL),
+            "tool_choice": TOOL_CHOICE,
+            "thinking": THINKING,
+            "metadata": METADATA,
+        },
+        required=("model", "messages"),
+        unknown=UNKNOWN,
+        missing=MISSING,
+    )
+    .styled(True)
+    .at("")
 )
 """The Count tokens request: the Messages input the count covers — the conversation, the
 system prompt, the tools — and none of an answer's shape: no `max_tokens`, no sampling,
@@ -208,13 +220,16 @@ def validate_count(body: object) -> list[str]:
     return COUNT_REQUEST.check(body)
 
 
-INVOKE_REQUEST = mapping(
-    {**REQUEST.fields, "anthropic_version": string()},
-    required=("anthropic_version", *REQUEST.required),
-    unknown=UNKNOWN,
-    missing=MISSING,
+INVOKE_REQUEST = (
+    mapping(
+        {**REQUEST.fields, "anthropic_version": string()},
+        required=("anthropic_version", *REQUEST.required),
+        unknown=UNKNOWN,
+        missing=MISSING,
+    )
+    .styled(True)
+    .at("")
 )
-"""The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
 """The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
 
 

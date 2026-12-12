@@ -646,9 +646,10 @@ the codec parses. A body the vendor would refuse, the mock refuses too, in the v
 own words:
 
 - OpenAI: `Unrecognized request argument supplied: x`, `Missing required parameter: 'x'`.
-- Anthropic: `x: extra fields not permitted`, `x: field required` — pydantic's wordings,
-  the path naming the place. `count_tokens` takes a Message request without an answer's
-  shape: no `max_tokens`, no sampling.
+- Anthropic: `context_management: Extra inputs are not permitted`, `max_tokens: Field
+  required` — pydantic v2's own wordings, at the dotted place pydantic names
+  (`messages.1.content.0.text`). `count_tokens` takes a Message request without an
+  answer's shape: no `max_tokens`, no sampling.
 - Gemini: proto3 JSON's `Invalid JSON payload received. Unknown name "x": Cannot find
   field`, taking either spelling (`top_k`, `topK`) of a field it knows and refusing any
   name it does not.
@@ -659,10 +660,16 @@ own words:
 
 This is what turns the compatibility suite green for the right reason: a gateway pass-through
 that invents, mis-spells or misplaces a field now fails loudly at the mock, where before it
-was pinned as if it were fine. The LiteLLM matrix caught its own first one this way — a
+was pinned as if it were fine. The LiteLLM matrix caught its own first ones this way — a
 documented design of LiteLLM's is to send parameters it does not recognize into the body
 verbatim, which api.openai.com refuses; the pin now holds the refusal, the gateway's cue to
-filter (`drop_params`, `extra_body.allowed_openai_params`).
+filter (`drop_params`, `extra_body.allowed_openai_params`). And the sweep found the schema's
+own gaps: four real OpenAI request fields (`modalities`, `prediction`, `web_search_options`,
+`prompt_cache_key`) and Anthropic's `service_tier` passed through by LiteLLM were missing
+from these schemas, and a mock that answers any body had been refusing requests the real
+vendors take. `tools/spec_sweep.py` is that sweep: every legal field of every schema, one at
+a time, through a LiteLLM version, each classified — mapped, mis-mapped, silently dropped,
+passed through, or refused before sending.
 
 The schemas are honest about their limits: `anything()` marks a member named but not yet
 constrained, the Azure chat body may omit `model` (the deployment names it in the path),

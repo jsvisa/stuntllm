@@ -79,6 +79,11 @@ class Node:
     where: str = "$"
     """The path this node stands at, for the message's sake."""
 
+    loc: bool = False
+    """The path style: dotted and bare (`messages.0.role`, no `$`), the shape Anthropic's
+    pydantic layer reports; the default is the JSON-path-like `$.messages[0].role` that
+    Bedrock's wordings quote."""
+
     def at(self, where: str) -> Node:
         """The same schema, standing at another path."""
         return Node(
@@ -97,6 +102,40 @@ class Node:
             unknown=self.unknown,
             missing=self.missing,
             where=where,
+            loc=self.loc,
+        )
+
+    def _dot(self, part: str) -> str:
+        """`where.part`, or a bare `part` at the empty root of a loc-style path."""
+        return f"{self.where}.{part}" if self.where else part
+
+    def _index(self, index: int) -> str:
+        """The path one element of this list stands at, in this tree's style."""
+        return self._dot(str(index)) if self.loc else f"{self.where}[{index}]"
+
+    def _key(self, name: str) -> str:
+        """The path one value of this map stands at, in this tree's style."""
+        return self._dot(name) if self.loc else f'{self.where}["{name}"]'
+
+    def styled(self, loc: bool) -> Node:
+        """This tree, every node reporting its paths in `loc`'s style from here down."""
+        return Node(
+            kinds=self.kinds,
+            enum=self.enum,
+            minimum=self.minimum,
+            maximum=self.maximum,
+            items=self.items.styled(loc) if self.items is not None else None,
+            fields={name: node.styled(loc) for name, node in self.fields.items()},
+            required=self.required,
+            either=tuple(branch.styled(loc) for branch in self.either),
+            aliases=self.aliases,
+            additional=self.additional.styled(loc) if self.additional is not None else None,
+            discriminator=self.discriminator,
+            branches={name: branch.styled(loc) for name, branch in self.branches.items()},
+            unknown=self.unknown,
+            missing=self.missing,
+            where=self.where,
+            loc=loc,
         )
 
     def check(self, value: Any) -> list[str]:
@@ -124,7 +163,7 @@ class Node:
                 problems.append(f"{self.where}: {value} is above the maximum of {self.maximum}")
         if self.items is not None and isinstance(value, list):
             for index, element in enumerate(value):
-                problems.extend(self.items.at(f"{self.where}[{index}]").check(element))
+                problems.extend(self.items.at(self._index(index)).check(element))
         if (self.fields or self.additional is not None) and isinstance(value, dict):
             problems.extend(self._object_problems(value))
         return problems
@@ -159,7 +198,6 @@ class Node:
         seen: set[str] = set()
         valid = ", ".join(self.fields)
         slots = {
-            "where": self.where,
             "valid": valid,
             "parent": self.where.rpartition(".")[-1] or self.where,
         }
@@ -172,13 +210,15 @@ class Node:
             known = self.fields.get(canonical)
             if known is None:
                 if self.additional is not None:
-                    problems.extend(self.additional.at(f'{self.where}["{name}"]').check(item))
+                    problems.extend(self.additional.at(self._key(name)).check(item))
                 else:
-                    problems.append(self.unknown.format(name=name, **slots))
+                    problems.append(self.unknown.format(name=name, where=self._dot(name), **slots))
             else:
-                problems.extend(known.at(f"{self.where}.{canonical}").check(item))
+                problems.extend(known.at(self._dot(canonical)).check(item))
         problems.extend(
-            self.missing.format(name=name, **slots) for name in self.required if name not in seen
+            self.missing.format(name=name, where=self._dot(name), **slots)
+            for name in self.required
+            if name not in seen
         )
         return problems
 
@@ -229,7 +269,8 @@ def mapping(
 ) -> Node:
     """A JSON object. A record (`fields` set) refuses a name it does not know, in the
     vendor's words (`unknown`); a map (`additional` set) takes any key, every value
-    matching it. `required` names the fields the vendor refuses a request without."""
+    matching it. `required` names the fields the vendor refuses a request without.
+    A tree whose paths must read another way calls `styled` at its root."""
     return Node(
         kinds=(dict,),
         fields=dict(fields),

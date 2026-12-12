@@ -32,9 +32,9 @@ def test_a_role_outside_the_enum_is_named_with_the_enum() -> None:
 
 def test_an_invented_argument_is_refused_in_openais_words() -> None:
     problems = validate(
-        {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}], "verbosity": 9}
+        {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}], "my_weird_param": 9}
     )
-    assert problems == ["Unrecognized request argument supplied: verbosity"]
+    assert problems == ["Unrecognized request argument supplied: my_weird_param"]
 
 
 def test_a_missing_required_parameter_is_refused_in_openais_words() -> None:
@@ -70,8 +70,8 @@ def test_an_openai_tool_call_carries_its_function_whole() -> None:
     )
     # `arguments` is a field of the function, not of the call
     assert problems == [
-        '$.messages[0].tool_calls[0]: the name "arguments" is no field of this object',
-        '$.messages[0].tool_calls[0]: the field "function" is required',
+        '$.messages[0].tool_calls[0].arguments: the name "arguments" is no field of this object',
+        '$.messages[0].tool_calls[0].function: the field "function" is required',
     ]
 
 
@@ -101,7 +101,9 @@ def test_anthropic_counts_take_a_message_shape_without_an_answers_shape() -> Non
     problems = validate_count({"model": "claude", "messages": [{"role": "user", "content": "hi"}]})
     assert problems == []
     problems = validate_count({"model": "claude", "messages": [], "max_tokens": 16})
-    assert problems == ["$: extra fields not permitted"]
+    assert problems == ["max_tokens: Extra inputs are not permitted"]
+    problems = validate_count({"model": "claude"})
+    assert problems == ["messages: Field required"]
 
 
 def test_aliases_take_both_spellings_and_report_the_canonical_path() -> None:
@@ -141,7 +143,7 @@ def test_a_nested_invented_field_is_refused_where_it_hides() -> None:
         }
     )
     # nested objects carry the neutral wording; the vendor's words mark the body's top
-    assert problems == ['$.stream_options: the name "surprise" is no field of this object']
+    assert problems == ['$.stream_options.surprise: the name "surprise" is no field of this object']
 
 
 def test_nullables_and_helpers_agree_with_their_nodes() -> None:
