@@ -184,6 +184,45 @@ def test_an_invoke_model_prefix_routes_to_the_invoke_path(server_url, registry_s
     assert body["max_tokens"] == 4096
 
 
+def test_store_and_prompt_cache_key_are_refused_and_can_be_dropped(
+    server_url, registry_server
+) -> None:
+    """Converse takes neither OpenAI's `store` nor its `prompt_cache_key`: with
+    `drop_params` off the gateway refuses in place, none of the request leaving; named in
+    `additional_drop_params` they stay behind and the call goes out (LiteLLM 1.113.2, and
+    identical on the 1.108 LTS line)."""
+    for kwargs in ({"store": False}, {"prompt_cache_key": "cache-k1"}):
+        with pytest.raises(litellm.UnsupportedParamsError) as raised:
+            chat(server_url, BEDROCK, **kwargs)
+        assert next(iter(kwargs)) in str(raised.value)
+        assert registry_server.requests() == []
+    chat(
+        server_url,
+        BEDROCK,
+        store=False,
+        prompt_cache_key="cache-k1",
+        additional_drop_params=["store", "prompt_cache_key"],
+    )
+    body = upstream(registry_server, "converse")
+    assert "store" not in body
+    assert "prompt_cache_key" not in body
+
+
+def test_the_responses_route_drops_store_but_keeps_the_cache_key_refusal(
+    server_url, registry_server
+) -> None:
+    """On the Responses route the Converse adapter silently leaves `store` behind — no
+    refusal, no field, no word to the caller — while `prompt_cache_key` keeps its
+    refusal (LiteLLM 1.113.2, and identical on the 1.108 LTS line)."""
+    litellm.responses(timeout=30, input="hi", store=False, **args(BEDROCK, server_url))
+    assert "store" not in upstream(registry_server, "converse")
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        litellm.responses(
+            timeout=30, input="hi", prompt_cache_key="cache-k1", **args(BEDROCK, server_url)
+        )
+    assert "prompt_cache_key" in str(raised.value)
+
+
 def test_a_rate_limit_fault_is_a_rate_limit_error(server_url, registry_server) -> None:
     messages = [{"role": "user", "content": 'hi [[stuntllm:{"fault": "429", "tag": "rl"}]]'}]
     with pytest.raises(litellm.RateLimitError):

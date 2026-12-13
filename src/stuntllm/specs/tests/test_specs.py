@@ -12,6 +12,7 @@ from stuntllm.specs import (
     number,
     string,
 )
+from stuntllm.specs.anthropic_messages import validate as validate_anthropic
 from stuntllm.specs.anthropic_messages import validate_count
 from stuntllm.specs.openai_chat import validate
 
@@ -104,6 +105,32 @@ def test_anthropic_counts_take_a_message_shape_without_an_answers_shape() -> Non
     assert problems == ["max_tokens: Extra inputs are not permitted"]
     problems = validate_count({"model": "claude"})
     assert problems == ["messages: Field required"]
+
+
+def test_an_anthropic_output_config_takes_the_effort_ladder_and_a_format() -> None:
+    body = {"model": "claude", "max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]}
+    assert validate_anthropic({**body, "output_config": {"effort": "medium"}}) == []
+    whole = {"effort": "max", "format": {"type": "json_schema", "schema": {}}}
+    assert validate_anthropic({**body, "output_config": whole}) == []
+
+
+def test_an_anthropic_output_config_refuses_an_effort_outside_the_ladder() -> None:
+    body = {"model": "claude", "max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]}
+    problems = validate_anthropic({**body, "output_config": {"effort": "bogus"}})
+    assert len(problems) == 1
+    assert "'bogus'" in problems[0]
+    for level in ("low", "medium", "high", "xhigh", "max"):
+        assert repr(level) in problems[0]
+
+
+def test_an_anthropic_output_config_refuses_unknown_and_malformed_shapes() -> None:
+    body = {"model": "claude", "max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]}
+    assert validate_anthropic({**body, "output_config": {"surprise": True}}) == [
+        "output_config.surprise: Extra inputs are not permitted"
+    ]
+    assert validate_anthropic({**body, "output_config": {"format": {"type": "json_schema"}}}) == [
+        "output_config.format.schema: Field required"
+    ]
 
 
 def test_aliases_take_both_spellings_and_report_the_canonical_path() -> None:

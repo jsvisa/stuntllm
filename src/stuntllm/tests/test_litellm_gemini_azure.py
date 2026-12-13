@@ -1,10 +1,13 @@
 """LiteLLM's Gemini and Azure adapters: what they send upstream and what the client gets.
 
 Pinned on LiteLLM 1.113.2. The Gemini pins hold the adapter's `api_base` composition, which
-differs from every other provider's: the version segment is the caller's to include.
+differs from every other provider's: the version segment is the caller's to include. The
+Vertex pins show the other Google route and hold it offline (see the section comment).
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 import pytest
 
@@ -12,6 +15,7 @@ from stuntllm.tests.litellm_compat import (
     AZURE,
     GEMINI,
     GEMINI_NO_VERSION,
+    args,
     chat,
     configure,
     litellm,
@@ -212,3 +216,155 @@ def test_azure_params_reach_upstream_verbatim(
     travel unchanged (LiteLLM 1.113.2)."""
     chat(server_url, AZURE, **kwargs)
     assert upstream(registry_server, "deployments")[key] == expected
+
+
+# --- Vertex AI, offline ---
+#
+# The Vertex adapter authenticates with a google-auth refresh against Google's OAuth
+# endpoint before it sends anything. The tests hand it `authorized_user` credentials
+# whose `token_uri` points at the mock, and patch `VertexBase.refresh_auth` — the
+# adapter's own seam for that refresh — to set a static token instead. A call then
+# reaches the mock and nothing else; a version that starts refreshing for real again
+# lands its token POST on the mock too and fails here, not on the network.
+
+
+VERTEX = {
+    "model": "vertex_ai/gemini-2.0-flash",
+    "api_base": "{url}",
+    "vertex_project": "stuntllm-tests",
+    "vertex_location": "us-central1",
+}
+"""The Vertex arguments, with the credentials JSON `vertex_args` adds per call: the
+`{url}` in `token_uri` is the mock's, so an actual refresh would land there."""
+
+
+def vertex_args(url: str, **over: Any) -> dict[str, Any]:
+    """One Vertex call's arguments: the provider's, credentials included."""
+    return args(
+        VERTEX,
+        url,
+        vertex_credentials={
+            "type": "authorized_user",
+            "client_id": "stuntllm-tests.apps.googleusercontent.com",
+            "client_secret": "stuntllm-tests-secret",
+            "refresh_token": "stuntllm-tests-refresh-token",
+            "token_uri": f"{url}/token",
+        },
+        **over,
+    )
+
+
+def static_vertex_token(monkeypatch: Any) -> None:
+    """Stand in for the OAuth refresh: the credentials leave with a static token."""
+    from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
+
+    def refresh(self: Any, credentials: Any) -> None:
+        credentials.token = "stuntllm-fake-token"
+
+    monkeypatch.setattr(VertexBase, "refresh_auth", refresh)
+
+
+def test_a_vertex_call_reaches_the_publisher_route(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """The project and location travel in the path, the publisher before the model —
+    the full Vertex route, composed by the adapter (LiteLLM 1.113.2, and identical on
+    the 1.108 LTS line)."""
+    static_vertex_token(monkeypatch)
+    answer = chat(server_url, vertex_args(server_url))
+    assert answer.choices[0].message.content == "ok"
+    assert upstream_path(registry_server, "generateContent").endswith(
+        "/v1/projects/stuntllm-tests/locations/us-central1"
+        "/publishers/google/models/gemini-2.0-flash:generateContent"
+    )
+
+
+def test_vertex_refuses_store_and_prompt_cache_key_until_dropped(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """Vertex takes neither OpenAI's `store` nor its `prompt_cache_key`: the gateway
+    refuses in place, none of the request leaving, until `additional_drop_params` names
+    them (LiteLLM 1.113.2, and identical on the 1.108 LTS line)."""
+    static_vertex_token(monkeypatch)
+    provider = vertex_args(server_url)
+    for kwargs in ({"store": False}, {"prompt_cache_key": "cache-k1"}):
+        with pytest.raises(litellm.UnsupportedParamsError) as raised:
+            chat(server_url, provider, **kwargs)
+        assert next(iter(kwargs)) in str(raised.value)
+        assert registry_server.requests() == []
+    chat(
+        server_url,
+        provider,
+        store=False,
+        prompt_cache_key="cache-k1",
+        additional_drop_params=["store", "prompt_cache_key"],
+    )
+    body = upstream(registry_server, "generateContent")
+    assert "store" not in body
+    assert "prompt_cache_key" not in body
+
+
+def test_the_vertex_responses_route_drops_store_but_keeps_the_cache_key_refusal(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """On the Responses route Vertex silently leaves `store` behind — no refusal, no
+    field — while `prompt_cache_key` keeps its refusal (LiteLLM 1.113.2, and identical
+    on the 1.108 LTS line)."""
+    static_vertex_token(monkeypatch)
+    litellm.responses(timeout=30, input="hi", store=False, **vertex_args(server_url))
+    assert "store" not in upstream(registry_server, "generateContent")
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        litellm.responses(
+            timeout=30, input="hi", prompt_cache_key="cache-k1", **vertex_args(server_url)
+        )
+    assert "prompt_cache_key" in str(raised.value)
+
+
+# --- Azure's reasoning switch and allow-list ---
+#
+# Observed on LiteLLM 1.113.2 and, identical, on the 1.108 LTS line.
+
+
+DEEPSEEK_R1 = {"model": "azure/DeepSeek-R1", "api_base": "{url}", "api_key": "x"}
+"""A vendor deployment behind Azure's OpenAI route: the route speaks OpenAI, the model
+behind the deployment name decides what the parameters mean."""
+
+
+def test_azure_refuses_reasoning_effort_for_a_deployment_that_takes_none(
+    server_url, registry_server
+) -> None:
+    """`reasoning_effort` is judged per deployment, not per route: a non-OpenAI model on
+    Azure's OpenAI route is refused in place, none of the request leaving — until the
+    caller allow-lists the name, and then it rides (LiteLLM 1.113.2)."""
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        chat(server_url, DEEPSEEK_R1, reasoning_effort="low")
+    assert "reasoning_effort" in str(raised.value)
+    assert registry_server.requests() == []
+    chat(
+        server_url, DEEPSEEK_R1, reasoning_effort="low", allowed_openai_params=["reasoning_effort"]
+    )
+    assert upstream(registry_server, "deployments")["reasoning_effort"] == "low"
+
+
+def test_an_allow_listed_thinking_meets_the_sdk_own_signature(server_url, registry_server) -> None:
+    """The allow-list opens only the gateway's own check: the typed Azure SDK call behind
+    it takes `thinking` for no model at all and refuses the kwarg before any bytes fly —
+    a wall the gateway cannot open for the caller (LiteLLM 1.113.2)."""
+    with pytest.raises(litellm.APIError) as raised:
+        chat(
+            server_url,
+            DEEPSEEK_R1,
+            thinking={"type": "enabled"},
+            allowed_openai_params=["thinking"],
+        )
+    assert "'thinking'" in str(raised.value)
+    assert registry_server.requests() == []
+
+
+def test_azure_carries_store_and_drops_it_when_told(server_url, registry_server) -> None:
+    """Azure's route is OpenAI's, so `store` rides verbatim; `additional_drop_params`
+    keeps it behind when the caller says so (LiteLLM 1.113.2)."""
+    chat(server_url, DEEPSEEK_R1, store=False)
+    assert upstream(registry_server, "deployments")["store"] is False
+    chat(server_url, DEEPSEEK_R1, store=False, additional_drop_params=["store"])
+    assert "store" not in upstream(registry_server, "deployments")

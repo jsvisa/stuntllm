@@ -665,11 +665,12 @@ documented design of LiteLLM's is to send parameters it does not recognize into 
 verbatim, which api.openai.com refuses; the pin now holds the refusal, the gateway's cue to
 filter (`drop_params`, `extra_body.allowed_openai_params`). And the sweep found the schema's
 own gaps: four real OpenAI request fields (`modalities`, `prediction`, `web_search_options`,
-`prompt_cache_key`) and Anthropic's `service_tier` passed through by LiteLLM were missing
-from these schemas, and a mock that answers any body had been refusing requests the real
-vendors take. `tools/spec_sweep.py` is that sweep: every legal field of every schema, one at
-a time, through a LiteLLM version, each classified — mapped, mis-mapped, silently dropped,
-passed through, or refused before sending.
+`prompt_cache_key`) and Anthropic's `service_tier` and `output_config` (the per-message
+effort object) passed through by LiteLLM were missing from these schemas, and a mock that
+answers any body had been refusing requests the real vendors take. `tools/spec_sweep.py` is
+that sweep: every legal field of every schema, one at a time, through a LiteLLM version,
+each classified — mapped, mis-mapped, silently dropped, passed through, or refused before
+sending.
 
 The schemas are honest about their limits: `anything()` marks a member named but not yet
 constrained, the Azure chat body may omit `model` (the deployment names it in the path),
@@ -817,6 +818,17 @@ gateway sends upstream — read back from the request log — and what it hands 
 pin was observed on the LiteLLM version named in the module's docstring; a test that fails
 after an upgrade says the gateway changed, and its comment says which side of the change is
 which. The tests skip when LiteLLM is not installed.
+
+A group of pins holds the gateway's parameter judgment: which parameters it refuses per
+provider, which an allow-list (`allowed_openai_params`) or a cost-map capability flag
+(`supports_reasoning`, `supports_adaptive_thinking`) opens, and which
+`additional_drop_params` keeps behind — including the asymmetries: a parameter refused on
+one route and silently dropped on another, and the native Messages route stripping
+adaptive `thinking` and `output_config.effort` without a word for a model the cost map
+does not vouch for, where the Chat Completions route refuses them. The Vertex pins run
+offline: the adapter's google-auth refresh is stood in for at its own seam, and the
+credentials' `token_uri` points at the mock, so a version that starts refreshing for real
+fails in the test rather than reaching the network.
 
 ### The LiteLLM version matrix
 
