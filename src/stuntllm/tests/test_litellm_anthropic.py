@@ -538,21 +538,24 @@ def test_store_and_prompt_cache_key_are_refused_and_can_be_dropped(
     `drop_params` off the gateway refuses in place, none of the request leaving; named
     in `additional_drop_params` they stay behind and the call goes out (LiteLLM 1.113.2,
     and identical on the 1.108 LTS line)."""
-    for kwargs in ({"store": False}, {"prompt_cache_key": "cache-k1"}):
-        with pytest.raises(litellm.UnsupportedParamsError) as raised:
-            chat(server_url, ANTHROPIC, **kwargs)
-        assert next(iter(kwargs)) in str(raised.value)
-        assert registry_server.requests() == []
-    chat(
-        server_url,
-        ANTHROPIC,
-        store=False,
-        prompt_cache_key="cache-k1",
-        additional_drop_params=["store", "prompt_cache_key"],
-    )
-    body = upstream(registry_server, "messages")
-    assert "store" not in body
-    assert "prompt_cache_key" not in body
+    unmapped = {**ANTHROPIC, "model": "anthropic/custom-unmapped"}
+    for provider in (ANTHROPIC, unmapped):
+        for kwargs in ({"store": False}, {"prompt_cache_key": "cache-k1"}):
+            with pytest.raises(litellm.UnsupportedParamsError) as raised:
+                chat(server_url, provider, **kwargs)
+            assert next(iter(kwargs)) in str(raised.value)
+    assert registry_server.requests() == []
+    for provider in (ANTHROPIC, unmapped):
+        chat(
+            server_url,
+            provider,
+            store=False,
+            prompt_cache_key="cache-k1",
+            additional_drop_params=["store", "prompt_cache_key"],
+        )
+        body = upstream(registry_server, "messages")
+        assert "store" not in body
+        assert "prompt_cache_key" not in body
 
 
 def test_the_responses_route_drops_store_but_keeps_the_cache_key_refusal(
