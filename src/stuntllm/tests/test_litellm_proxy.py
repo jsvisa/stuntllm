@@ -27,9 +27,10 @@ KEY = "sk-proxy-test-key"
 def test_a_call_without_a_key_is_an_auth_error(proxy) -> None:
     """The auth layer answers before any routing. From LiteLLM 1.110 it is a clean 401 of
     the `auth_error` type, whatever the deployment behind it would have said. On the 1.108
-    line — turnstile's fleet — the same request crashes the auth layer into a bare 500:
-    the version comparison below keeps both columns honest, and an upgrade across the
-    boundary shows here (observed on 1.108.30 and 1.113.2)."""
+    line — the long-term-support line older fleets still run — the same request crashes
+    the auth layer into a bare 500: the version comparison below keeps both columns
+    honest, and an upgrade across the boundary shows here (observed on 1.108.30 and
+    1.113.2)."""
     answer = proxy.post(
         "/v1/chat/completions",
         key=None,

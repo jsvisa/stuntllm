@@ -6,6 +6,8 @@ gateway also serves to every OpenAI-compatible provider.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from stuntllm.tests.litellm_compat import (
@@ -268,6 +270,120 @@ def test_an_o_series_model_rejects_temperature(server_url, registry_server) -> N
     with pytest.raises(litellm.UnsupportedParamsError):
         chat(server_url, O_SERIES, temperature=0.5)
     assert registry_server.requests() == []
+
+
+# --- reasoning and the allow-list ---
+#
+# Observed on LiteLLM 1.113.2 and, identical, on the 1.108 LTS line.
+
+
+DEEPSEEK = {"model": "openai/custom-reasoner", "api_base": "{url}/deepseek/v1", "api_key": "x"}
+"""An OpenAI-compatible vendor that does take `thinking`: the mock's DeepSeek profile
+route, reading the same wire OpenAI does plus the vendor's reasoning switch."""
+
+RESPONDER_COST = {
+    "max_tokens": 8192,
+    "input_cost_per_token": 0.0,
+    "output_cost_per_token": 0.0,
+    "litellm_provider": "openai",
+    "mode": "chat",
+}
+"""The cost-map entry a Responses-route model needs before the gateway judges it: an
+entry missing `supports_reasoning` refuses the effort, an absent entry gates nothing."""
+
+
+def responses(url: str, **over: Any) -> Any:
+    """One Responses-API call for an `openai/` model on the mock."""
+    return litellm.responses(
+        timeout=30,
+        input="hi",
+        model="openai/custom-responder",
+        api_base=f"{url}/v1",
+        api_key="x",
+        **over,
+    )
+
+
+def test_thinking_is_refused_until_the_caller_allow_lists_it(server_url, registry_server) -> None:
+    """`thinking` is no Chat Completions parameter, so the gateway refuses it in place —
+    no request leaves, and the refusal names the escape hatch, `allowed_openai_params`.
+    Named, the parameter rides to the one vendor on the wire that accepts it
+    (LiteLLM 1.113.2)."""
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        chat(server_url, DEEPSEEK, thinking={"type": "enabled"})
+    assert "allowed_openai_params" in str(raised.value)
+    assert registry_server.requests() == []
+    answer = chat(
+        server_url, DEEPSEEK, thinking={"type": "enabled"}, allowed_openai_params=["thinking"]
+    )
+    assert answer.choices[0].message.content == "ok"
+    assert upstream(registry_server, "deepseek")["thinking"] == {"type": "enabled"}
+
+
+def test_the_responses_route_gates_reasoning_on_the_cost_map(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """On the Responses route `reasoning.effort` needs a cost-map entry that advertises
+    `supports_reasoning`: a model the map knows without the flag is refused with none of
+    the request leaving, one the map does not know at all gates nothing, and
+    `allowed_openai_params` overrides the map's verdict (LiteLLM 1.113.2)."""
+    responses(server_url, reasoning={"effort": "low"})
+    assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
+
+    monkeypatch.setitem(litellm.model_cost, "custom-responder", dict(RESPONDER_COST))
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        responses(server_url, reasoning={"effort": "low"})
+    assert "supports_reasoning" in str(raised.value)
+    assert len(registry_server.requests()) == 1  # only the first call's
+
+    monkeypatch.setitem(
+        litellm.model_cost, "custom-responder", {**RESPONDER_COST, "supports_reasoning": True}
+    )
+    responses(server_url, reasoning={"effort": "low"})
+    assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
+    responses(server_url, reasoning={"effort": "low"}, allowed_openai_params=["reasoning"])
+    assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
+
+
+def test_a_router_deployment_declares_reasoning_in_model_info(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """A `Router` deployment carries the same judgment in its own `model_info`: without
+    `supports_reasoning` the effort is refused, with it the call goes out. The Router
+    registers its deployments in the cost map, so the test removes what it added
+    (LiteLLM 1.113.2)."""
+    deployment = {
+        "model_name": "responder",
+        "litellm_params": {
+            "model": "openai/custom-responder",
+            "api_base": f"{server_url}/v1",
+            "api_key": "x",
+        },
+    }
+    known = set(litellm.model_cost)
+    try:
+        gated = litellm.Router(model_list=[deployment])
+        with pytest.raises(litellm.UnsupportedParamsError):
+            gated.responses(model="responder", input="hi", reasoning={"effort": "low"}, timeout=30)
+        allowed = litellm.Router(
+            model_list=[{**deployment, "model_info": {"supports_reasoning": True}}]
+        )
+        allowed.responses(model="responder", input="hi", reasoning={"effort": "low"}, timeout=30)
+    finally:
+        for name in set(litellm.model_cost) - known:
+            litellm.model_cost.pop(name, None)
+    assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
+
+
+def test_the_responses_route_carries_store_and_prompt_cache_key_ungated(
+    server_url, registry_server
+) -> None:
+    """`store` and `prompt_cache_key` are no reasoning: on the Responses route they ride
+    for a model the map says nothing about (LiteLLM 1.113.2)."""
+    responses(server_url, store=False, prompt_cache_key="cache-k1")
+    body = upstream(registry_server, "responses")
+    assert body["store"] is False
+    assert body["prompt_cache_key"] == "cache-k1"
 
 
 @pytest.mark.parametrize(

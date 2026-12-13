@@ -155,6 +155,18 @@ OUTPUT_FORMAT = mapping(
 """Structured outputs: the JSON schema an answer must satisfy, `{type, schema}` flat —
 not OpenAI's nested `json_schema: {name, schema}` wrapper a gateway might carry over."""
 
+OUTPUT_CONFIG = mapping(
+    {
+        "effort": string(enum=("low", "medium", "high", "xhigh", "max")),
+        "format": OUTPUT_FORMAT,
+    },
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""Per-message effort: how hard the model works on this one answer, with structured
+outputs riding beside it as `format`. The ladder is Anthropic's own, low through max;
+whether a model takes the field at all is the model's business, as with every field here."""
+
 REQUEST = (
     mapping(
         {
@@ -173,6 +185,7 @@ REQUEST = (
             "tools": array(TOOL),
             "tool_choice": TOOL_CHOICE,
             "output_format": OUTPUT_FORMAT,
+            "output_config": OUTPUT_CONFIG,
         },
         required=("model", "max_tokens", "messages"),
         unknown=UNKNOWN,
