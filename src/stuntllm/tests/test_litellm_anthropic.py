@@ -360,9 +360,11 @@ def test_fault_statuses_map_to_internal_server_error(
 #
 # `thinking.type="adaptive"` and `output_config.effort` are the same dial named twice:
 # the adaptive call is what a model that thinks on its own terms takes, the effort object
-# what Anthropic's newer reference spells. The gateway judges the first against the cost
-# map and carries the second verbatim. Observed on LiteLLM 1.113.2 and, identical, on the
-# 1.108 LTS line.
+# what Anthropic's newer reference spells. The Chat Completions route judges the first
+# against the cost map and carries the second verbatim; the native Messages route gates
+# both by the same capability, stripping them silently for a model the map does not vouch
+# for and translating both for a merely reasoning-capable one. Observed on LiteLLM
+# 1.113.2 and, identical, on the 1.108 LTS line.
 
 
 def test_adaptive_thinking_needs_a_model_the_map_vouches_for(server_url, registry_server) -> None:
@@ -461,6 +463,61 @@ def test_the_native_route_translates_for_a_legacy_model_too(
     }
 
 
+def test_the_native_route_strips_the_dial_for_a_model_the_map_does_not_vouch_for(
+    server_url, registry_server
+) -> None:
+    """A model the map does not vouch for loses both spellings of the dial without a
+    word: the call succeeds, and the body reaching Anthropic carries neither the
+    adaptive `thinking` nor the effort object — alone or together — where the Chat
+    Completions route refuses the same call. Only the adaptive spelling is gated: the
+    classic `enabled` with an explicit budget rides untouched (LiteLLM 1.113.2, and
+    identical on the 1.108 LTS line)."""
+    native(
+        server_url,
+        model="custom-unmapped",
+        max_tokens=2048,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "medium"},
+    )
+    body = upstream(registry_server, "messages")
+    assert "thinking" not in body
+    assert "output_config" not in body
+    native(server_url, model="custom-unmapped", max_tokens=2048, thinking={"type": "adaptive"})
+    assert "thinking" not in upstream(registry_server, "messages")
+    native(server_url, model="custom-unmapped", max_tokens=2048, output_config={"effort": "medium"})
+    body = upstream(registry_server, "messages")
+    assert "output_config" not in body
+    assert "thinking" not in body
+    budget = {"type": "enabled", "budget_tokens": 1024}
+    native(server_url, model="custom-unmapped", max_tokens=2048, thinking=budget)
+    assert upstream(registry_server, "messages")["thinking"] == budget
+
+
+def test_the_native_route_translates_the_effort_object_for_a_legacy_model_too(
+    server_url, registry_server, monkeypatch
+) -> None:
+    """The effort object is a spelling of the dial, and on the native route the same
+    translation catches it: a model vouched only as reasoning-capable gets `enabled`
+    with the whole budget but one token and no `output_config` — where the Chat
+    Completions route carries the object verbatim. Both spellings together translate
+    once, not twice (LiteLLM 1.113.2, and identical on the 1.108 LTS line)."""
+    register(monkeypatch, "custom-legacy", supports_reasoning=True)
+    native(server_url, model="custom-legacy", max_tokens=2048, output_config={"effort": "medium"})
+    body = upstream(registry_server, "messages")
+    assert body["thinking"] == {"type": "enabled", "budget_tokens": 2047}
+    assert "output_config" not in body
+    native(
+        server_url,
+        model="custom-legacy",
+        max_tokens=2048,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "medium"},
+    )
+    body = upstream(registry_server, "messages")
+    assert body["thinking"] == {"type": "enabled", "budget_tokens": 2047}
+    assert "output_config" not in body
+
+
 def test_the_native_route_checks_no_effort_ladder(server_url, registry_server, monkeypatch) -> None:
     """The native route skips the gateway's effort check: a name outside the ladder rides
     to Anthropic, whose request schema refuses it — here the mock's, in Anthropic's own
@@ -473,17 +530,50 @@ def test_the_native_route_checks_no_effort_ladder(server_url, registry_server, m
     assert "effort" in str(raised.value)
 
 
-def test_the_responses_route_drops_store(server_url, registry_server) -> None:
-    """Anthropic's Messages API takes no `store`: on the Responses route the gateway
-    neither refuses nor carries it — the field silently stays behind, telling the caller
-    nothing (LiteLLM 1.113.2)."""
+def test_store_and_prompt_cache_key_are_refused_and_can_be_dropped(
+    server_url, registry_server
+) -> None:
+    """Anthropic's Messages route takes neither OpenAI's `store` nor its
+    `prompt_cache_key`, on the known model and on one the map does not know alike: with
+    `drop_params` off the gateway refuses in place, none of the request leaving; named
+    in `additional_drop_params` they stay behind and the call goes out (LiteLLM 1.113.2,
+    and identical on the 1.108 LTS line)."""
+    for kwargs in ({"store": False}, {"prompt_cache_key": "cache-k1"}):
+        with pytest.raises(litellm.UnsupportedParamsError) as raised:
+            chat(server_url, ANTHROPIC, **kwargs)
+        assert next(iter(kwargs)) in str(raised.value)
+        assert registry_server.requests() == []
+    chat(
+        server_url,
+        ANTHROPIC,
+        store=False,
+        prompt_cache_key="cache-k1",
+        additional_drop_params=["store", "prompt_cache_key"],
+    )
+    body = upstream(registry_server, "messages")
+    assert "store" not in body
+    assert "prompt_cache_key" not in body
+
+
+def test_the_responses_route_drops_store_but_keeps_the_cache_key_refusal(
+    server_url, registry_server
+) -> None:
+    """On the Responses route the Messages adapter silently leaves `store` behind — no
+    refusal, no field, no word to the caller — while `prompt_cache_key` keeps its
+    refusal until `additional_drop_params` names it (LiteLLM 1.113.2, and identical on
+    the 1.108 LTS line)."""
     litellm.responses(timeout=30, input="hi", store=False, **args(ANTHROPIC, server_url))
     assert "store" not in upstream(registry_server, "messages")
+    with pytest.raises(litellm.UnsupportedParamsError) as raised:
+        litellm.responses(
+            timeout=30, input="hi", prompt_cache_key="cache-k1", **args(ANTHROPIC, server_url)
+        )
+    assert "prompt_cache_key" in str(raised.value)
     litellm.responses(
         timeout=30,
         input="hi",
-        store=False,
-        additional_drop_params=["store"],
+        prompt_cache_key="cache-k1",
+        additional_drop_params=["prompt_cache_key"],
         **args(ANTHROPIC, server_url),
     )
-    assert "store" not in upstream(registry_server, "messages")
+    assert "prompt_cache_key" not in upstream(registry_server, "messages")

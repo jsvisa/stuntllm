@@ -823,10 +823,12 @@ A group of pins holds the gateway's parameter judgment: which parameters it refu
 provider, which an allow-list (`allowed_openai_params`) or a cost-map capability flag
 (`supports_reasoning`, `supports_adaptive_thinking`) opens, and which
 `additional_drop_params` keeps behind — including the asymmetries: a parameter refused on
-one route and silently dropped on another. The Vertex pins run offline: the adapter's
-google-auth refresh is stood in for at its own seam, and the credentials' `token_uri`
-points at the mock, so a version that starts refreshing for real fails in the test rather
-than reaching the network.
+one route and silently dropped on another, and the native Messages route stripping
+adaptive `thinking` and `output_config.effort` without a word for a model the cost map
+does not vouch for, where the Chat Completions route refuses them. The Vertex pins run
+offline: the adapter's google-auth refresh is stood in for at its own seam, and the
+credentials' `token_uri` points at the mock, so a version that starts refreshing for real
+fails in the test rather than reaching the network.
 
 ### The LiteLLM version matrix
 
