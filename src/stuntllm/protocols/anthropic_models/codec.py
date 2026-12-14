@@ -70,6 +70,9 @@ class AnthropicModelsCodec(Codec):
     ) -> Response:
         return answers.error_response(kind, message, status, retry_after, request_id=token_hex())
 
+    def not_found(self, message: str) -> Response:
+        return answers.missing(message, request_id=token_hex())
+
 
 def model_object(model: str, created_at: int) -> dict[str, str]:
     """One Model object, Anthropic's fields, `created_at` the answer's moment as the wall

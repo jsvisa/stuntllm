@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote
 
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
@@ -43,7 +43,7 @@ from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, refuse_spec
 from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
-from stuntllm.vendors.models import Vendors
+from stuntllm.vendors.models import Provider, ProviderError, Refused, Vendors
 
 logger = logging.getLogger("stuntllm")
 
@@ -244,6 +244,16 @@ def path_segments(path: str) -> tuple[str, ...]:
     return tuple(segment for segment in path.split("/") if segment)
 
 
+def raw_segments(raw: bytes) -> tuple[str, ...]:
+    """The segments of a path as the client wrote it, each decoded on its own.
+
+    A `/` the client sent percent-encoded stays inside its segment: a model id that is an
+    ARN, with slashes of its own, is one segment then, as the client meant it. A path
+    decoded whole would split it, and take the tail of it for the route.
+    """
+    return tuple(unquote(part) for part in raw.decode("latin-1").split("/") if part)
+
+
 @dataclass
 class _Outcome:
     """What the request asked, kept until its entry in the log can be completed."""
@@ -281,17 +291,25 @@ class Stuntllm:
         self.access_log = access_log
         # Checked here, where they are given, and not by the first request that lacks a key.
         self.defaults = parse_defaults(defaults) if defaults else None
-        # The vendors the configuration declares; none declared, and nothing below changes.
-        self.vendors = vendors if vendors is not None else Vendors()
-        if self.vendors.declared:
-            problem = self.vendors.served_by(tuple(codec.name for codec in self.codecs))
-            if problem is not None:
-                raise ValueError(problem)
         for codec in self.codecs:
             codec.defaults = self.defaults
         self.routes: tuple[tuple[Codec, Route], ...] = tuple(
             (codec, route) for codec in self.codecs for route in codec.routes()
         )
+        # The vendors the configuration declares; none declared, and nothing below changes.
+        self.vendors = vendors if vendors is not None else Vendors()
+        if self.vendors.declared:
+            served = tuple(codec.name for codec in self.codecs)
+            paths = tuple(route.path for _, route in self.routes)
+            problem = self.vendors.served_by(served) or self.vendors.shadowed_by(paths)
+            if problem is not None:
+                raise ProviderError(problem)
+        # An entry of the log then names the provider that answered it.
+        self.recorder.standing_in = self.vendors.declared
+        if self.vendors.declared:
+            problem = self.vendors.shadowed_by(tuple(route.path for _, route in self.routes))
+            if problem is not None:
+                raise ValueError(problem)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         kind = scope["type"]
@@ -314,13 +332,15 @@ class Stuntllm:
             return
         connection = AsgiConnection(send, receive)
         headers = _headers(scope)
-        routed = self.route(method, path, headers)
+        routed = self.route(method, path, headers, raw_path=scope.get("raw_path"))
         body = await self._read_body(request)
         codec = routed.codec if routed is not None and routed.method_allowed else None
+        label = "" if routed is None else routed.label
+        provider = self._provider_of(label)
         arrival = self.recorder.start(
             method=method,
             path=path,
-            label="" if routed is None else routed.label,
+            label=label,
             protocol="" if codec is None else codec.name,
             headers=headers,
             body=body or b"",
@@ -338,7 +358,7 @@ class Stuntllm:
                 status = await _reject(
                     send,
                     404,
-                    f"No route for {method} {path}.",
+                    f"No route for {method} {path}.{self._unprefixed(routed)}",
                     routes=self._routes(),
                     ending=ending,
                 )
@@ -379,9 +399,42 @@ class Stuntllm:
             resolved=outcome.resolved,
             status=status,
             usage=outcome.usage,
+            provider=provider,
         )
         if self.access_log:
             logger.info("%s %s -> %s", method, path, status or "dropped")
+
+    def _provider_of(self, label: str) -> str | None:
+        """The name of the declared provider a label reaches, or None: under none, or when
+        none is declared."""
+        provider = self.vendors.named(label) if self.vendors.declared else None
+        return None if provider is None else provider.name
+
+    def _unprefixed(self, routed: Routed | None) -> str:
+        """What a 404 for an unknown route adds when providers are declared: the prefixes
+        there are and, when a route matched, that the request's label reached none of them."""
+        if not self.vendors.declared:
+            return ""
+        if routed is not None and self.vendors.named(routed.label) is not None:
+            return ""
+        prefixes = sorted(provider.prefix for provider in self.vendors.providers)
+        if len(prefixes) > 2:
+            listed = ", ".join(prefixes[:-1]) + f" and {prefixes[-1]}"
+        else:
+            listed = " and ".join(prefixes)
+        if routed is None:
+            return f" The declared provider prefixes are {listed}."
+        return (
+            f" No provider is declared for the prefix {routed.label!r}: the declared prefixes "
+            f"are {listed}."
+        )
+
+    def _reaches(self, routed: Routed) -> bool:
+        """Whether a declared provider answers a request under this label on this protocol.
+        With none declared, every request reaches the mock itself."""
+        if not self.vendors.declared:
+            return True
+        return not isinstance(self.vendors.admit(routed.label, routed.codec.name), Refused)
 
     # --- a WebSocket conversation ---
 
@@ -390,14 +443,18 @@ class Stuntllm:
 
         The handshake is the first request, and every event the client sends is another: the
         same directive is looked for, the same plan is built, and the answer goes out as
-        events with the plan's fault applied. A path no socket route serves is refused.
+        events with the plan's fault applied. A path no socket route serves is refused, and
+        so is one a declared provider does not serve.
         """
         path = scope.get("path", "")
         headers = _headers(scope)
-        routed = self.route("GET", path, headers)
+        routed = self.route("GET", path, headers, raw_path=scope.get("raw_path"))
         codec = (
             routed.codec
-            if routed is not None and routed.method_allowed and routed.route.socket
+            if routed is not None
+            and routed.method_allowed
+            and routed.route.socket
+            and self._reaches(routed)
             else None
         )
         channel = websocket.Channel(receive, send)
@@ -490,6 +547,7 @@ class Stuntllm:
                 resolved=outcome.resolved,
                 status=status,
                 usage=outcome.usage,
+                provider=self._provider_of(routed.label),
             )
         if self.access_log:
             logger.info("%s %s -> %s", incoming.method, path, status or "dropped")
@@ -518,18 +576,33 @@ class Stuntllm:
     ) -> tuple[int, _Outcome]:
         """Answer one request, over HTTP or as the events of a socket conversation.
 
-        The codec parses it, `core` finds the directive and builds the plan, and the answer
+        The declared providers are consulted first: the one the label reaches has to serve
+        the protocol the request is written in, and to know the model the request names. The
+        codec then parses it, `core` finds the directive and builds the plan, and the answer
         goes back through the codec with the plan's fault applied.
         """
         codec = routed.codec
+        outcome = _Outcome()
+        provider: Provider | None = None
+        if self.vendors.declared:
+            # The provider the label reaches has to serve the protocol the request is
+            # written in, and that is known before its body is read.
+            reached = self.vendors.admit(routed.label, codec.name)
+            if isinstance(reached, Refused):
+                return await self._refuse(connection, codec, incoming, reached)
+            provider = reached
         try:
             _check_spec(codec, incoming)
             description = codec.parse(incoming)
         except RefusedError as refused:
-            response = codec.error(refused.kind, refused.message)
+            response = codec.refuses(incoming, refused.kind, refused.message)
             await connection.send(response)
-            return response.status, _Outcome()
+            return response.status, outcome
         outcome = _Outcome(model=description.model, stream=description.stream)
+        if provider is not None and self.vendors.declared:
+            served = self.vendors.model(provider, codec.name, description.model)
+            if isinstance(served, Refused):
+                return await self._refuse(connection, codec, incoming, served)
         try:
             resolved = resolve_directive(
                 body=description.body_markers,
@@ -539,7 +612,7 @@ class Stuntllm:
                 defaults=self.defaults,
             )
         except DirectiveError as exc:
-            response = codec.error(ErrorKind.INVALID_REQUEST, str(exc))
+            response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, str(exc))
             await connection.send(response)
             return response.status, outcome
         outcome.resolved = resolved
@@ -564,6 +637,23 @@ class Stuntllm:
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
         return status, outcome
 
+    async def _refuse(
+        self,
+        connection: AsgiConnection,
+        codec: Codec,
+        request: IncomingRequest,
+        refused: Refused,
+    ) -> tuple[int, _Outcome]:
+        """Answer a request that no declared provider answers, in the format of the protocol
+        it was written in: a 404, or the protocol's own answer to a model it does not know."""
+        response = (
+            codec.model_not_found(request, refused.message)
+            if refused.missing_model
+            else codec.not_found(refused.message)
+        )
+        await connection.send(response)
+        return response.status, _Outcome(model=refused.message if refused.missing_model else "")
+
     def _counted_usage(
         self, directive: Directive, description: RequestDescription, label: str
     ) -> Usage | None:
@@ -582,7 +672,11 @@ class Stuntllm:
         )
 
     def route(
-        self, method: str, path: str, headers: Sequence[tuple[str, str]] = ()
+        self,
+        method: str,
+        path: str,
+        headers: Sequence[tuple[str, str]] = (),
+        raw_path: bytes | None = None,
     ) -> Routed | None:
         """The route a path names, with any prefix in front of it.
 
@@ -591,8 +685,12 @@ class Stuntllm:
         Routes that still tie are told apart by the method, and then by what their codecs say
         of the request's headers. A route that fits but takes another method is returned with
         `method_allowed` False.
+
+        `raw_path` is the path as the client wrote it: its segments are matched decoded one
+        by one, so an encoded `/` inside one stays there. Without it the decoded `path` is
+        split.
         """
-        segments = path_segments(path)
+        segments = raw_segments(raw_path) if raw_path is not None else path_segments(path)
         best: Routed | None = None
         best_score = (-1, 0, 0)
         tied: list[Routed] = []

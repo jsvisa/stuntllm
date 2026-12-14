@@ -217,6 +217,39 @@ def test_a_request_is_admitted_by_its_label_its_protocol_and_its_model() -> None
     )
 
 
+def test_a_prefix_may_not_start_the_way_a_route_does() -> None:
+    """The longer route wins over a prefix, so a request meant for the provider would reach
+    that route with no label at all. It is said where the server is built, naming one route."""
+    routes = ("/v1/messages", "/openai/responses", "/openai/v1/{tail}")
+    assert Vendors().shadowed_by(routes) is None
+    assert Vendors(parse_providers({"anthropic": BEDROCK}, None)).shadowed_by(routes) is None
+    # A prefix of several segments is judged by its first.
+    clear = {"a": {"prefix": "team/openai", "protocols": ["x"]}}
+    assert Vendors(parse_providers(clear, None)).shadowed_by(routes) is None
+    shadowed = {"openai": {"prefix": "openai/team", "protocols": ["x"]}}
+    vendors = Vendors(parse_providers(shadowed, None))
+    # A route the whole of which the prefix is wins too.
+    assert vendors.shadowed_by(routes) == (
+        "[providers.openai]: prefix: 'openai' is how the route /openai/responses starts, and "
+        "a longer route wins over a prefix: name another"
+    )
+    one = Vendors(parse_providers({"v1": {"prefix": "v1", "protocols": ["x"]}}, None))
+    assert one.shadowed_by(routes) == (
+        "[providers.v1]: prefix: 'v1' is how the route /v1/messages starts, and a longer route "
+        "wins over a prefix: name another"
+    )
+
+
+def test_every_protocol_a_provider_serves_is_one_the_server_serves() -> None:
+    (provider,) = parse_providers({"bedrock": BEDROCK}, None)
+    vendors = Vendors((provider,))
+    assert vendors.served_by(("bedrock_converse", "bedrock_invoke")) is None
+    assert vendors.served_by(("bedrock_converse",)) == (
+        "[providers.bedrock]: protocols: no protocol is named 'bedrock_invoke' among those served"
+    )
+    assert Vendors().served_by(()) is None
+
+
 @pytest.mark.parametrize(
     ("providers", "problem"),
     [

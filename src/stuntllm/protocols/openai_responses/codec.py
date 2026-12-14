@@ -63,3 +63,6 @@ class OpenAIResponsesCodec(Codec):
             table=errors.RESPONSES_ERRORS,
             body_of=errors.responses_error_body,
         )
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        return errors.missing_model(model, request_id=token_hex())

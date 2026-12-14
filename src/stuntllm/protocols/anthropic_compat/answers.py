@@ -65,6 +65,12 @@ def not_found(what: str, request_id: str, *, type_: str = NOT_FOUND, status: int
     return error_of(type_, text, request_id=request_id, status=status)
 
 
+def missing(message: str, *, request_id: str) -> Response:
+    """The answer to a request for something a provider does not have, said in `message`: a
+    path or a protocol it does not serve, or a model it does not know. Anthropic's 404."""
+    return error_of(NOT_FOUND, message, request_id=request_id, status=404)
+
+
 def rfc3339(seconds: int) -> str:
     """A time in the format Anthropic writes: RFC 3339, to the millisecond, in UTC."""
     moment = datetime.fromtimestamp(seconds, UTC)

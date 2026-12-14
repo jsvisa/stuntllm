@@ -9,7 +9,7 @@ from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan, token_hex
 from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.response import Response
-from stuntllm.protocols.anthropic_compat import message
+from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
 from stuntllm.specs import anthropic_messages as messages_spec
@@ -83,6 +83,12 @@ class AnthropicMessagesCodec(Codec):
             headers,
             status if status is not None else default_status,
         )
+
+    def not_found(self, message: str) -> Response:
+        return answers.missing(message, request_id=token_hex())
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        return self.not_found(f"model: {model}")
 
     def _headers(self, request_id: str, *, stream: bool = False) -> list[tuple[str, str]]:
         headers: list[tuple[str, str]] = [("request-id", f"req_{request_id}")]

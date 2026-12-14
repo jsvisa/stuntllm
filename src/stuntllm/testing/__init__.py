@@ -29,9 +29,8 @@ import uvicorn
 from stuntllm.config import ConfigError, check_document
 from stuntllm.core.recorder import BODY_LIMIT, CAPACITY, Recorder
 from stuntllm.protocols.base import Codec
-from stuntllm.protocols.registry import default_codecs
 from stuntllm.server import Stuntllm, build_app
-from stuntllm.vendors.models import Vendors
+from stuntllm.vendors.models import ProviderError
 
 HOST = "127.0.0.1"
 """Where a mock in a test process listens: this machine's loopback, and nowhere else."""
@@ -214,23 +213,22 @@ def running(
         if value is not None
     }
     held = check_document(document, "running()")
-    vendors = held.get("vendors") or Vendors()
-    # Checked here, before anything listens: a provider serves protocols this mock has.
-    served = tuple(codec.name for codec in (codecs if codecs is not None else default_codecs()))
-    if vendors.declared and (problem := vendors.served_by(served)) is not None:
-        raise ConfigError("running()", problem)
-    app = build_app(
-        codecs,
-        recorder=Recorder(
-            enabled=log,
-            capacity=log_capacity,
-            body_limit=held["body_limit"],
-            log_file=held.get("log_file"),
-        ),
-        access_log=not quiet,
-        defaults=defaults,
-        vendors=vendors,
-    )
+    try:
+        app = build_app(
+            codecs,
+            recorder=Recorder(
+                enabled=log,
+                capacity=log_capacity,
+                body_limit=held["body_limit"],
+                log_file=held.get("log_file"),
+            ),
+            access_log=not quiet,
+            defaults=defaults,
+            vendors=held.get("vendors"),
+        )
+    except ProviderError as error:
+        # A provider the server cannot answer for is said where the mock is started.
+        raise ConfigError("running()", error.problem) from None
     return Running(app, log_level=log_level)
 
 

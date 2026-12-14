@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from stuntllm.protocols.base import Route
+from stuntllm.protocols.base import IncomingRequest, Route
 from stuntllm.protocols.gemini_compat.codec import GoogleCodec
 from stuntllm.protocols.gemini_compat.request import METHODS
 
@@ -36,4 +36,15 @@ class VertexAICodec(GoogleCodec):
             Route("POST", f"/{version}{path}", "vertex")
             for version in VERSIONS
             for path in (PUBLISHERS, ENDPOINT_PUBLISHERS)
+        )
+
+    def _missing_model(self, request: IncomingRequest, model: str) -> str:
+        """Vertex AI names the publisher model's whole resource."""
+        publishers = f"publishers/{request.params.get('publisher', '')}/models/{model}"
+        if "project" in request.params:
+            place = f"projects/{request.params['project']}/locations/{request.params['location']}/"
+            publishers = place + publishers
+        return (
+            f"Publisher Model `{publishers}` was not found or your project does not have "
+            "access to it."
         )

@@ -177,6 +177,16 @@ def test_a_bad_vendor_table_is_reported_where_the_mock_is_started() -> None:
     assert str(raised.value) == "running(): [providers.a]: prefix: Field required"
     with pytest.raises(ConfigError, match=r"no protocol is named 'nope'"):
         running(providers={"a": {"prefix": "a", "protocols": ["nope"]}})
+    # A codec the test did not hand the mock is not served either.
+    with pytest.raises(ConfigError, match=r"no protocol is named 'anthropic_messages'"):
+        running(
+            [EchoCodec()],
+            providers={"a": {"prefix": "a", "protocols": ["anthropic_messages"]}},
+        )
+    # A prefix a route would win over is refused the same way: asked under `v1`, the route
+    # `/v1/echo` would take the path whole and leave no label.
+    with pytest.raises(ConfigError, match=r"prefix: 'v1' is how the route /v1/echo starts"):
+        running([EchoCodec()], providers={"a": {"prefix": "v1", "protocols": ["echo"]}})
     with pytest.raises(ConfigError, match="body_limit: expected a whole number, 1 or more"):
         running(body_limit=0)
     with pytest.raises(ConfigError, match=r"\[usage\]: unknown key 'nope'"):

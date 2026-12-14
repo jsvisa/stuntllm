@@ -271,6 +271,33 @@ class Codec:
         """The protocol's status, headers and body for an error kind."""
         raise NotImplementedError
 
+    def refuses(
+        self, request: IncomingRequest, kind: ErrorKind, message: str | None = None
+    ) -> Response:
+        """How a request the server refuses is answered: its own `error`.
+
+        The server has the request in hand here and not when it calls `error`, so a codec
+        whose routes speak more than one vendor's error format picks the format by the
+        request. Every other codec answers as `error` does.
+        """
+        return self.error(kind, message)
+
+    def not_found(self, message: str) -> Response:
+        """The protocol's own answer to a request for something that is not there, said in
+        `message`: a path it does not serve, or one a provider declared in the configuration
+        does not.
+
+        The default is its refusal's format at 404, which is what OpenAI answers an unknown
+        path with. A vendor whose 404 has a type of its own overrides it.
+        """
+        return self.error(ErrorKind.INVALID_REQUEST, message, status=404)
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        """The protocol's own answer to a request for a model the provider does not know:
+        Anthropic's 404 `not_found_error`, OpenAI's 404 `model_not_found`, Bedrock's 400
+        `ValidationException`, and so on. The default is `not_found`, naming the model."""
+        return self.not_found(f"model: {model}")
+
     def open(self, request: IncomingRequest) -> object | None:
         """The state of one conversation on the codec's socket routes.
 

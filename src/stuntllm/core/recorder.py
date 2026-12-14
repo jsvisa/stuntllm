@@ -127,6 +127,9 @@ class Recorder:
             # so where the log is made, and not by the first request.
             with open(self.log_file, "a", encoding="utf-8"):
                 pass
+        self.standing_in = False
+        """Set by the server when the configuration declares providers: an entry then names
+        the provider that answered it."""
 
     def sent(self, arrival: Arrival) -> None:
         """Note that a request's answer is on its way out, just before its last bytes.
@@ -184,11 +187,14 @@ class Recorder:
         resolved: Resolved,
         status: int,
         usage: Usage | None,
+        provider: str | None = None,
     ) -> None:
         """Put the request in the log, with what was asked and what was answered.
 
         `status` is 0 when the connection went away before an answer, and `usage` is None
-        when nothing that carried usage was sent.
+        when nothing that carried usage was sent. `provider` is the name of the declared
+        provider the request reached, or None under none; an entry carries it when the server
+        stands in for vendors (`standing_in`).
         """
         with self._lock:
             self._sending.discard(arrival.id)
@@ -208,6 +214,8 @@ class Recorder:
                 "usage": None if usage is None else usage.to_json(),
             }
         )
+        if self.standing_in:
+            entry["provider"] = provider
         if self.enabled:
             with self._lock:
                 self._entries.append(entry)

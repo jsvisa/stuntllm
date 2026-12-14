@@ -146,6 +146,17 @@ class GoogleCodec(Codec):
     ) -> Response:
         return http.error_response(kind, message, status, retry_after)
 
+    def not_found(self, message: str) -> Response:
+        return http.not_found_response(message)
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        return http.not_found_response(self._missing_model(request, model))
+
+    def _missing_model(self, request: IncomingRequest, model: str) -> str:
+        """What the 404 says of a model the provider does not serve. Each API words it its
+        own way, so each codec says it."""
+        raise NotImplementedError
+
 
 def _wants_events(request: IncomingRequest) -> bool:
     """Whether `streamGenerateContent` asked for server-sent events with `alt=sse`."""

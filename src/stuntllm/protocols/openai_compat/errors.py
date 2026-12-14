@@ -54,6 +54,14 @@ ERROR_MESSAGES: dict[ErrorKind, str] = {
 
 Table = dict[ErrorKind, tuple[int, str, str | None, str | None]]
 
+MISSING_MODEL = "The model `{model}` does not exist or you do not have access to it."
+"""What OpenAI says of a model it does not serve, naming it between backticks."""
+
+MODEL_NOT_FOUND: Table = {
+    ErrorKind.INVALID_REQUEST: (404, "invalid_request_error", "model_not_found", None)
+}
+"""The answer to a request for such a model: a 404 whose code is `model_not_found`."""
+
 
 def error_body(
     kind: ErrorKind, message: str | None = None, *, table: Table = ERRORS
@@ -71,9 +79,11 @@ def error_body(
     }
 
 
-def responses_error_body(kind: ErrorKind, message: str | None = None) -> dict[str, Any]:
+def responses_error_body(
+    kind: ErrorKind, message: str | None = None, *, table: Table = RESPONSES_ERRORS
+) -> dict[str, Any]:
     """An error of the Responses API, whose fields come in its own order."""
-    error = error_body(kind, message, table=RESPONSES_ERRORS)["error"]
+    error = error_body(kind, message, table=table)["error"]
     return {
         "error": {
             "code": error["code"],
@@ -104,3 +114,16 @@ def error_response(
     return json_response(
         body_of(kind, message), sent, status if status is not None else table[kind][0]
     )
+
+
+def missing_model(model: str, *, request_id: str, responses: bool = False) -> Response:
+    """The answer to a request for a model the provider does not serve: a 404 whose code is
+    `model_not_found`, in Chat Completions' format or, with `responses`, in the Responses
+    API's, whose fields come in another order."""
+    text = MISSING_MODEL.format(model=model)
+    error = (
+        responses_error_body(ErrorKind.INVALID_REQUEST, text, table=MODEL_NOT_FOUND)
+        if responses
+        else error_body(ErrorKind.INVALID_REQUEST, text, table=MODEL_NOT_FOUND)
+    )
+    return json_response(error, response_headers(request_id), 404)

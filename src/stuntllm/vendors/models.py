@@ -30,6 +30,15 @@ class TableError(ValueError):
         self.problem = problem
 
 
+class ProviderError(ValueError):
+    """A declared provider the server cannot answer for: it serves a protocol this build does
+    not, or its prefix is how a route starts. `problem` names the provider's table."""
+
+    def __init__(self, problem: str) -> None:
+        super().__init__(problem)
+        self.problem = problem
+
+
 @dataclass(frozen=True)
 class UsageRule:
     """The keys a `[usage]` table holds. A key the table leaves out is None, and the table
@@ -226,4 +235,26 @@ class Vendors:
                         f"[providers.{provider.name}]: protocols: no protocol is named "
                         f"{protocol!r} among those served"
                     )
+        return None
+
+    def shadowed_by(self, routes: tuple[str, ...]) -> str | None:
+        """What is wrong with the providers' prefixes beside the routes the server serves, or
+        None. A prefix may not start the way a route does: the longer route would win over it,
+        and a request meant for the provider would reach the route with no label at all."""
+        for provider in self.providers:
+            first = provider.prefix.split("/")[0]
+            # A route the prefix starts, and a route the whole of which it is: each wins.
+            example = next(
+                (
+                    route
+                    for route in routes
+                    if route == f"/{first}" or route.startswith(f"/{first}/")
+                ),
+                None,
+            )
+            if example is not None:
+                return (
+                    f"[providers.{provider.name}]: prefix: {first!r} is how the route "
+                    f"{example} starts, and a longer route wins over a prefix: name another"
+                )
         return None

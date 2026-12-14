@@ -17,6 +17,7 @@ from typing import Any, Final
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import ResponsePlan, StopReason
 from stuntllm.core.response import Response
+from stuntllm.protocols.base import json_response
 
 REGION: Final = "East US"
 """A placeholder: where the resource is."""
@@ -91,6 +92,24 @@ MESSAGES: Final[dict[ErrorKind, str]] = {
 
 MISSING_API_VERSION_CODE: Final = "MissingApiVersionParameter"
 """The error code of a request whose URL names no `api-version`."""
+
+MISSING_DEPLOYMENT: Final[tuple[str, str]] = (
+    "DeploymentNotFound",
+    (
+        "The API deployment for this resource does not exist. If you created the deployment "
+        "within the last 5 minutes, please wait a moment and try again."
+    ),
+)
+"""`(code, message)` of the answer to a request for a deployment that is not there: a 404
+whose error has a code of its own and no type."""
+
+
+def missing_deployment(model: str, *, headers: Sequence[tuple[str, str]]) -> Response:
+    """The answer to a request for a deployment the resource does not have. `model` is the
+    deployment's name, which the mock keeps to itself: Azure's answer names none."""
+    code, text = MISSING_DEPLOYMENT
+    body: dict[str, Any] = {"error": {"code": code, "message": text, "param": None, "type": None}}
+    return json_response(body, (*error_headers(ErrorKind.INVALID_REQUEST, code), *headers), 404)
 
 
 def results_of(plan: ResponsePlan) -> dict[str, Any]:

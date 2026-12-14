@@ -30,6 +30,7 @@ from stuntllm.config import (
 from stuntllm.core.recorder import Recorder
 from stuntllm.presets import PRESETS
 from stuntllm.server import Stuntllm, build_app
+from stuntllm.vendors.models import ProviderError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -143,8 +144,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    except ValueError as error:
-        # A provider that serves a protocol this build does not.
+    except ProviderError as error:
+        # A provider the server cannot answer for: a protocol this build does not serve, or
+        # a prefix a route would win over.
         print(f"stuntllm: {error}", file=sys.stderr)
         return 2
     config = uvicorn.Config(

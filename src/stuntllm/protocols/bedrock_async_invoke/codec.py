@@ -165,6 +165,9 @@ class BedrockAsyncInvokeCodec(Codec):
     ) -> Response:
         return http.error_response(kind, message, status, retry_after)
 
+    def not_found(self, message: str) -> Response:
+        return http.not_found_response(message)
+
     def reset(self) -> None:
         self.jobs.reset()
         self._tokens.clear()
