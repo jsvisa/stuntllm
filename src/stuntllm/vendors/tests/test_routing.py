@@ -320,11 +320,16 @@ def test_bedrock_refuses_a_model_it_does_not_know_with_a_validation_exception(ur
         # A model id that is an ARN reaches the mock whole: the SDK sends its slashes
         # percent-encoded, and they are one segment's.
         response = bedrock.converse(
-            modelId=ARN, messages=[{"role": "user", "content": [{"text": "hi"}]}]
+            modelId=ARN,
+            messages=[{"role": "user", "content": [{"text": "hi"}]}],
+            inferenceConfig={"maxTokens": 16},
         )
     finally:
         bedrock.close()
-    assert response["output"]["message"]["content"] == [{"text": "ok"}]
+    # Answered, with the text and the usage a request with no directive gets.
+    (text,) = [block["text"] for block in response["output"]["message"]["content"]]
+    assert text.endswith(".")
+    assert response["usage"]["outputTokens"] == 16
     (entry,) = [entry for entry in logged(url) if "inference-profile" in entry["path"]]
     assert (entry["model"], entry["label"], entry["provider"]) == (ARN, "bedrock", "bedrock")
 
@@ -359,7 +364,8 @@ def test_a_provider_may_answer_any_model() -> None:
         finally:
             claude.close()
         (entry,) = mock.requests()
-    assert message.content[0].text == "ok"  # type: ignore[union-attr]
+    assert message.content[0].text.endswith(".")  # type: ignore[union-attr]
+    assert message.usage.output_tokens == 16
     assert (entry["model"], entry["provider"]) == ("whatever-anyone-sends", "lenient")
 
 

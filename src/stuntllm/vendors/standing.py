@@ -2,26 +2,32 @@
 
 Traffic from real clients carries no directive, and the fixed default of 10 input tokens and 5
 output tokens would make every request cost the same: that would hide a wrong rate or a wrong
-cache field. So a request with no directive is answered as a vendor would, from what was sent:
+cache field. So a request with no directive is answered as a vendor would, from what it says:
 
 - its input is counted as `cache: "auto"` counts it, from the prompt, the way the vendor's
   prompt cache reads it (`core.prompt_cache`), and a count of tokens answers that same count;
 - its output is the least of the limit the request names and the `[usage]` table's `output`,
   and with no limit in the request the table's own; with thinking or reasoning on, the table's
-  `reasoning_share` of that output is reasoning.
+  `reasoning_share` of that output is reasoning;
+- its text is about as long as its output, four bytes a token as the input is counted, made
+  from the request so the same request always gets the same text, and a thinking block as long
+  as the reasoning.
 
 Every rule is deterministic, so the same request always reports the same usage. A key a
-directive or the `[defaults]` table sets still wins, as a fixed value: the stand-in lies under
-the defaults, key by key, so faults and retries can still be scripted for a whole run. A
-request that carries a directive of its own is scripted as it always was.
+directive or the `[defaults]` table sets still wins: the stand-in lies under the defaults, key
+by key, and a request that carries a directive of its own is scripted as it always was.
 """
 
 from __future__ import annotations
 
+import hashlib
+import random
 from collections.abc import Mapping
 from typing import Any
 
+from stuntllm.core import jsonio
 from stuntllm.core.plan import RequestDescription
+from stuntllm.core.prompt_cache import BYTES_PER_TOKEN
 from stuntllm.vendors.models import Model, Usage
 
 OPENAI_SHAPED = ("openai_chat", "openai_responses", "azure_openai")
@@ -32,6 +38,19 @@ GEMINI_SHAPED = ("gemini", "vertex_ai")
 
 LIMITS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
 """The answer's limit at the top of a body, by each protocol's name for it."""
+
+VOCABULARY = (
+    "the a and of to in is that it for as with was on are by this be from or an which one "
+    "had not but what all were when we there can been more if will would about their other "
+    "new some could time these two may then do first any my now such like our over me even "
+    "most made after also did many before must through where much your way well down should "
+    "because each just those how too little good very make still own see work long get here "
+    "between both being under never day same another know while last might"
+)
+"""The plain words a reply's text is made of, as a sentence, the same on every run."""
+
+WORDS = VOCABULARY.split()
+"""What the reply's text is made of: plain words, the same on every run."""
 
 
 def limit_of(body: Mapping[str, Any]) -> int | None:
@@ -99,7 +118,50 @@ def stand_in(
         reasoning = round(output * usage.reasoning_share)
     else:
         reasoning = 0
-    return {"cache": "auto", "output": output, "reasoning": reasoning}
+    text = output - reasoning
+    return {
+        "cache": "auto",
+        "output": output,
+        "reasoning": reasoning,
+        "text": reply_text(seed("text", body), text),
+        "thinking": reply_text(seed("thinking", body), reasoning),
+    }
+
+
+TRANSPORT = ("stream", "stream_options")
+"""The keys that say how an answer is delivered and not what is asked. A request answered in
+a stream gets the text the same request gets whole."""
+
+
+def seed(part: str, body: Mapping[str, Any]) -> bytes:
+    """What the reply is made from: the request's body, read the same whatever the order of
+    its keys and whether it asked for a stream, and the part of the reply being made."""
+    asked = {key: value for key, value in body.items() if key not in TRANSPORT}
+    return hashlib.sha256(part.encode() + b"\x00" + jsonio.canonical(asked).encode()).digest()
+
+
+def reply_text(seed: bytes, tokens: int) -> str:
+    """Text of about `tokens` tokens, four bytes a token as the input is counted: sentences of
+    plain words, the same for the same seed. No tokens, no text."""
+    if tokens <= 0:
+        return ""
+    target = tokens * BYTES_PER_TOKEN
+    chance = random.Random(seed)
+    words: list[str] = []
+    size = 0
+    since_stop = 0
+    while True:
+        word = WORDS[chance.randrange(len(WORDS))]
+        since_stop += 1
+        # A sentence ends every few words, never before three are said, and always once the
+        # text is long enough: the reply ends on a full sentence.
+        if since_stop > 2 and (size >= target or chance.random() < 0.2):
+            word += "."
+            since_stop = 0
+        words.append(word.capitalize() if not words or words[-1].endswith(".") else word)
+        size += len(word) + 1
+        if size >= target and words[-1].endswith("."):
+            return " ".join(words)
 
 
 def _whole(value: object) -> int | None:
