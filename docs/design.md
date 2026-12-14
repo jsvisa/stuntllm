@@ -163,6 +163,95 @@ test run against the mock is recorded, and how the runs are shown.
 | The workflow | `results.yml`: a push to main, a nightly, a manual run, a pull request. A pull request builds its own run into a site kept as an artifact, and publishes nothing. main, and the nightly, fetch the previous bundle from the live site (`configure-pages`'s `base_url`; a 200 is read, a 404 is the first build, anything else fails the job), build on it, and deploy with the Pages actions. Actions are pinned by commit SHA. There is no `concurrency` group. | A PR must not write the public site. A previous bundle that cannot be fetched must stop the build, not silently drop the history: a site built on nothing would look like a story that never was. Two builds at once would race on the bundle, and the second to deploy would keep only its own run; the nightly sits hours away from any push, so no group is kept. |
 | The deployment | Pages is enabled with `build_type=workflow`, by API, before the first deploy; the site sits at `/results/` of the Pages site. | The workflow artifact is what deploys it, and a place beside the root leaves the rest of the site's address to what may come later. |
 
+## Phase 5, proposed: standing in for a vendor
+
+Status: proposed, 2026-12-14. Nothing in this section is built yet.
+
+Until now a test has driven every answer: the request carries a directive, and the test reads
+the request log. This phase lets a gateway in a shared integration environment use stuntllm
+as one more vendor. Its deployments point `api_base` at the mock just as they would at a real
+provider. The gateway's code does not change at all: no flag, no override, no test hook.
+Traffic in such an environment comes from real clients and carries no directive. The mock then
+has to behave like a vendor on its own: refuse what the vendor refuses for that model, and
+report usage that can be checked to the cent.
+
+What it is for: testing the gateway's own features end to end at no cost. Billing, every
+protocol it routes, its parameter translation per provider and model, fallbacks and retries
+(faults still come from a `[defaults]` table or a directive).
+
+### Scope
+
+In scope: the inference endpoints the gateway calls on behalf of its clients. That is chat,
+messages, responses, converse and invoke, generate content, embeddings, and count tokens,
+streamed and not. Each provider is reached the way its client library reaches it once
+`api_base` is set.
+
+Out of scope for this phase:
+
+- model listing used to sync a gateway's catalog, and price catalogs;
+- usage and cost reporting APIs, and anything a gateway reconciles against;
+- management planes: Azure Resource Manager, Vertex AI's publisher model list, Bedrock's
+  control plane;
+- any vendor-specific export that is not the vendor's public API.
+
+A gateway's deployments, and their prices, are configured on the gateway as they are for a
+real vendor. The mock needs no price at all: the cost of a request is checked as the usage the
+request log recorded, times the rates the gateway's deployment carries.
+
+### Decisions to take
+
+| Topic | Proposal | Why |
+| --- | --- | --- |
+| Opt-in | The behaviour of this phase starts only when the configuration file declares providers. Without them the server answers as it does today: any model, no per-model check, the fixed default usage. | Every existing test and client keeps its meaning. The goal "no configuration beyond `api_base`" still holds for the system under test; the configuration is the mock's own. |
+| A provider is a path prefix | `[providers.NAME]` holds `prefix` (the leading segments of the label, such as `bedrock` or `vertex`), `protocols` (the codecs it serves, by name) and its models. A request whose label starts with that prefix is answered as that provider. A protocol the provider does not serve is a 404 in the provider's format. A request under no declared prefix is answered as today. | The label already carries the prefix of `api_base`, so a deployment needs nothing but its URL. One mock can then stand in for several vendors at once, each with its own models and rules. |
+| Models a provider knows | `[providers.NAME.models."ID"]`, one table per model. A model the provider does not list gets the provider's own "model not found" answer. A provider may set `unknown_models = "answer"` to accept any model instead. | A gateway that sends a model to the wrong deployment, or rewrites the id wrongly, must see the error the vendor would send, not a cheerful `ok`. |
+| What a model accepts | Three layers. The protocol's schema in `specs/`, unchanged. Then rule packs, one per model family. Then the model's flags, which choose the rule packs and the values a parameter may take. A refusal is `invalid_request` in the vendor's own words, as the schemas' refusals are. | The vendors' rules are combinations, not a list of allowed names. Thinking with a budget is valid only at 1024 tokens or more and under `max_tokens`. With thinking on, `temperature` must be 1. A reasoning model refuses `temperature` and `top_p`, and its `reasoning_effort` values differ by model. Some Gemini models cannot turn thinking off. Small functions say this clearly; a configuration language would not. |
+| The first rule packs | `anthropic-thinking-budget`, `anthropic-thinking-adaptive` (with `output_config`), `openai-reasoning` (sampling parameters, `max_tokens` against `max_completion_tokens`, effort values), `gemini-thinking` (budget range, whether 0 is allowed). Bedrock's Converse and InvokeModel reuse Anthropic's packs inside `additionalModelRequestFields` and the invoke body. | These cover the parameters a gateway most often translates wrongly, and so most often bills or routes wrongly. |
+| Where the flags come from | Defaults come from LiteLLM's public model map (`model_prices_and_context_window.json`), read from a file the configuration names: its `supports_*` flags, `max_input_tokens` and `max_output_tokens`. Any flag a model table sets wins over the map. The mock fetches nothing over the network when it starts. | The map is public, covers thousands of models, and already carries flags such as `supports_reasoning`, `supports_adaptive_thinking`, `supports_output_config`, `supports_sampling_params` and the per-effort ones. A gateway built on LiteLLM believes that same map, so a mock seeded only from it cannot catch the map's own mistakes. For the models a deployment relies on, the model table is checked by hand against the vendor's documentation, or against recorded samples (see Fidelity). The LiteLLM compatibility suite reports where the map and those tables disagree. |
+| Usage with no directive | When providers are declared, a request without a directive counts its input as `cache: "auto"` does. Output is `min(max_tokens, output)`: the configured default `output`, capped by what the request allowed. With thinking or reasoning on, a configured share of that output is reasoning. Every rule is deterministic, so the same request always reports the same usage. | Real traffic carries no directive, and a fixed 10 and 5 would make every request cost the same. That would hide a wrong rate or a wrong cache field. Counting from the request ties the usage to what was sent, and determinism keeps it checkable. |
+| Credentials | Accept any credential that has the right shape, as today. Bedrock keeps its SigV4 shape check. Vertex AI gets an OAuth token endpoint, `POST /token` (also under a provider's prefix), that answers any grant with a static bearer token and an `expires_in`. A deployment's service-account or authorized-user JSON names it as `token_uri`. | LiteLLM honours `api_base` for Vertex AI, but it still refreshes a Google token first. The client libraries refresh at the credential's own `token_uri`, so pointing that at the mock keeps the gateway's code untouched. The tests today replace the refresh in process, which a deployed gateway cannot do. |
+| Claude on Vertex AI | `vertex_ai` serves `publishers/anthropic/models/{model}:rawPredict` and `:streamRawPredict`. The body is Anthropic Messages, with `anthropic_version` in the body and the model in the path; the answer is Anthropic's, through the `anthropic_messages` codec. | LiteLLM sends Claude on Vertex AI there. Today the codec serves only Gemini's methods. |
+| Running in a shared environment | One process, `--host 0.0.0.0`. Either `--no-log`, or a `log_capacity` sized for a run, since the log keeps request bodies. Each log entry names its provider. Restarting the process forgets the prompt cache and the log. | The prompt cache and the request log live in memory, so two replicas would disagree. One process answers about 2,000 requests a second (see Performance), which an integration environment does not reach. |
+
+A configuration might read:
+
+```toml
+host = "0.0.0.0"
+log_capacity = 20000
+
+[model_map]
+litellm = "/etc/stuntllm/model_prices_and_context_window.json"
+
+[defaults]
+output = 200
+
+[providers.bedrock]
+prefix = "bedrock"
+protocols = ["bedrock_converse", "bedrock_invoke"]
+
+[providers.bedrock.models."us.anthropic.claude-sonnet-4-5-20250929-v1:0"]
+map = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"  # the entry its flags start from
+rules = ["anthropic-thinking-budget"]
+supports_output_config = false                                # simulate a gap of this vendor
+
+[providers.openai]
+prefix = "openai"
+protocols = ["openai_chat", "openai_responses", "openai_embeddings"]
+
+[providers.openai.models."gpt-5"]
+rules = ["openai-reasoning"]
+reasoning_effort = ["minimal", "low", "medium", "high"]
+```
+
+### Open questions
+
+- Should a provider also answer its models list (`GET /v1/models` and the like) from its
+  model tables? It is cheap and a client may probe it, but it is the first step toward the
+  catalog sync this phase leaves out.
+- Should the reasoning share, and the output rule, be set per model, or only per provider?
+- How the hand-checked model tables are kept honest over time: recorded samples per model,
+  or a periodic run against the real vendors.
+
 ## Protocols
 
 Text:
@@ -470,7 +559,10 @@ described above in full.
 4. The results site: a run format, the pytest reporter that writes it, and the static site
    that shows the runs, published to GitHub Pages.
 
-All four are built. The decisions taken while building each are recorded above.
+5. Standing in for a vendor: providers by path prefix, the models each knows and what each
+   accepts, usage counted from requests that carry no directive. Proposed; see above.
+
+The first four are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 
