@@ -209,10 +209,14 @@ def _model(identifier: object, raw: object, model_map: ModelMap | None, path: st
         raise TableError(f"{where}: rules: expected a list of text, got {listed!r}")
     for pack in listed:
         if not isinstance(pack, str) or pack not in PACKS:
-            known = ", ".join(repr(name) for name in PACKS) or "none is built yet"
+            known = ", ".join(repr(name) for name in PACKS)
             raise TableError(
                 f"{where}: rules: no rule pack is named {pack!r} (the packs are {known})"
             )
+    if "gemini-thinking" in listed and "thinking_budget" not in table:
+        raise TableError(
+            f"{where}: thinking_budget: Field required, it is the range gemini-thinking checks"
+        )
     flags: dict[str, Flag] = {}
     if "map" in table:
         entry = _text(table["map"], where, "map")

@@ -43,7 +43,8 @@ from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, refuse_spec
 from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
-from stuntllm.vendors.models import Provider, ProviderError, Refused, Vendors
+from stuntllm.vendors.models import Model, Provider, ProviderError, Refused, Vendors
+from stuntllm.vendors.rules import refusal
 
 logger = logging.getLogger("stuntllm")
 
@@ -599,10 +600,19 @@ class Stuntllm:
             await connection.send(response)
             return response.status, outcome
         outcome = _Outcome(model=description.model, stream=description.stream)
-        if provider is not None and self.vendors.declared:
+        model: Model | None = None
+        if provider is not None:
             served = self.vendors.model(provider, codec.name, description.model)
             if isinstance(served, Refused):
                 return await self._refuse(connection, codec, incoming, served)
+            model = served.model
+        if model is not None:
+            # What the vendor refuses for this model, as combinations no schema can say.
+            found = refusal(codec.name, incoming.json or {}, model)
+            if found is not None:
+                response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, found)
+                await connection.send(response)
+                return response.status, outcome
         try:
             resolved = resolve_directive(
                 body=description.body_markers,

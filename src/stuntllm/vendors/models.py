@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import cast
 
 DEFAULT_OUTPUT = 200
 """Output tokens a request is answered with when nothing says otherwise."""
@@ -95,6 +96,26 @@ class Model:
     def supports(self, flag: str) -> bool:
         """Whether the model's `supports_<flag>` is set, and set to true."""
         return self.flags.get(f"supports_{flag}") is True
+
+    def switch(self, flag: str) -> bool | None:
+        """How the model's `supports_<flag>` is set, or None when the model's table and the
+        map behind it say nothing of it: the rule pack reading it then keeps its own default."""
+        value = self.flags.get(f"supports_{flag}")
+        return value if isinstance(value, bool) else None
+
+    def efforts(self) -> tuple[str, ...] | None:
+        """The values a parameter may take, as the table's `reasoning_effort` lists them;
+        None when the table names none and a rule pack derives them from the flags."""
+        listed = self.flags.get("reasoning_effort")
+        if isinstance(listed, tuple) and listed:
+            return cast(tuple[str, ...], listed)
+        return None
+
+    def budget(self) -> tuple[int, int] | None:
+        """The range the table's `thinking_budget` gives, `[least, most]`; None when the
+        table names none."""
+        span = self.flags.get("thinking_budget")
+        return cast(tuple[int, int], span) if isinstance(span, tuple) else None
 
     def takes(self, protocol: str, of_provider: tuple[str, ...]) -> bool:
         """Whether the model is served on a protocol: its own when it names any, else the
