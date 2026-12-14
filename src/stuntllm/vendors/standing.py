@@ -82,6 +82,9 @@ def reasoning_on(
     A reasoning model of OpenAI's reasons unless its effort says `none`; a thinking model of
     Google's unless its budget turns thinking off; every other protocol says so in the request
     description, from the request's own thinking switch.
+
+    The protocols of Google's shapes carry two vendors' requests: a Gemini's, which has
+    `contents`, and Claude's on Vertex AI, which has `messages` and its own switch.
     """
     if model is None:
         return description.reasoning.enabled
@@ -91,7 +94,7 @@ def reasoning_on(
         if protocol == "openai_responses" and isinstance(config, Mapping):
             effort = config.get("effort")
         return model.supports("reasoning") and effort != "none"
-    if protocol in GEMINI_SHAPED:
+    if protocol in GEMINI_SHAPED and "contents" in body:
         config = body.get("generationConfig")
         thinking = config.get("thinkingConfig") if isinstance(config, Mapping) else None
         if isinstance(thinking, Mapping):

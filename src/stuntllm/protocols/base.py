@@ -206,6 +206,16 @@ class Codec:
     name: ClassVar[str] = ""
     """The protocol's name, as the request log records it."""
 
+    credential: ClassVar[bool] = False
+    """The route takes a credential and not a model, as a token endpoint does. A provider a
+    configuration declares gates its routes by the protocols it serves; it does not gate this
+    one, which every client of every provider may reach under its prefix."""
+
+    hides_body: ClassVar[bool] = False
+    """The body carries credentials, as a token request's carries a refresh token and a client
+    secret. The request log keeps its size and its type, and not one byte of it, and keeps no
+    answer of the codec's either."""
+
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
         """The vendor's request schema for this operation, as a validator, or `None` where
         the protocol carries no schema yet.

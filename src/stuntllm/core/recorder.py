@@ -162,12 +162,16 @@ class Recorder:
         headers: Sequence[tuple[str, str]],
         body: bytes,
         binary: bool = False,
+        hidden: bool = False,
     ) -> Arrival:
         """Note a request's arrival. Credential headers are redacted here and never kept.
 
         `binary` says the body is a binary one whatever type the headers name, for a message
         that carries no content type of its own. Its type is then read from its bytes, and is
         `application/octet-stream` when they say none.
+
+        `hidden` says the body carries credentials, as a token request's does: the log keeps
+        its size and the type the headers name, and not one byte of it.
         """
         with self._lock:
             identifier = self._next_id
@@ -180,8 +184,23 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body, bodies.DEFAULT_TYPE if binary else _content_type(headers)),
+            **self._kept_body(body, headers, binary=binary, hidden=hidden),
         )
+
+    def _kept_body(
+        self, body: bytes, headers: Sequence[tuple[str, str]], *, binary: bool, hidden: bool
+    ) -> dict[str, Any]:
+        if not hidden:
+            named = _content_type(headers)
+            return self._bounded_body(body, bodies.DEFAULT_TYPE if binary else named)
+        return {
+            "body": {
+                "size": len(body),
+                "content_type": _content_type(headers) or bodies.DEFAULT_TYPE,
+            },
+            "body_bytes": len(body),
+            "truncated": False,
+        }
 
     def finish(
         self,

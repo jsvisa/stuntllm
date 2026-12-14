@@ -385,6 +385,8 @@ class Stuntllm:
             protocol="" if codec is None else codec.name,
             headers=headers,
             body=body or b"",
+            # A body that carries credentials is kept by its size and its type, and nothing else.
+            hidden=codec is not None and codec.hides_body,
         )
         ending = partial(self.recorder.sent, arrival)
         connection.ending = ending
@@ -627,9 +629,10 @@ class Stuntllm:
         codec = routed.codec
         outcome = _Outcome()
         provider: Provider | None = None
-        if self.vendors.declared:
+        if self.vendors.declared and not codec.credential:
             # The provider the label reaches has to serve the protocol the request is
-            # written in, and that is known before its body is read.
+            # written in, and that is known before its body is read. A route that takes a
+            # credential is every provider's, and reaches no model.
             reached = self.vendors.admit(routed.label, codec.name)
             if isinstance(reached, Refused):
                 return await self._refuse(connection, codec, incoming, reached)
@@ -707,7 +710,7 @@ class Stuntllm:
         )
         status = await answer(plan, codec, connection, limit_headers=codec.rate_limit_headers)
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
-        if 200 <= status < 300 and plan.error is None:
+        if 200 <= status < 300 and plan.error is None and not codec.hides_body:
             outcome.answer = answer_of(plan)
         return status, outcome
 

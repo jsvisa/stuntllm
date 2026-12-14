@@ -13,7 +13,7 @@ from stuntllm.specs import (
     string,
 )
 from stuntllm.specs.anthropic_messages import validate as validate_anthropic
-from stuntllm.specs.anthropic_messages import validate_count
+from stuntllm.specs.anthropic_messages import validate_count, validate_vertex
 from stuntllm.specs.openai_chat import validate
 
 
@@ -181,3 +181,19 @@ def test_nullables_and_helpers_agree_with_their_nodes() -> None:
     assert number().check(True) == ["$: expected int or float, got bool"]
     assert integer().check(2.5) == ["$: expected int, got float"]
     assert array(string()).check(["a", 3]) == ["$[1]: expected str, got int"]
+
+
+def test_a_vertex_raw_predict_body_needs_a_version_and_no_model() -> None:
+    """On Vertex AI the path carries the model and the body an `anthropic_version`."""
+    version = "vertex-2023-10-16"
+    body = {"max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}
+    assert validate_vertex({"anthropic_version": version, **body}) == []
+    assert validate_vertex(body) == ["anthropic_version: Field required"]
+    # On the Messages API itself the version is no field and the model is a required one.
+    assert validate_anthropic({"anthropic_version": version, **body}) == [
+        "anthropic_version: Extra inputs are not permitted",
+        "model: Field required",
+    ]
+    assert validate_vertex({"anthropic_version": version, **body, "nope": 1}) == [
+        "nope: Extra inputs are not permitted"
+    ]

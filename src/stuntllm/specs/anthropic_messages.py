@@ -249,3 +249,24 @@ INVOKE_REQUEST = (
 def validate_invoke(body: object) -> list[str]:
     """Every way an InvokeModel body fails: the Messages request, versioned."""
     return INVOKE_REQUEST.check(body)
+
+
+VERTEX_REQUEST = (
+    mapping(
+        {**REQUEST.fields, "anthropic_version": string()},
+        required=("anthropic_version", "max_tokens", "messages"),
+        unknown=UNKNOWN,
+        missing=MISSING,
+    )
+    .styled(True)
+    .at("")
+)
+"""The same request on Vertex AI's `rawPredict` route: an `anthropic_version` in front and
+no `model` to require, since the path carries it (the model's whole resource ends in
+`:rawPredict`). The version is Vertex's own, `vertex-2023-10-16`
+(https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/use-claude)."""
+
+
+def validate_vertex(body: object) -> list[str]:
+    """Every way a `rawPredict` body fails: the Messages request, versioned, model-less."""
+    return VERTEX_REQUEST.check(body)
