@@ -203,14 +203,17 @@ request log recorded, times the rates the gateway's deployment carries.
 | Topic | Proposal | Why |
 | --- | --- | --- |
 | Opt-in | The behaviour of this phase starts only when the configuration file declares providers. Without them the server answers as it does today: any model, no per-model check, the fixed default usage. | Every existing test and client keeps its meaning. The goal "no configuration beyond `api_base`" still holds for the system under test; the configuration is the mock's own. |
-| A provider is a path prefix | `[providers.NAME]` holds `prefix` (the leading segments of the label, such as `bedrock` or `vertex`), `protocols` (the codecs it serves, by name) and its models. A request whose label starts with that prefix is answered as that provider. A protocol the provider does not serve is a 404 in the provider's format. A request under no declared prefix is answered as today. | The label already carries the prefix of `api_base`, so a deployment needs nothing but its URL. One mock can then stand in for several vendors at once, each with its own models and rules. |
-| Models a provider knows | `[providers.NAME.models."ID"]`, one table per model. A model the provider does not list gets the provider's own "model not found" answer. A provider may set `unknown_models = "answer"` to accept any model instead. | A gateway that sends a model to the wrong deployment, or rewrites the id wrongly, must see the error the vendor would send, not a cheerful `ok`. |
+| A provider is a path prefix | `[providers.NAME]` holds `prefix` (the leading segments of the label, such as `bedrock` or `vertex`), `protocols` (the codecs it serves, by name) and its models. A request whose label starts with that prefix is answered as that provider. A protocol the provider does not serve is a 404 in the provider's format. Once providers are declared, a request under no declared prefix is a 404 whose message names the declared prefixes. The label is the part of the path in front of the route, so a route that itself names its provider (`/deepseek/chat/completions`) still needs a prefix in front of it: a DeepSeek deployment's `api_base` is `http://mock/PREFIX/deepseek`. | The label already carries the prefix of `api_base`, so a deployment needs nothing but its URL. One mock can then stand in for several vendors at once, each with its own models and rules. A request that falls outside every provider is an `api_base` set wrongly; answering it as before would hide that. |
+| Models a provider knows | `[providers.NAME.models."ID"]`, one table per model, keyed by the id the wire carries: the body's `model`, or the path's model for Bedrock (URL-decoded, so an inference profile id or ARN works) and Vertex AI, or the deployment name for Azure. `aliases` lists more ids for the same model. `protocols` narrows the provider's protocols for one model, so one provider can serve a Claude model on Messages and Chat Completions and a GPT model on Chat Completions and Responses only. A model the provider does not list gets the provider's own "model not found" answer (Anthropic's 404 `not_found_error`, OpenAI's 404 `model_not_found`, Bedrock's 400 `ValidationException`, and so on). A provider may set `unknown_models = "answer"` to accept any model instead. | A gateway that sends a model to the wrong deployment, or rewrites the id wrongly, must see the error the vendor would send, not a cheerful `ok`. Aggregators serve several vendors' models over several protocols, each model on only some of them. |
 | What a model accepts | Three layers. The protocol's schema in `specs/`, unchanged. Then rule packs, one per model family. Then the model's flags, which choose the rule packs and the values a parameter may take. A refusal is `invalid_request` in the vendor's own words, as the schemas' refusals are. | The vendors' rules are combinations, not a list of allowed names. Thinking with a budget is valid only at 1024 tokens or more and under `max_tokens`. With thinking on, `temperature` must be 1. A reasoning model refuses `temperature` and `top_p`, and its `reasoning_effort` values differ by model. Some Gemini models cannot turn thinking off. Small functions say this clearly; a configuration language would not. |
 | The first rule packs | `anthropic-thinking-budget`, `anthropic-thinking-adaptive` (with `output_config`), `openai-reasoning` (sampling parameters, `max_tokens` against `max_completion_tokens`, effort values), `gemini-thinking` (budget range, whether 0 is allowed). Bedrock's Converse and InvokeModel reuse Anthropic's packs inside `additionalModelRequestFields` and the invoke body. | These cover the parameters a gateway most often translates wrongly, and so most often bills or routes wrongly. |
 | Where the flags come from | Defaults come from LiteLLM's public model map (`model_prices_and_context_window.json`), read from a file the configuration names: its `supports_*` flags, `max_input_tokens` and `max_output_tokens`. Any flag a model table sets wins over the map. The mock fetches nothing over the network when it starts. | The map is public, covers thousands of models, and already carries flags such as `supports_reasoning`, `supports_adaptive_thinking`, `supports_output_config`, `supports_sampling_params` and the per-effort ones. A gateway built on LiteLLM believes that same map, so a mock seeded only from it cannot catch the map's own mistakes. For the models a deployment relies on, the model table is checked by hand against the vendor's documentation, or against recorded samples (see Fidelity). The LiteLLM compatibility suite reports where the map and those tables disagree. |
-| Usage with no directive | When providers are declared, a request without a directive counts its input as `cache: "auto"` does. Output is `min(max_tokens, output)`: the configured default `output`, capped by what the request allowed. With thinking or reasoning on, a configured share of that output is reasoning. Every rule is deterministic, so the same request always reports the same usage. | Real traffic carries no directive, and a fixed 10 and 5 would make every request cost the same. That would hide a wrong rate or a wrong cache field. Counting from the request ties the usage to what was sent, and determinism keeps it checkable. |
+| Usage with no directive | When providers are declared, a request without a directive counts its input as `cache: "auto"` does, and `count_tokens` answers that same count. Output is `min(max_tokens, output)`, where `output` comes from a `[usage]` table (per provider, or per model) and `max_tokens` is whichever limit the protocol names; with no limit in the request it is `output`. With thinking or reasoning on, `reasoning_share` of that output is reasoning. A key a directive or `[defaults]` sets still wins, as a fixed value. Every rule is deterministic, so the same request always reports the same usage. | Real traffic carries no directive, and a fixed 10 and 5 would make every request cost the same. That would hide a wrong rate or a wrong cache field. Counting from the request ties the usage to what was sent, and determinism keeps it checkable. `[defaults]` keeps its meaning (a fixed answer), so the counted rule needs a table of its own. |
 | Credentials | Accept any credential that has the right shape, as today. Bedrock keeps its SigV4 shape check. Vertex AI gets an OAuth token endpoint, `POST /token` (also under a provider's prefix), that answers any grant with a static bearer token and an `expires_in`. A deployment's service-account or authorized-user JSON names it as `token_uri`. | LiteLLM honours `api_base` for Vertex AI, but it still refreshes a Google token first. The client libraries refresh at the credential's own `token_uri`, so pointing that at the mock keeps the gateway's code untouched. The tests today replace the refresh in process, which a deployed gateway cannot do. |
 | Claude on Vertex AI | `vertex_ai` serves `publishers/anthropic/models/{model}:rawPredict` and `:streamRawPredict`. The body is Anthropic Messages, with `anthropic_version` in the body and the model in the path; the answer is Anthropic's, through the `anthropic_messages` codec. | LiteLLM sends Claude on Vertex AI there. Today the codec serves only Gemini's methods. |
+| The reply's text with no directive | Text of about `output` tokens (four bytes a token, as the input is counted), made from the request so the same request gets the same text, and streamed in chunks as any text is. A model with thinking on also answers a thinking block of the reasoning tokens' length. `text` in a directive or `[defaults]` still wins. | In a multi-turn session the client sends the earlier answers back. A two-letter `ok` would keep every later prompt short, so the input, the prompt cache and the cost of a long session would look nothing like a real one. |
+| Reading a session afterwards | Each log entry names its provider and keeps the answer it sent: its text, thinking, tool calls and usage. `body_limit` sets how much of a request body is kept (256 KiB by default; a long session's later turns pass that). `log_file` appends every entry, as one JSON line, to a file, so a session can be read after the in-memory log has moved on or the process has restarted. Credential headers stay redacted, in the file as in memory. | Testing a gateway in a shared environment means reading, after the fact, what each turn of a session sent and got: the input that grew turn by turn, the cache fields, the reasoning. The in-memory log holds the last 1,000 requests and forgets them on restart. |
+| A preset for the common vendors | The package ships a vendor configuration, `src/stuntllm/presets/vendors.toml`, that `--preset vendors` loads (a configuration file may also name `preset = "vendors"`; keys of the file win over the preset's). It declares a Bedrock provider, an OpenAI-compatible aggregator that serves GPT, DeepSeek and Claude models over Chat Completions, Responses and Anthropic Messages, Anthropic, and DeepSeek, each with a few current models and their rule packs. Without `--preset` or providers nothing changes. | A gateway team should get a vendor stand-in with one flag, and the preset is also the worked example of the configuration. It names only public model ids. |
 | Running in a shared environment | One process, `--host 0.0.0.0`. Either `--no-log`, or a `log_capacity` sized for a run, since the log keeps request bodies. Each log entry names its provider. Restarting the process forgets the prompt cache and the log. | The prompt cache and the request log live in memory, so two replicas would disagree. One process answers about 2,000 requests a second (see Performance), which an integration environment does not reach. |
 
 A configuration might read:
@@ -218,12 +221,14 @@ A configuration might read:
 ```toml
 host = "0.0.0.0"
 log_capacity = 20000
+log_file = "/var/log/stuntllm/requests.jsonl"
 
 [model_map]
-litellm = "/etc/stuntllm/model_prices_and_context_window.json"
+litellm = "/etc/stuntllm/model_prices_and_context_window.json"  # optional
 
-[defaults]
+[usage]
 output = 200
+reasoning_share = 0.5
 
 [providers.bedrock]
 prefix = "bedrock"
@@ -234,13 +239,24 @@ map = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"  # the entry its fl
 rules = ["anthropic-thinking-budget"]
 supports_output_config = false                                # simulate a gap of this vendor
 
-[providers.openai]
-prefix = "openai"
-protocols = ["openai_chat", "openai_responses", "openai_embeddings"]
+[providers.aggregator]
+prefix = "aggregator"
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
 
-[providers.openai.models."gpt-5"]
+[providers.aggregator.models."gpt-5"]
+protocols = ["openai_chat", "openai_responses"]
 rules = ["openai-reasoning"]
 reasoning_effort = ["minimal", "low", "medium", "high"]
+
+[providers.aggregator.models."claude-sonnet-4-5"]
+rules = ["anthropic-thinking-budget"]
+
+[providers.deepseek]
+prefix = "ds"                    # api_base: http://mock/ds/deepseek
+protocols = ["openai_compatible"]
+
+[providers.deepseek.models."deepseek-chat"]
+[providers.deepseek.models."deepseek-reasoner"]
 ```
 
 ### Open questions
@@ -248,7 +264,6 @@ reasoning_effort = ["minimal", "low", "medium", "high"]
 - Should a provider also answer its models list (`GET /v1/models` and the like) from its
   model tables? It is cheap and a client may probe it, but it is the first step toward the
   catalog sync this phase leaves out.
-- Should the reasoning share, and the output rule, be set per model, or only per provider?
 - How the hand-checked model tables are kept honest over time: recorded samples per model,
   or a periodic run against the real vendors.
 
