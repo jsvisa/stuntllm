@@ -60,19 +60,28 @@ class PromptCache:
         self._written: dict[str, set[str]] = {}
         self._lock = threading.Lock()
 
-    def serve(self, label: str, prompt: Sequence[PromptPart], style: CacheStyle) -> Count:
+    def serve(
+        self,
+        label: str,
+        prompt: Sequence[PromptPart],
+        style: CacheStyle,
+        *,
+        remember: bool = True,
+    ) -> Count:
         """The input side a prompt gets, and the prompt is remembered as served.
 
         A request that is answered is served; one that gets an error is not, and never calls
-        this.
+        this. A request that only counts tokens is measured and not remembered: a vendor
+        writes nothing to its cache for a count, so the request that follows still writes.
         """
         with self._lock:
             if style is CacheStyle.PREFIX:
                 count = self._measure_prefix(label, prompt)
-                served = self._prompts.setdefault(label, deque(maxlen=PROMPTS_PER_LABEL))
-                served.append(_joined(prompt))
+                if remember:
+                    served = self._prompts.setdefault(label, deque(maxlen=PROMPTS_PER_LABEL))
+                    served.append(_joined(prompt))
                 return count
-            return self._serve_breakpoints(label, prompt)
+            return self._serve_breakpoints(label, prompt, remember=remember)
 
     def reset(self) -> None:
         with self._lock:
@@ -90,7 +99,9 @@ class PromptCache:
         # A prompt count includes what the cache served; the cached part is a detail of it.
         return Count(input_tokens=total, cache_read_tokens=min(cached, total), cache_write_tokens=0)
 
-    def _serve_breakpoints(self, label: str, prompt: Sequence[PromptPart]) -> Count:
+    def _serve_breakpoints(
+        self, label: str, prompt: Sequence[PromptPart], *, remember: bool = True
+    ) -> Count:
         """Anthropic's breakpoints: read what an earlier breakpoint wrote, write the rest."""
         sizes = [tokens_of(part.text) for part in prompt]
         keys = _keys(prompt)
@@ -99,7 +110,7 @@ class PromptCache:
         read_end = _read_end(keys, marks, written)
         write_end = read_end
         for mark in marks:
-            if mark + 1 > read_end and sum(sizes[: mark + 1]) >= MIN_CACHED_TOKENS:
+            if remember and mark + 1 > read_end and sum(sizes[: mark + 1]) >= MIN_CACHED_TOKENS:
                 written.add(keys[mark])
                 write_end = max(write_end, mark + 1)
         read = sum(sizes[:read_end])

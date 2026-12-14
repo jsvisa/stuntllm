@@ -28,10 +28,12 @@ from stuntllm import __version__
 from stuntllm.core import jsonio
 from stuntllm.core.directives import (
     URL_NAME,
+    Channel,
     Directive,
     DirectiveError,
     Resolved,
     parse_defaults,
+    parse_directive,
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
@@ -45,6 +47,7 @@ from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
 from stuntllm.vendors.models import Model, Provider, ProviderError, Refused, Vendors
 from stuntllm.vendors.rules import refusal
+from stuntllm.vendors.standing import stand_in
 
 logger = logging.getLogger("stuntllm")
 
@@ -52,6 +55,13 @@ CONTROL_PATH = "/stuntllm"
 """Where the control endpoints live; no provider route starts with it."""
 MAX_BODY_BYTES = 64 * 1024 * 1024
 """The largest request body the server reads; a larger one is answered with 413."""
+
+INPUT_SIDE = frozenset({"input", "cache_read", "cache_write"})
+"""The directive's keys for the input side of a usage, which `cache: "auto"` counts whole."""
+
+COUNT_OPERATION = "count_tokens"
+"""How every codec that counts tokens names its operation. A count measures a prompt and
+caches none of it."""
 
 
 class ConnectionDroppedError(RuntimeError):
@@ -627,6 +637,21 @@ class Stuntllm:
             return response.status, outcome
         outcome.resolved = resolved
         directive = resolved.directive
+        standing = (
+            self._standing_in(provider, model, codec.name, incoming, description)
+            if resolved.channel is None or resolved.channel is Channel.DEFAULTS
+            else None
+        )
+        if standing is not None:
+            # No directive of the request's own: the vendor's stand-in says what it is answered
+            # with, under the keys the defaults table sets, and the log keeps the result where
+            # it keeps a directive. The stand-in counts the whole input side from the prompt,
+            # so a table that fixes one part of it fixes the side: nothing is counted then.
+            keys = {**standing, **self.defaults} if self.defaults else standing
+            if self.defaults and INPUT_SIDE & self.defaults.keys():
+                keys.pop("cache", None)
+            directive = parse_directive(keys, resolved.channel or Channel.BODY)
+            outcome.resolved = Resolved(directive, resolved.channel)
         failure = self.faults.should_fail(
             directive.fault,
             label=routed.label,
@@ -637,9 +662,14 @@ class Stuntllm:
         usage = None
         if _is_answered(failure):
             # The codec's state moves with the directive in hand, and the plan is built from
-            # what it says the answer carries.
+            # what it says the answer carries. A count of tokens writes nothing to the cache.
             description = codec.settle(description, directive)
-            usage = self._counted_usage(directive, description, routed.label)
+            usage = self._counted_usage(
+                directive,
+                description,
+                routed.label,
+                remember=description.operation != COUNT_OPERATION,
+            )
         plan = build_plan(
             directive, description, channel=resolved.channel, failure=failure, usage=usage
         )
@@ -664,14 +694,49 @@ class Stuntllm:
         await connection.send(response)
         return response.status, _Outcome(model=refused.message if refused.missing_model else "")
 
+    def _standing_in(
+        self,
+        provider: Provider | None,
+        model: Model | None,
+        protocol: str,
+        request: IncomingRequest,
+        description: RequestDescription,
+    ) -> dict[str, Any] | None:
+        """The keys a request with no directive of its own is answered with under a declared
+        provider, as a test would write them: its usage counted from what it says, and the
+        text that comes with it.
+
+        None when no declared provider admitted the request, or when its usage is not counted
+        in tokens from a prompt, as an embedding's is not: those keep the fixed default.
+        """
+        if provider is None or model is None or description.cache_style is None:
+            return None
+        return dict(
+            stand_in(
+                protocol,
+                request.json or {},
+                model,
+                self.vendors.usage_for(provider, model),
+                description,
+            )
+        )
+
     def _counted_usage(
-        self, directive: Directive, description: RequestDescription, label: str
+        self,
+        directive: Directive,
+        description: RequestDescription,
+        label: str,
+        *,
+        remember: bool = True,
     ) -> Usage | None:
         """The usage of a `cache: "auto"` directive, whose input side is counted from the
-        prompt; None for every other directive."""
+        prompt; None for every other directive. `remember` says whether the prompt is written
+        to the cache as served."""
         if directive.cache is None or description.cache_style is None:
             return None
-        served = self.prompt_cache.serve(label, description.prompt, description.cache_style)
+        served = self.prompt_cache.serve(
+            label, description.prompt, description.cache_style, remember=remember
+        )
         return counted(
             directive,
             input_tokens=served.input_tokens,
