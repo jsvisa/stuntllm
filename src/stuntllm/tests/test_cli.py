@@ -59,6 +59,7 @@ def test_version_and_help(capsys: pytest.CaptureFixture[str]) -> None:
     shown = capsys.readouterr().out
     assert "--port" in shown
     assert "--config" in shown
+    assert "--preset" in shown
 
 
 def test_the_command_serves_until_it_is_terminated() -> None:

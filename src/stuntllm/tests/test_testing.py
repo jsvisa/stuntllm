@@ -16,9 +16,12 @@ import httpx
 import pytest
 import uvicorn
 
+from stuntllm.config import ConfigError
+from stuntllm.core.recorder import BODY_LIMIT
 from stuntllm.server import build_app
 from stuntllm.testing import Running, running
 from stuntllm.tests.echo import EchoCodec
+from stuntllm.vendors.models import Vendors
 
 CHAT = "/v1/chat/completions"
 
@@ -135,6 +138,49 @@ def test_an_application_of_the_test_s_own_runs_on_it() -> None:
         assert running_app.app is app
         with httpx.Client(base_url=running_app.url, timeout=10) as client:
             assert client.post("/v1/echo", json={"input": 3}).status_code == 200
+
+
+def test_a_mock_stands_in_for_the_vendors_a_test_declares(tmp_path: Path) -> None:
+    """What the configuration file holds for vendors, `running()` takes the same way."""
+    providers = {
+        "echo": {
+            "prefix": "vendor",
+            "protocols": ["echo"],
+            "models": {"echo-1": {"usage": {"output": 42}}},
+        }
+    }
+    log_file = tmp_path / "requests.jsonl"
+    with running(
+        [EchoCodec()],
+        providers=providers,
+        usage={"output": 300},
+        body_limit=99,
+        log_file=str(log_file),
+    ) as mock:
+        vendors = mock.app.vendors
+        (provider,) = vendors.providers
+        assert (provider.prefix, provider.protocols) == ("vendor", ("echo",))
+        # The file's table, under the provider's, under the model's.
+        assert vendors.usage_for(provider, provider.models[0]).output == 42
+        assert vendors.usage_for(provider).output == 300
+        assert (mock.app.recorder.body_limit, mock.app.recorder.log_file) == (99, str(log_file))
+    # Nothing declared, and the mock is the one it always was.
+    with running() as mock:
+        assert mock.app.vendors == Vendors()
+        assert mock.app.recorder.body_limit == BODY_LIMIT
+
+
+def test_a_bad_vendor_table_is_reported_where_the_mock_is_started() -> None:
+    """Checked before anything listens, in the words the file's are."""
+    with pytest.raises(ConfigError) as raised:
+        running(providers={"a": {"protocols": ["echo"]}})
+    assert str(raised.value) == "running(): [providers.a]: prefix: Field required"
+    with pytest.raises(ConfigError, match=r"no protocol is named 'nope'"):
+        running(providers={"a": {"prefix": "a", "protocols": ["nope"]}})
+    with pytest.raises(ConfigError, match="body_limit: expected a whole number, 1 or more"):
+        running(body_limit=0)
+    with pytest.raises(ConfigError, match=r"\[usage\]: unknown key 'nope'"):
+        running(providers={"a": {"prefix": "a", "protocols": ["echo"]}}, usage={"nope": 1})
 
 
 def test_a_mock_that_did_not_start_gives_its_port_back(

@@ -43,6 +43,7 @@ from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, refuse_spec
 from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
+from stuntllm.vendors.models import Vendors
 
 logger = logging.getLogger("stuntllm")
 
@@ -267,6 +268,7 @@ class Stuntllm:
         max_body_bytes: int = MAX_BODY_BYTES,
         access_log: bool = True,
         defaults: Mapping[str, object] | None = None,
+        vendors: Vendors | None = None,
     ) -> None:
         self.codecs: tuple[Codec, ...] = (
             tuple(codecs) if codecs is not None else tuple(default_codecs())
@@ -279,6 +281,12 @@ class Stuntllm:
         self.access_log = access_log
         # Checked here, where they are given, and not by the first request that lacks a key.
         self.defaults = parse_defaults(defaults) if defaults else None
+        # The vendors the configuration declares; none declared, and nothing below changes.
+        self.vendors = vendors if vendors is not None else Vendors()
+        if self.vendors.declared:
+            problem = self.vendors.served_by(tuple(codec.name for codec in self.codecs))
+            if problem is not None:
+                raise ValueError(problem)
         for codec in self.codecs:
             codec.defaults = self.defaults
         self.routes: tuple[tuple[Codec, Route], ...] = tuple(
