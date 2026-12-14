@@ -6,6 +6,11 @@ value is ever held here, not even between a request's arrival and its answer.
 
 A `log_file` has every entry appended to it as one JSON line, the same entry the log keeps,
 so a session can be read after the in-memory log has moved on or the process has restarted.
+
+When the server stands in for vendors (`standing_in`, which it sets), an entry also names the
+provider that answered it and keeps the answer it sent: its text, its thinking, its tool calls
+and why it stopped. A session can then be read after the fact, turn by turn, with the input
+that grew, the cache fields and the reasoning beside what each turn was answered.
 """
 
 from __future__ import annotations
@@ -14,7 +19,7 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -129,7 +134,7 @@ class Recorder:
                 pass
         self.standing_in = False
         """Set by the server when the configuration declares providers: an entry then names
-        the provider that answered it."""
+        the provider that answered it and keeps the answer it sent."""
 
     def sent(self, arrival: Arrival) -> None:
         """Note that a request's answer is on its way out, just before its last bytes.
@@ -188,13 +193,14 @@ class Recorder:
         status: int,
         usage: Usage | None,
         provider: str | None = None,
+        answer: Mapping[str, Any] | None = None,
     ) -> None:
         """Put the request in the log, with what was asked and what was answered.
 
         `status` is 0 when the connection went away before an answer, and `usage` is None
         when nothing that carried usage was sent. `provider` is the name of the declared
-        provider the request reached, or None under none; an entry carries it when the server
-        stands in for vendors (`standing_in`).
+        provider the request reached, or None under none, and `answer` what was sent: an
+        entry carries both when the server stands in for vendors (`standing_in`).
         """
         with self._lock:
             self._sending.discard(arrival.id)
@@ -216,6 +222,7 @@ class Recorder:
         )
         if self.standing_in:
             entry["provider"] = provider
+            entry["answer"] = answer
         if self.enabled:
             with self._lock:
                 self._entries.append(entry)

@@ -261,6 +261,43 @@ def test_an_arrival_is_a_plain_value() -> None:
     }
 
 
+def test_an_entry_names_its_provider_and_keeps_its_answer_only_when_standing_in() -> None:
+    """Both keys are the server's to ask for, once it stands in for vendors; without that an
+    entry is what it always was."""
+    arrival = Recorder().start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    Recorder().finish(
+        arrival,
+        model="m",
+        stream=False,
+        resolved=Resolved(),
+        status=200,
+        usage=None,
+        provider="anthropic",
+        answer={"text": "hello", "thinking": "", "tool_calls": [], "stop": "end_turn"},
+    )
+    recorder = Recorder()
+    recorder.standing_in = True
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    answer = {"text": "hello", "thinking": "", "tool_calls": [], "stop": "end_turn"}
+    recorder.finish(
+        arrival,
+        model="m",
+        stream=False,
+        resolved=Resolved(),
+        status=200,
+        usage=None,
+        provider="anthropic",
+        answer=answer,
+    )
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    recorder.finish(arrival, model="", stream=False, resolved=Resolved(), status=404, usage=None)
+    answered, refused = recorder.entries()
+    # Without `standing_in` the first recorder kept nothing of either key: it was not asked.
+    assert answered["provider"] == "anthropic"
+    assert answered["answer"] == answer
+    assert (refused["provider"], refused["answer"]) == (None, None)
+
+
 def test_the_channel_is_recorded_with_the_directive() -> None:
     recorder = Recorder()
     arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")

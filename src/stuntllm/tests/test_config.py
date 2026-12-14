@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -405,6 +406,40 @@ def test_a_file_that_is_not_there_ends_the_command_with_two(tmp_path: Path) -> N
     )
     assert run.returncode == 2
     assert run.stderr == f"stuntllm: {path}: could not be read: No such file or directory\n"
+
+
+def test_the_command_stands_in_and_keeps_a_file_of_it(tmp_path: Path) -> None:
+    """Providers, a log file and a body limit in one file, read back as a session would be."""
+    log = tmp_path / "requests.jsonl"
+    path = written(
+        tmp_path,
+        f'log_file = "{log}"\nbody_limit = 300\n\n'
+        '[providers.anthropic]\nprefix = "anthropic"\nprotocols = ["anthropic_messages"]\n'
+        '\n[providers.anthropic.models."claude-plain"]\n',
+    )
+    body = {
+        "model": "claude-plain",
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": "word " * 100}],
+    }
+    with (
+        listening("--config", str(path)) as base_url,
+        httpx.Client(base_url=base_url, timeout=10) as client,
+    ):
+        answered = client.post(
+            "/anthropic/v1/messages", json=body, headers={"x-api-key": "sk-live-api-key"}
+        )
+        unprefixed = client.post("/v1/messages", json=body)
+    assert answered.status_code == 200
+    assert unprefixed.status_code == 404
+    written_lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(written_lines) == 2
+    first, second = (json.loads(line) for line in written_lines)
+    assert (first["provider"], first["answer"]["stop"]) == ("anthropic", "end_turn")
+    assert first["truncated"] is True
+    assert first["body_bytes"] > 300
+    assert (second["provider"], second["status"], second["answer"]) == (None, 404, None)
+    assert "sk-live" not in log.read_text(encoding="utf-8")
 
 
 def test_a_provider_serving_a_protocol_this_build_does_not_ends_the_command(

@@ -37,7 +37,15 @@ from stuntllm.core.directives import (
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
-from stuntllm.core.plan import RequestDescription, build_plan, counted
+from stuntllm.core.plan import (
+    RequestDescription,
+    ResponsePlan,
+    TextBlock,
+    ThinkingBlock,
+    ToolCallBlock,
+    build_plan,
+    counted,
+)
 from stuntllm.core.prompt_cache import PromptCache
 from stuntllm.core.recorder import Recorder
 from stuntllm.core.response import Response
@@ -273,6 +281,28 @@ class _Outcome:
     stream: bool = False
     resolved: Resolved = field(default_factory=Resolved)
     usage: Usage | None = None
+    answer: dict[str, Any] | None = None
+    """What was sent, when the server stands in for vendors: the answer's text, thinking, tool
+    calls and stop reason. None for an error, a refusal, or nothing that carried an answer."""
+
+
+def answer_of(plan: ResponsePlan) -> dict[str, Any]:
+    """The answer a plan carries, as the log keeps it: what was said, thought and called.
+
+    Only what every text protocol can carry; a picture has no place here and is left out.
+    """
+    return {
+        "text": "".join(block.text for block in plan.blocks if isinstance(block, TextBlock)),
+        "thinking": "".join(
+            block.text for block in plan.blocks if isinstance(block, ThinkingBlock)
+        ),
+        "tool_calls": [
+            {"name": block.name, "input": block.input}
+            for block in plan.blocks
+            if isinstance(block, ToolCallBlock)
+        ],
+        "stop": str(plan.stop),
+    }
 
 
 class Stuntllm:
@@ -411,6 +441,7 @@ class Stuntllm:
             status=status,
             usage=outcome.usage,
             provider=provider,
+            answer=outcome.answer,
         )
         if self.access_log:
             logger.info("%s %s -> %s", method, path, status or "dropped")
@@ -559,6 +590,7 @@ class Stuntllm:
                 status=status,
                 usage=outcome.usage,
                 provider=self._provider_of(routed.label),
+                answer=outcome.answer,
             )
         if self.access_log:
             logger.info("%s %s -> %s", incoming.method, path, status or "dropped")
@@ -675,6 +707,8 @@ class Stuntllm:
         )
         status = await answer(plan, codec, connection, limit_headers=codec.rate_limit_headers)
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
+        if 200 <= status < 300 and plan.error is None:
+            outcome.answer = answer_of(plan)
         return status, outcome
 
     async def _refuse(
