@@ -146,19 +146,34 @@ def load_config(
     name = os.fspath(path) if path is not None else None
     document = _read(name)
     own = document.get("preset")
-    if own is not None and not isinstance(own, str):
-        raise ConfigError(_source(name, own), f"preset: expected a name, got {own!r}")
     named = preset if preset is not None else own
-    if named is not None:
-        shipped = preset_document(named)
-        if shipped is None:
-            known = ", ".join(repr(name_) for name_ in PRESETS)
-            shipped_ = f" (the presets are {known})" if known else " (no preset is shipped)"
-            raise ConfigError(
-                _source(name, named), f"preset: no preset is named {named!r}{shipped_}"
-            )
-        document = _overlay(shipped, document)
-    return check_document(document, _source(name, named))
+    source = _source(name, named if isinstance(named, str) else None)
+    document = with_preset(document, source, preset)
+    return check_document(document, source)
+
+
+def with_preset(
+    document: Mapping[str, Any], source: str, named: str | None = None
+) -> dict[str, Any]:
+    """A document under the preset it names, the document's own keys winning table by table.
+
+    `named` is a preset named from outside the document, as `--preset` names one on the
+    command line; it beats the document's own `preset`. The document that comes back names
+    the preset it was laid under, whichever named it, or none when none was. `source` is what
+    a problem with the `preset` key is reported against.
+    """
+    own = document.get("preset")
+    if own is not None and not isinstance(own, str):
+        raise ConfigError(source, f"preset: expected a name, got {own!r}")
+    chosen = named if named is not None else own
+    if chosen is None:
+        return dict(document)
+    shipped = preset_document(chosen)
+    if shipped is None:
+        known = ", ".join(repr(name) for name in PRESETS)
+        listed = f" (the presets are {known})" if known else " (no preset is shipped)"
+        raise ConfigError(source, f"preset: no preset is named {chosen!r}{listed}")
+    return {"preset": chosen, **_overlay(shipped, document)}
 
 
 def _source(path: str | None, preset: str | None) -> str:
@@ -272,4 +287,5 @@ __all__ = [
     "check_document",
     "config_path",
     "load_config",
+    "with_preset",
 ]

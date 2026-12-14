@@ -14,7 +14,7 @@ from typing import Any
 
 from stuntllm.vendors.models import TableError
 
-PRESETS: tuple[str, ...] = ()
+PRESETS: tuple[str, ...] = ("vendors",)
 """Every preset the package ships, by the name it is loaded under."""
 
 

@@ -26,7 +26,7 @@ from typing import Any
 
 import uvicorn
 
-from stuntllm.config import ConfigError, check_document
+from stuntllm.config import ConfigError, check_document, with_preset
 from stuntllm.core.recorder import BODY_LIMIT, CAPACITY, Recorder
 from stuntllm.protocols.base import Codec
 from stuntllm.server import Stuntllm, build_app
@@ -212,7 +212,7 @@ def running(
         )
         if value is not None
     }
-    held = check_document(document, "running()")
+    held = check_document(with_preset(document, "running()"), "running()")
     try:
         app = build_app(
             codecs,

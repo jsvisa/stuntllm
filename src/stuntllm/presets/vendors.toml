@@ -1,0 +1,167 @@
+# The vendor stand-in: four providers, their models, and what each model takes.
+#
+# Load it with `stuntllm --preset vendors`, or name it in a configuration file with
+# `preset = "vendors"`, whose keys then beat this file's, table by table. It is also the
+# worked example of the configuration (docs/design.md, "Standing in for a vendor").
+#
+# A provider is reached under its prefix, the first segments of a request's path, so a
+# deployment's `api_base` is the mock's address and that prefix:
+#
+#   anthropic    http://HOST/anthropic            (the Messages API adds /v1/messages)
+#   aggregator   http://HOST/aggregator/v1        (OpenAI's) and http://HOST/aggregator (Messages)
+#   bedrock      http://HOST/bedrock              (the AWS SDK's endpoint URL)
+#   deepseek     http://HOST/ds/deepseek          (the path /deepseek/chat/completions follows)
+#
+# Every model id is public, and each was checked against LiteLLM's public model map
+# (model_prices_and_context_window.json, LiteLLM 1.113.2) and the vendor's documentation.
+# The flags are the map's own names; where the documentation says more than the map, the
+# documentation wins and the difference is noted beside the flag.
+
+log_capacity = 20000
+# The log keeps request bodies and every answer: sized for a run, not a test.
+
+[usage]
+output = 200
+reasoning_share = 0.5
+
+# --- Amazon Bedrock: Claude through Converse and InvokeModel --------------------------
+#
+# A model id is the inference profile's, by region; the base model's id is an alias.
+
+[providers.bedrock]
+prefix = "bedrock"
+protocols = ["bedrock_converse", "bedrock_invoke"]
+
+# Claude Sonnet 4.6 thinks adaptively, and still takes a budget (deprecated).
+[providers.bedrock.models."us.anthropic.claude-sonnet-4-6"]
+aliases = ["anthropic.claude-sonnet-4-6"]
+rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_legacy_thinking = true
+supports_low_reasoning_effort = true # the documentation lists `low` for every model that takes an effort; the map leaves it out here
+supports_max_reasoning_effort = true
+supports_output_config = true
+
+# Claude Opus 4.7 thinks adaptively only, and takes no sampling parameter at all.
+[providers.bedrock.models."us.anthropic.claude-opus-4-7"]
+aliases = ["anthropic.claude-opus-4-7"]
+rules = ["anthropic-thinking-adaptive"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_low_reasoning_effort = true
+supports_xhigh_reasoning_effort = true
+supports_max_reasoning_effort = true
+supports_output_config = true
+supports_sampling_params = false
+
+# Claude Haiku 4.5 thinks against a budget only, and sets no effort.
+[providers.bedrock.models."us.anthropic.claude-haiku-4-5-20251001-v1:0"]
+aliases = ["anthropic.claude-haiku-4-5-20251001-v1:0"]
+rules = ["anthropic-thinking-budget"]
+supports_reasoning = true
+
+# --- An OpenAI-compatible aggregator that also speaks Anthropic -----------------------
+#
+# Each model is served on some of the aggregator's protocols only. On Chat Completions the
+# Claude models take OpenAI's parameters, as on any OpenAI-compatible route: the thinking
+# switch is the Messages API's own.
+
+[providers.aggregator]
+prefix = "aggregator"
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+
+[providers.aggregator.models."gpt-5"]
+protocols = ["openai_chat", "openai_responses"]
+rules = ["openai-reasoning"]
+supports_reasoning = true
+supports_minimal_reasoning_effort = true
+supports_none_reasoning_effort = false
+supports_xhigh_reasoning_effort = false
+
+[providers.aggregator.models."o3"]
+protocols = ["openai_chat", "openai_responses"]
+rules = ["openai-reasoning"]
+supports_reasoning = true
+supports_minimal_reasoning_effort = false
+supports_none_reasoning_effort = false
+
+[providers.aggregator.models."claude-sonnet-4-6"]
+protocols = ["anthropic_messages", "openai_chat"]
+rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_legacy_thinking = true
+supports_low_reasoning_effort = true
+supports_max_reasoning_effort = true
+supports_output_config = true
+
+[providers.aggregator.models."claude-opus-4-7"]
+protocols = ["anthropic_messages", "openai_chat"]
+rules = ["anthropic-thinking-adaptive"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_low_reasoning_effort = true
+supports_xhigh_reasoning_effort = true
+supports_max_reasoning_effort = true
+supports_output_config = true
+supports_sampling_params = false
+
+[providers.aggregator.models."claude-haiku-4-5"]
+aliases = ["claude-haiku-4-5-20251001"]
+protocols = ["anthropic_messages", "openai_chat"]
+rules = ["anthropic-thinking-budget"]
+supports_reasoning = true
+
+[providers.aggregator.models."deepseek-chat"]
+protocols = ["openai_chat"]
+
+[providers.aggregator.models."deepseek-reasoner"]
+protocols = ["openai_chat"]
+supports_reasoning = true
+
+# --- Anthropic: the Messages API ------------------------------------------------------
+
+[providers.anthropic]
+prefix = "anthropic"
+protocols = ["anthropic_messages"]
+
+[providers.anthropic.models."claude-sonnet-4-6"]
+aliases = ["claude-sonnet-4-6-20260205"]
+rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_legacy_thinking = true
+supports_low_reasoning_effort = true
+supports_max_reasoning_effort = true
+supports_output_config = true
+
+[providers.anthropic.models."claude-opus-4-7"]
+aliases = ["claude-opus-4-7-20260416"]
+rules = ["anthropic-thinking-adaptive"]
+supports_reasoning = true
+supports_adaptive_thinking = true
+supports_low_reasoning_effort = true
+supports_xhigh_reasoning_effort = true
+supports_max_reasoning_effort = true
+supports_output_config = true
+supports_sampling_params = false
+
+[providers.anthropic.models."claude-haiku-4-5"]
+aliases = ["claude-haiku-4-5-20251001"]
+rules = ["anthropic-thinking-budget"]
+supports_reasoning = true
+
+# --- DeepSeek: OpenAI-compatible ------------------------------------------------------
+#
+# The prefix is short because the route itself names the provider: an `api_base` of
+# http://HOST/ds/deepseek reaches /ds/deepseek/chat/completions.
+
+[providers.deepseek]
+prefix = "ds"
+protocols = ["openai_compatible"]
+
+[providers.deepseek.models."deepseek-chat"]
+[providers.deepseek.models."deepseek-reasoner"]
+[providers.deepseek.models."deepseek-v4-flash"]
+[providers.deepseek.models."deepseek-v4-pro"]
