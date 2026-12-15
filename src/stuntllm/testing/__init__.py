@@ -26,9 +26,11 @@ from typing import Any
 
 import uvicorn
 
-from stuntllm.core.recorder import CAPACITY, Recorder
+from stuntllm.config import ConfigError, check_document, with_preset
+from stuntllm.core.recorder import BODY_LIMIT, CAPACITY, Recorder
 from stuntllm.protocols.base import Codec
 from stuntllm.server import Stuntllm, build_app
+from stuntllm.vendors.models import ProviderError
 
 HOST = "127.0.0.1"
 """Where a mock in a test process listens: this machine's loopback, and nowhere else."""
@@ -173,6 +175,12 @@ def running(
     quiet: bool = False,
     log_level: str = DEFAULT_LOG_LEVEL,
     defaults: Mapping[str, object] | None = None,
+    body_limit: int = BODY_LIMIT,
+    log_file: str | None = None,
+    preset: str | None = None,
+    providers: Mapping[str, object] | None = None,
+    usage: Mapping[str, object] | None = None,
+    model_map: Mapping[str, object] | None = None,
 ) -> Running:
     """The mock on a free port of the loopback, on a thread of this process.
 
@@ -185,13 +193,42 @@ def running(
     request gets wherever its own directive lacks one. They are checked here, so a bad key
     is reported where the mock is started and not by the first request. A bad key raises
     `DirectiveError`.
+
+    What stands the mock in for vendors is what the configuration file holds: `preset` names
+    one the package ships, as `--preset` does; `providers`, `usage` and `model_map` are the
+    file's tables of those names, as `tomllib` reads them; `body_limit` and `log_file` are the
+    request log's own keys. They are checked as the file's are, and a bad one raises
+    `ConfigError` before anything listens.
     """
-    app = build_app(
-        codecs,
-        recorder=Recorder(enabled=log, capacity=log_capacity),
-        access_log=not quiet,
-        defaults=defaults,
-    )
+    document: dict[str, object] = {
+        key: value
+        for key, value in (
+            ("body_limit", body_limit),
+            ("log_file", log_file),
+            ("providers", providers),
+            ("usage", usage),
+            ("model_map", model_map),
+            ("preset", preset),
+        )
+        if value is not None
+    }
+    held = check_document(with_preset(document, "running()"), "running()")
+    try:
+        app = build_app(
+            codecs,
+            recorder=Recorder(
+                enabled=log,
+                capacity=log_capacity,
+                body_limit=held["body_limit"],
+                log_file=held.get("log_file"),
+            ),
+            access_log=not quiet,
+            defaults=defaults,
+            vendors=held.get("vendors"),
+        )
+    except ProviderError as error:
+        # A provider the server cannot answer for is said where the mock is started.
+        raise ConfigError("running()", error.problem) from None
     return Running(app, log_level=log_level)
 
 

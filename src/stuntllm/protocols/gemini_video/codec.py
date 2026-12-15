@@ -309,6 +309,9 @@ class GeminiVideoCodec(Codec):
             {"error": status_body(sent, RPC[kind][1], message or RPC_MESSAGES[kind])}, headers, sent
         )
 
+    def not_found(self, message: str) -> Response:
+        return json_response({"error": status_body(404, "NOT_FOUND", message)}, status=404)
+
     def reset(self) -> None:
         self.jobs.reset()
 

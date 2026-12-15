@@ -74,6 +74,10 @@ UNSIGNED = (
     "form (AWS4-HMAC-SHA256 Credential=..., SignedHeaders=..., Signature=...)."
 )
 
+INVALID_MODEL = "The provided model identifier is invalid."
+"""What Converse and InvokeModel answer a model they do not serve: a 400 `ValidationException`
+that names no model and has no type of its own, so only its message tells it apart."""
+
 
 def request_id_of(plan_id: str) -> str:
     """The `x-amzn-requestid` of an answer: a UUID made from the plan's id."""
@@ -137,6 +141,24 @@ def error_response(
 def event(event_type: str, payload: dict[str, Any]) -> bytes:
     """One event of a stream, in the AWS event stream framing."""
     return aws.event(event_type, jsonio.dumps(payload).encode())
+
+
+def missing_model_response() -> Response:
+    """The answer to a request for a model the provider does not serve."""
+    return error_response(ErrorKind.INVALID_REQUEST, INVALID_MODEL)
+
+
+def not_found_response(message: str) -> Response:
+    """The answer to a request for something else the provider does not have, such as an
+    operation it does not serve: a `ResourceNotFoundException` at 404."""
+    return Response(
+        status=404,
+        headers=(
+            ("x-amzn-errortype", "ResourceNotFoundException"),
+            *response_headers(str(uuid.UUID(hex=token_hex()))),
+        ),
+        body=jsonio.dumps({"message": message}).encode(),
+    )
 
 
 def stream_exception(kind: ErrorKind, message: str | None = None) -> bytes:

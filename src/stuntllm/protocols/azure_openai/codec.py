@@ -175,6 +175,12 @@ class AzureOpenAICodec(Codec):
             body, sent, sent_status if sent_status is not None else shape.ERRORS[kind][0]
         )
 
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        request_id = token_hex()
+        return shape.missing_deployment(
+            model, headers=shape.headers_of(http.response_headers(request_id), request_id)
+        )
+
 
 def _body_of(plan: ResponsePlan) -> Response:
     """The OpenAI body of the plan, in the shape of its operation."""

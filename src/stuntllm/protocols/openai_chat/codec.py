@@ -60,3 +60,6 @@ class OpenAIChatCodec(Codec):
         retry_after: int | None = None,
     ) -> Response:
         return errors.error_response(kind, message, status, retry_after, request_id=token_hex())
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        return errors.missing_model(model, request_id=token_hex())

@@ -1,11 +1,12 @@
 # stuntllm design
 
-Status: built, 2026-12-11. Every protocol in this document is served, by twenty-three codecs:
+Status: built, 2026-12-14. Every protocol in this document is served, by twenty-four codecs:
 text and embeddings, the Gemini API and Vertex AI, Azure OpenAI, the OpenAI-compatible
-providers, images, audio, rerank, files, batches, video, Bedrock's asynchronous work and
-Realtime over a WebSocket. No sample is recorded from a real provider yet (see Fidelity).
-Decisions taken while building are recorded below under "Decisions taken", one section for
-each round of work.
+providers, images, audio, rerank, files, batches, video, Bedrock's asynchronous work,
+Realtime over a WebSocket, and Google's OAuth token endpoint. The mock also stands in for a
+vendor when a configuration declares providers (phase 5). No sample is recorded from a real
+provider yet (see Fidelity). Decisions taken while building are recorded below under "Decisions
+taken", one section for each round of work.
 
 stuntllm is a mock server for LLM provider APIs. A gateway, SDK or agent under test points
 its `api_base` at stuntllm instead of a real provider, and each test says, in the request
@@ -163,6 +164,144 @@ test run against the mock is recorded, and how the runs are shown.
 | The workflow | `results.yml`: a push to main, a nightly, a manual run, a pull request. A pull request builds its own run into a site kept as an artifact, and publishes nothing. main, and the nightly, fetch the previous bundle from the live site (`configure-pages`'s `base_url`; a 200 is read, a 404 is the first build, anything else fails the job), build on it, and deploy with the Pages actions. Actions are pinned by commit SHA. There is no `concurrency` group. | A PR must not write the public site. A previous bundle that cannot be fetched must stop the build, not silently drop the history: a site built on nothing would look like a story that never was. Two builds at once would race on the bundle, and the second to deploy would keep only its own run; the nightly sits hours away from any push, so no group is kept. |
 | The deployment | Pages is enabled with `build_type=workflow`, by API, before the first deploy; the site sits at `/results/` of the Pages site. | The workflow artifact is what deploys it, and a place beside the root leaves the rest of the site's address to what may come later. |
 
+## Phase 5: standing in for a vendor
+
+Status: built, 2026-12-14. The proposal below is built as written except where the decisions
+at the end of the section say otherwise; each records what the building found.
+
+Until now a test has driven every answer: the request carries a directive, and the test reads
+the request log. This phase lets a gateway in a shared integration environment use stuntllm
+as one more vendor. Its deployments point `api_base` at the mock just as they would at a real
+provider. The gateway's code does not change at all: no flag, no override, no test hook.
+Traffic in such an environment comes from real clients and carries no directive. The mock then
+has to behave like a vendor on its own: refuse what the vendor refuses for that model, and
+report usage that can be checked to the cent.
+
+What it is for: testing the gateway's own features end to end at no cost. Billing, every
+protocol it routes, its parameter translation per provider and model, fallbacks and retries
+(faults still come from a `[defaults]` table or a directive).
+
+### Scope
+
+In scope: the inference endpoints the gateway calls on behalf of its clients. That is chat,
+messages, responses, converse and invoke, generate content, embeddings, and count tokens,
+streamed and not. Each provider is reached the way its client library reaches it once
+`api_base` is set.
+
+Out of scope for this phase:
+
+- model listing used to sync a gateway's catalog, and price catalogs;
+- usage and cost reporting APIs, and anything a gateway reconciles against;
+- management planes: Azure Resource Manager, Vertex AI's publisher model list, Bedrock's
+  control plane;
+- any vendor-specific export that is not the vendor's public API.
+
+A gateway's deployments, and their prices, are configured on the gateway as they are for a
+real vendor. The mock needs no price at all: the cost of a request is checked as the usage the
+request log recorded, times the rates the gateway's deployment carries.
+
+### Decisions to take
+
+| Topic | Proposal | Why |
+| --- | --- | --- |
+| Opt-in | The behaviour of this phase starts only when the configuration file declares providers. Without them the server answers as it does today: any model, no per-model check, the fixed default usage. | Every existing test and client keeps its meaning. The goal "no configuration beyond `api_base`" still holds for the system under test; the configuration is the mock's own. |
+| A provider is a path prefix | `[providers.NAME]` holds `prefix` (the leading segments of the label, such as `bedrock` or `vertex`), `protocols` (the codecs it serves, by name) and its models. A request whose label starts with that prefix is answered as that provider. A protocol the provider does not serve is a 404 in the provider's format. Once providers are declared, a request under no declared prefix is a 404 whose message names the declared prefixes. The label is the part of the path in front of the route, so a route that itself names its provider (`/deepseek/chat/completions`) still needs a prefix in front of it: a DeepSeek deployment's `api_base` is `http://mock/PREFIX/deepseek`. | The label already carries the prefix of `api_base`, so a deployment needs nothing but its URL. One mock can then stand in for several vendors at once, each with its own models and rules. A request that falls outside every provider is an `api_base` set wrongly; answering it as before would hide that. |
+| Models a provider knows | `[providers.NAME.models."ID"]`, one table per model, keyed by the id the wire carries: the body's `model`, or the path's model for Bedrock (URL-decoded, so an inference profile id or ARN works) and Vertex AI, or the deployment name for Azure. `aliases` lists more ids for the same model. `protocols` narrows the provider's protocols for one model, so one provider can serve a Claude model on Messages and Chat Completions and a GPT model on Chat Completions and Responses only. A model the provider does not list gets the provider's own "model not found" answer (Anthropic's 404 `not_found_error`, OpenAI's 404 `model_not_found`, Bedrock's 400 `ValidationException`, and so on). A provider may set `unknown_models = "answer"` to accept any model instead. | A gateway that sends a model to the wrong deployment, or rewrites the id wrongly, must see the error the vendor would send, not a cheerful `ok`. Aggregators serve several vendors' models over several protocols, each model on only some of them. |
+| What a model accepts | Three layers. The protocol's schema in `specs/`, unchanged. Then rule packs, one per model family. Then the model's flags, which choose the rule packs and the values a parameter may take. A refusal is `invalid_request` in the vendor's own words, as the schemas' refusals are. | The vendors' rules are combinations, not a list of allowed names. Thinking with a budget is valid only at 1024 tokens or more and under `max_tokens`. With thinking on, `temperature` must be 1. A reasoning model refuses `temperature` and `top_p`, and its `reasoning_effort` values differ by model. Some Gemini models cannot turn thinking off. Small functions say this clearly; a configuration language would not. |
+| The first rule packs | `anthropic-thinking-budget`, `anthropic-thinking-adaptive` (with `output_config`), `openai-reasoning` (sampling parameters, `max_tokens` against `max_completion_tokens`, effort values), `gemini-thinking` (budget range, whether 0 is allowed). Bedrock's Converse and InvokeModel reuse Anthropic's packs inside `additionalModelRequestFields` and the invoke body. | These cover the parameters a gateway most often translates wrongly, and so most often bills or routes wrongly. |
+| Where the flags come from | Defaults come from LiteLLM's public model map (`model_prices_and_context_window.json`), read from a file the configuration names: its `supports_*` flags, `max_input_tokens` and `max_output_tokens`. Any flag a model table sets wins over the map. The mock fetches nothing over the network when it starts. | The map is public, covers thousands of models, and already carries flags such as `supports_reasoning`, `supports_adaptive_thinking`, `supports_output_config`, `supports_sampling_params` and the per-effort ones. A gateway built on LiteLLM believes that same map, so a mock seeded only from it cannot catch the map's own mistakes. For the models a deployment relies on, the model table is checked by hand against the vendor's documentation, or against recorded samples (see Fidelity). The LiteLLM compatibility suite reports where the map and those tables disagree. |
+| Usage with no directive | When providers are declared, a request without a directive counts its input as `cache: "auto"` does, and `count_tokens` answers that same count. Output is `min(max_tokens, output)`, where `output` comes from a `[usage]` table (per provider, or per model) and `max_tokens` is whichever limit the protocol names; with no limit in the request it is `output`. With thinking or reasoning on, `reasoning_share` of that output is reasoning. A key a directive or `[defaults]` sets still wins, as a fixed value. Every rule is deterministic, so the same request always reports the same usage. | Real traffic carries no directive, and a fixed 10 and 5 would make every request cost the same. That would hide a wrong rate or a wrong cache field. Counting from the request ties the usage to what was sent, and determinism keeps it checkable. `[defaults]` keeps its meaning (a fixed answer), so the counted rule needs a table of its own. |
+| Credentials | Accept any credential that has the right shape, as today. Bedrock keeps its SigV4 shape check. Vertex AI gets an OAuth token endpoint, `POST /token` (also under a provider's prefix), that answers any grant with a static bearer token and an `expires_in`. A deployment's service-account JSON names it as `token_uri`; an authorized-user JSON's `token_uri` is not read by google-auth (see the decisions). | LiteLLM honours `api_base` for Vertex AI, but it still refreshes a Google token first. The client libraries refresh at the credential's own `token_uri`, so pointing that at the mock keeps the gateway's code untouched. The tests today replace the refresh in process, which a deployed gateway cannot do. |
+| Claude on Vertex AI | `vertex_ai` serves `publishers/anthropic/models/{model}:rawPredict` and `:streamRawPredict`. The body is Anthropic Messages, with `anthropic_version` in the body and the model in the path; the answer is Anthropic's, through the `anthropic_messages` codec. | LiteLLM sends Claude on Vertex AI there. Today the codec serves only Gemini's methods. |
+| The reply's text with no directive | Text of about `output` tokens (four bytes a token, as the input is counted), made from the request so the same request gets the same text, and streamed in chunks as any text is. A model with thinking on also answers a thinking block of the reasoning tokens' length. `text` in a directive or `[defaults]` still wins. | In a multi-turn session the client sends the earlier answers back. A two-letter `ok` would keep every later prompt short, so the input, the prompt cache and the cost of a long session would look nothing like a real one. |
+| Reading a session afterwards | Each log entry names its provider and keeps the answer it sent: its text, thinking, tool calls and usage. `body_limit` sets how much of a request body is kept (256 KiB by default; a long session's later turns pass that). `log_file` appends every entry, as one JSON line, to a file, so a session can be read after the in-memory log has moved on or the process has restarted. Credential headers stay redacted, in the file as in memory. | Testing a gateway in a shared environment means reading, after the fact, what each turn of a session sent and got: the input that grew turn by turn, the cache fields, the reasoning. The in-memory log holds the last 1,000 requests and forgets them on restart. |
+| A preset for the common vendors | The package ships a vendor configuration, `src/stuntllm/presets/vendors.toml`, that `--preset vendors` loads (a configuration file may also name `preset = "vendors"`; keys of the file win over the preset's). It declares a Bedrock provider, an OpenAI-compatible aggregator that serves GPT, DeepSeek and Claude models over Chat Completions, Responses and Anthropic Messages, Anthropic, and DeepSeek, each with a few current models and their rule packs. Without `--preset` or providers nothing changes. | A gateway team should get a vendor stand-in with one flag, and the preset is also the worked example of the configuration. It names only public model ids. |
+| Running in a shared environment | One process, `--host 0.0.0.0`. Either `--no-log`, or a `log_capacity` sized for a run, since the log keeps request bodies. Each log entry names its provider. Restarting the process forgets the prompt cache and the log. | The prompt cache and the request log live in memory, so two replicas would disagree. One process answers about 2,000 requests a second (see Performance), which an integration environment does not reach. |
+
+A configuration might read:
+
+```toml
+host = "0.0.0.0"
+log_capacity = 20000
+log_file = "/var/log/stuntllm/requests.jsonl"
+
+[model_map]
+litellm = "/etc/stuntllm/model_prices_and_context_window.json"  # optional
+
+[usage]
+output = 200
+reasoning_share = 0.5
+
+[providers.bedrock]
+prefix = "bedrock"
+protocols = ["bedrock_converse", "bedrock_invoke"]
+
+[providers.bedrock.models."us.anthropic.claude-sonnet-4-5-20250929-v1:0"]
+map = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"  # the entry its flags start from
+rules = ["anthropic-thinking-budget"]
+supports_output_config = false                                # simulate a gap of this vendor
+
+[providers.aggregator]
+prefix = "aggregator"
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+
+[providers.aggregator.models."gpt-5"]
+protocols = ["openai_chat", "openai_responses"]
+rules = ["openai-reasoning"]
+reasoning_effort = ["minimal", "low", "medium", "high"]
+
+[providers.aggregator.models."claude-sonnet-4-5"]
+rules = ["anthropic-thinking-budget"]
+
+[providers.deepseek]
+prefix = "ds"                    # api_base: http://mock/ds/deepseek
+protocols = ["openai_compatible"]
+
+[providers.deepseek.models."deepseek-chat"]
+[providers.deepseek.models."deepseek-reasoner"]
+```
+
+### Decisions taken in phase 5
+
+Each of these settles something the proposal left open, or records where the building found
+the proposal wrong, in the manner of the rows above.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| The opt-in | As proposed. With no provider declared no request is answered differently, with two exceptions a client can see: the path is matched segment by segment as the client wrote it, and OpenAI's `reasoning_effort` schema holds every value its guide names (below). | Every existing test kept its meaning. |
+| The path's segments | `raw_segments`: the path the client wrote is split before each segment is decoded, so a `/` sent percent-encoded stays inside its segment. A path decoded whole split a Bedrock ARN, with slashes of its own, and took its tail for the route. | An inference profile id or an ARN has to work as a model's id. |
+| A prefix a route would win over | Refused where the server is built: a prefix may not start the way a route does, nor be a whole route. The longer route wins over a prefix, so a request meant for the provider would reach the route with no label at all. | A prefix named `openai` would never reach `/v1/chat/completions` behind it: Azure's `/openai/v1/…` routes take the path whole. |
+| Whose 404 | "A 404 in the provider's format" is the format of the protocol the request is written in: the codec that matched answers, so the client's own SDK raises its not-found error. A route nobody serves under no declared prefix says both, that there is no such route and which prefixes are declared. | A request in OpenAI's protocol refused in Anthropic's format would be no error the client could read. |
+| A codec's not-found answers | Two methods on `Codec`, `not_found(message)` and `model_not_found(request, model)`, and `refuses(request, kind, message)` for a refusal whose format depends on the request. Their defaults are the codec's 400 at 404, which is what OpenAI answers an unknown path with; a codec whose vendor has a shape of its own overrides them. No `ErrorKind` was added, so no codec's error table or sample changed. | The protocol's own "model not found" (Anthropic's `not_found_error`, OpenAI's `model_not_found`, Bedrock's `ValidationException`, Google's `NOT_FOUND`, Azure's `DeploymentNotFound`, DeepSeek's `Model Not Exist`) cannot be spelled with an existing kind. |
+| The rule packs | Four, as proposed, each one function of the protocol, the body and the model's flags, answering with the vendor's refusal or nothing. A model's table lists the packs it takes, in the order they are read; the first refusal is the one named. A model that takes both of Anthropic's thinking modes lists both packs. Converse is read as the Messages body it carries (`additionalModelRequestFields` beside `inferenceConfig.maxTokens`). | Small functions say the combinations clearly. |
+| A pack that needs a flag | `gemini-thinking` checks a budget against a range only the table knows, so a model listing it must set `thinking_budget`: a configuration error names the key. | A pack cannot guess a range. |
+| The wording of a refusal | Quoted from the vendor's page where the page gives the 400 body, or from a body published in an issue tracker; the mock's own where neither does, and the rule says so beside it (the budget's floor, a sampling parameter on a model that takes none, an effort outside an Anthropic model's ladder, all of Gemini's). | No sample is recorded from a real provider (see Fidelity). |
+| OpenAI's effort enum | The schema's `reasoning_effort` enum was `minimal, low, medium, high`. It now holds `none, minimal, low, medium, high, xhigh, max`, every value the reasoning guide names, and the model's flags decide. This a client can see without a provider declared: those three values are no longer refused by the schema. | A schema that refuses `xhigh` for every model never lets the per-model check run, and refuses requests the vendor takes. |
+| What the packs do not check | `top_k` and `top_p` with thinking on (Anthropic states the rule and no body names the words), `thinking.type: "disabled"` and `"between_tools"` on the models that refuse them, forced tool use with a budget, and an effort combined with thinking off. | Each needs a flag per model that no map carries. |
+| When the usage is counted | For a request with no directive of its own under a declared provider. A directive the request carries scripts the whole answer as before. A `[defaults]` table lies over the stand-in key by key: the stand-in counts the whole input side from the prompt, so a table that fixes `input`, `cache_read` or `cache_write` fixes that side. | The proposal says faults still come from `[defaults]`; with the table switching the stand-in off entirely, a run that scripted its retries would have lost the counted usage. |
+| What is not counted | An embedding's usage, whose prompt no cache style reads: it keeps the default. A request a declared provider did not admit. | The input side is counted as `cache: "auto"` counts it, which needs a prompt cache's reading of the prompt. |
+| A count of tokens | Measures the prompt and writes nothing to the cache (`PromptCache.serve(remember=False)` for the `count_tokens` operation), and agrees with what the request after it reports, in every part. | A vendor's count writes nothing to its cache; one that wrote would make the first request of a session read a cache it never paid to write. |
+| Whether the model thinks | The codec's reading of the request's switch, on every protocol but OpenAI's and Google's: a reasoning model of OpenAI's thinks unless its effort is `none`, and a Gemini unless its budget is 0. On Vertex AI the two share a protocol, told apart by the body (`contents` or `messages`). | Chat Completions has no switch, and the Responses codec reads every request as reasoning; the usage rule needs the vendor's answer, not the protocol's. |
+| The reply's text | Made from the request's body, read the same whatever the order of its keys, by a seeded generator of short sentences; about four bytes a token, ending on a full sentence. A request answered in a stream gets the text the same request gets whole: `stream` and `stream_options` are left out of what it is made from. | How an answer is delivered is not what was asked; a stream and a body of one request are one answer. |
+| The log | An entry names its `provider` and keeps its `answer` (text, thinking, tool calls, stop reason) once providers are declared; without them it has neither key. A `log_file` is written whether or not the log in memory is kept. `body_limit` is configurable. | Reading a session after the fact, and keeping request bodies only as long as a run needs. |
+| A body that carries credentials | `Codec.hides_body`: the request log keeps such a body by its size and the type its headers name, and no answer of the codec's. The token endpoint's body holds a refresh token or a signed assertion. | Credentials stay redacted everywhere, and the redaction until now covered headers only. |
+| The token endpoint | A codec of its own, `oauth_token`, with `Codec.credential` saying a declared provider does not gate it: it is reached under any prefix. Any grant, a form or a JSON object, is answered with a static token and `expires_in`; a directive's `text` and `output` set the two, and a fault is answered in Google's OAuth error shape. | It is not a provider's protocol, and a gateway may name it under whichever prefix its deployment has. |
+| Which `token_uri` reaches the refresh | A service account's. google-auth (2.63.4) reads `token_uri` from a service account's JSON (`from_service_account_info`) and for an authorized user overrides it with Google's own endpoint (`from_authorized_user_info`: "always overrides"); LiteLLM loads credentials through both. The proposal said either kind names it, which holds only when a client builds the authorized-user credential itself. | Found by the network guard: the first LiteLLM test, with an authorized-user credential, tried to reach `oauth2.googleapis.com`. |
+| Claude on Vertex AI | On the `vertex_ai` codec's existing routes, under the `anthropic` publisher: `rawPredict` and `streamRawPredict` are read as Messages (`anthropic_compat`), with a schema of their own, the Messages request with `anthropic_version` in front and no `model` to require. Their answers and errors are Anthropic's; every other method on that publisher is read as it always was. | One codec is one wire shape, and the path shape is Vertex's; a publisher's other methods were served before and an existing test pins that. |
+| A deployment's `api_base` for Claude on Vertex AI | The model's own URL: LiteLLM appends `:rawPredict` (and `?alt=sse`) to an `api_base` whose path is more than an API version, and grafts Vertex's path onto it only when its path is empty or a version. | A prefix is neither, so it has to carry the path. |
+| The preset's models | Claude Sonnet 4.6 (both modes), Opus 4.7 (adaptive only, no sampling parameter) and Haiku 4.5 (a budget only), GPT-5 and o3, DeepSeek's `deepseek-chat`, `deepseek-reasoner` and the v4 ids. The Claude models numbered 5 and later are left out: they think by default, and the mock counts reasoning only when a request asks. | The three Claude models cover every combination of the packs, and think only when asked. |
+| The map and the documentation | The preset's flags are the map's names. Where the documentation says more than the map, the documentation wins and says so beside the flag: the map leaves `low` off Claude Sonnet 4.6 on Bedrock, and the effort page lists it for every model that takes an effort. | A mock seeded only from the map cannot catch the map's own mistakes. |
+| What a gateway's own check hides | LiteLLM refuses an effort its map says a model lacks before any request leaves, and `allowed_openai_params` does not open that check (1.113.2). The mock's refusal is then for a client with no such check, which the OpenAI SDK is in the packs' tests. | Pinned in `test_litellm_vendors.py`: it is the design's own point made real. |
+| `running(preset=…)` | Had accepted the name and read no preset: only `load_config` laid one under the document. Both go through one `with_preset`. | `running()` must accept what the file does. |
+
+### Open questions
+
+- Should a provider also answer its models list (`GET /v1/models` and the like) from its
+  model tables? It is cheap and a client may probe it, but it is the first step toward the
+  catalog sync this phase leaves out.
+- How the hand-checked model tables are kept honest over time: recorded samples per model,
+  or a periodic run against the real vendors.
+
 ## Protocols
 
 Text:
@@ -297,6 +436,7 @@ stuntllm/
     openai_audio/
     rerank/
     bedrock_rerank/
+    google_auth/       # Google's OAuth token endpoint
     anthropic_files/
     anthropic_batches/
     openai_files/
@@ -309,7 +449,14 @@ stuntllm/
     bedrock_embeddings/  # library modules of bedrock_invoke's families, as bedrock_images/
   server.py           # builds the ASGI app from the registry
   cli.py
-  config.py          # the optional configuration file: the flags' keys and [defaults]
+  config.py          # the optional configuration file: the flags' keys, [defaults] and the vendors
+  vendors/           # standing in for a vendor, once the configuration declares providers
+    models.py        # a provider, its models, and the lookup by a request's label prefix
+    tables.py        # how the configuration's provider, model and usage tables are checked
+    model_map.py     # LiteLLM's public model map, read from a file: where a model's flags start
+    standing.py      # what a request with no directive is answered with: usage and text
+    rules/           # the rule packs, one module per model family
+  presets/           # the vendor configurations the package ships (vendors.toml)
   testing/            # the mock in a test process: running() and Running
   pytest_plugin.py    # the pytest fixture `stuntllm`: the one module that imports pytest
   results/            # how a run came out: the run, the reporter that writes it, the site
@@ -361,6 +508,19 @@ it only when it needs it:
 - `claims(headers)`: whether a request is this codec's when its route ties with another
   codec's;
 - `reset()`: forgets what the codec keeps between requests, for the reset endpoint.
+
+Standing in for a vendor added four more, each with a default so a codec overrides it only
+when its vendor differs:
+
+- `refuses(request, kind, message)`: how a refused request is answered, for a codec whose
+  routes speak more than one error format (Vertex AI serves Gemini's and Claude's);
+- `not_found(message)`: the protocol's own 404, for a path or a protocol a declared provider
+  does not serve;
+- `model_not_found(request, model)`: the protocol's own answer to a model the provider does
+  not know;
+- two class flags: `credential`, a route that takes a credential and not a model, which a
+  declared provider does not gate; and `hides_body`, a body that carries credentials, which
+  the log keeps by size and type.
 
 ### Rules that keep it maintainable
 
@@ -470,7 +630,11 @@ described above in full.
 4. The results site: a run format, the pytest reporter that writes it, and the static site
    that shows the runs, published to GitHub Pages.
 
-All four are built. The decisions taken while building each are recorded above.
+5. Standing in for a vendor: providers by path prefix, the models each knows and what each
+   accepts, usage counted from requests that carry no directive, a vendor preset, and Vertex
+   AI's token endpoint and Claude. Built; see above.
+
+All five are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 

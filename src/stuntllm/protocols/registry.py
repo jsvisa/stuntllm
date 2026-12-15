@@ -23,6 +23,7 @@ from stuntllm.protocols.bedrock_invoke.codec import BedrockInvokeCodec
 from stuntllm.protocols.bedrock_rerank.codec import BedrockRerankCodec
 from stuntllm.protocols.gemini.codec import GeminiCodec
 from stuntllm.protocols.gemini_video.codec import GeminiVideoCodec
+from stuntllm.protocols.google_auth.codec import OAuthTokenCodec
 from stuntllm.protocols.openai_audio.codec import OpenAIAudioCodec
 from stuntllm.protocols.openai_batch.codec import OpenAIBatchCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
@@ -67,4 +68,5 @@ def default_codecs() -> Sequence[Codec]:
         OpenAICompatibleCodec(),
         RerankCodec(),
         BedrockRerankCodec(),
+        OAuthTokenCodec(),
     )

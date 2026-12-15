@@ -262,6 +262,9 @@ class AnthropicBatchesCodec(Codec):
     ) -> Response:
         return answers.error_response(kind, text, status, retry_after, request_id=token_hex())
 
+    def not_found(self, message: str) -> Response:
+        return answers.missing(message, request_id=token_hex())
+
     def reset(self) -> None:
         self.jobs.reset()
 

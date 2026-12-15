@@ -83,6 +83,20 @@ class OpenAICompatibleCodec(Codec):
             status if status is not None else profile.errors[kind][0],
         )
 
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        """The answer of the provider the request named, which the operation keeps: each
+        provider words it its own way."""
+        try:
+            profile = self._profile(request.operation)
+        except LookupError:
+            profile = self.profiles[0]
+        text = profile.missing_model or f"The model '{model}' does not exist"
+        return json_response(
+            self._error_body(profile, ErrorKind.INVALID_REQUEST, text),
+            profile.response_headers(token_hex()),
+            profile.errors[ErrorKind.INVALID_REQUEST][0],
+        )
+
     def _profile(self, operation: str) -> Profile:
         found = profile_named(operation.partition("/")[0])
         if found is None or found not in self.profiles:

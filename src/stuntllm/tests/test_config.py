@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,8 @@ import pytest
 
 from stuntllm.cli import build_parser, settings_for
 from stuntllm.config import ENV_NAME, ConfigError, Settings, config_path, load_config
+from stuntllm.core.recorder import BODY_LIMIT
+from stuntllm.vendors.models import Usage, Vendors
 
 CHAT = "/v1/chat/completions"
 
@@ -134,6 +137,102 @@ def test_a_file_that_is_not_there(tmp_path: Path) -> None:
         load_config(tmp_path / "nowhere.toml")
     with pytest.raises(ConfigError, match="could not be read"):
         load_config(tmp_path)
+
+
+# --- standing in for vendors ---
+
+
+STANDING_IN = """\
+log_capacity = 20000
+body_limit = 1024
+log_file = "requests.jsonl"
+
+[usage]
+output = 300
+
+[providers.anthropic]
+prefix = "anthropic"
+protocols = ["anthropic_messages"]
+
+[providers.anthropic.models."claude-test"]
+aliases = ["claude-alias"]
+
+[providers.anthropic.usage]
+reasoning_share = 0.25
+"""
+"""A file that declares a vendor: its prefix, a protocol, a model and what requests are
+answered with."""
+
+
+def test_a_file_declares_providers_and_what_they_are_answered_with(tmp_path: Path) -> None:
+    loaded = load_config(written(tmp_path, STANDING_IN))
+    vendors = loaded["vendors"]
+    assert (loaded["body_limit"], loaded["log_file"]) == (1024, "requests.jsonl")
+    assert vendors.declared is True
+    (provider,) = vendors.providers
+    assert (provider.name, provider.prefix, provider.protocols) == (
+        "anthropic",
+        "anthropic",
+        ("anthropic_messages",),
+    )
+    assert provider.models[0].aliases == ("claude-alias",)
+    # The file's table, under the provider's.
+    assert vendors.usage_for(provider, provider.models[0]) == Usage(
+        output=300, reasoning_share=0.25
+    )
+    # It is what one run is configured with.
+    settings = Settings(**loaded)
+    assert settings.vendors is vendors
+    assert (settings.body_limit, settings.log_file) == (1024, "requests.jsonl")
+
+
+def test_with_no_vendors_declared_the_log_keys_keep_their_defaults(tmp_path: Path) -> None:
+    assert Settings(**load_config(written(tmp_path, ""))) == Settings()
+    assert Settings().vendors == Vendors()
+    assert Settings().body_limit == BODY_LIMIT
+    assert Settings().log_file is None
+
+
+def test_a_preset_that_is_not_shipped_is_an_error_naming_it(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as raised:
+        load_config(written(tmp_path, 'preset = "nope"\n'))
+    assert str(raised.value).startswith(
+        f"{tmp_path / 'stuntllm.toml'}: preset: no preset is named 'nope'"
+    )
+    with pytest.raises(ConfigError, match=r"^the preset 'nope': preset: no preset is named"):
+        load_config(None, preset="nope")
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("body_limit = 0\n", "body_limit: expected a whole number, 1 or more, got 0"),
+        ('body_limit = "big"\n', "body_limit: expected a whole number, got 'big'"),
+        ('log_file = ""\n', "log_file: expected a file's name, got ''"),
+        ("log_file = 1\n", "log_file: expected a file's name, got 1"),
+        ("preset = 1\n", "preset: expected a name, got 1"),
+        ('[providers.a]\nprotocols = ["x"]\n', "[providers.a]: prefix: Field required"),
+        ('[providers.a]\nprefix = "a"\n', "[providers.a]: protocols: Field required"),
+        ("[providers.a]\nnope = 1\n", "[providers.a]: unknown key 'nope'"),
+        (
+            '[providers.a]\nprefix = "a"\nprotocols = ["x"]\n[providers.a.models."m"]\nnope = 1\n',
+            "[providers.a.models.\"m\"]: unknown key 'nope'",
+        ),
+        ("[usage]\nnope = 1\n", "[usage]: unknown key 'nope'"),
+        ("[model_map]\nnope = 1\n", "[model_map]: unknown key 'nope'"),
+        (
+            '[model_map]\nlitellm = "nowhere.json"\n',
+            "[model_map]: litellm: could not be read: No such file or directory",
+        ),
+    ],
+)
+def test_a_vendor_table_that_cannot_be_used_names_the_key(
+    tmp_path: Path, text: str, problem: str
+) -> None:
+    path = written(tmp_path, text)
+    with pytest.raises(ConfigError) as raised:
+        load_config(path)
+    assert str(raised.value) == f"{path}: {problem}"
 
 
 # --- which file is read ---
@@ -273,6 +372,7 @@ def test_a_blank_variable_names_no_file(tmp_path: Path) -> None:
             "log_level: expected one of critical, error, warning, info, debug, trace, got 'loud'",
         ),
         ("port = [1\n", "not valid TOML: Unclosed array (at end of document)"),
+        ('[providers.a]\nprotocols = ["x"]\n', "[providers.a]: prefix: Field required"),
     ],
 )
 def test_a_file_that_cannot_be_used_ends_the_command_with_two(
@@ -306,3 +406,70 @@ def test_a_file_that_is_not_there_ends_the_command_with_two(tmp_path: Path) -> N
     )
     assert run.returncode == 2
     assert run.stderr == f"stuntllm: {path}: could not be read: No such file or directory\n"
+
+
+def test_the_command_stands_in_and_keeps_a_file_of_it(tmp_path: Path) -> None:
+    """Providers, a log file and a body limit in one file, read back as a session would be."""
+    log = tmp_path / "requests.jsonl"
+    path = written(
+        tmp_path,
+        f'log_file = "{log}"\nbody_limit = 300\n\n'
+        '[providers.anthropic]\nprefix = "anthropic"\nprotocols = ["anthropic_messages"]\n'
+        '\n[providers.anthropic.models."claude-plain"]\n',
+    )
+    body = {
+        "model": "claude-plain",
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": "word " * 100}],
+    }
+    with (
+        listening("--config", str(path)) as base_url,
+        httpx.Client(base_url=base_url, timeout=10) as client,
+    ):
+        answered = client.post(
+            "/anthropic/v1/messages", json=body, headers={"x-api-key": "sk-live-api-key"}
+        )
+        unprefixed = client.post("/v1/messages", json=body)
+    assert answered.status_code == 200
+    assert unprefixed.status_code == 404
+    written_lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(written_lines) == 2
+    first, second = (json.loads(line) for line in written_lines)
+    assert (first["provider"], first["answer"]["stop"]) == ("anthropic", "end_turn")
+    assert first["truncated"] is True
+    assert first["body_bytes"] > 300
+    assert (second["provider"], second["status"], second["answer"]) == (None, 404, None)
+    assert "sk-live" not in log.read_text(encoding="utf-8")
+
+
+def test_a_provider_serving_a_protocol_this_build_does_not_ends_the_command(
+    tmp_path: Path,
+) -> None:
+    """Checked where the server is built, before anything listens."""
+    path = written(tmp_path, '[providers.a]\nprefix = "a"\nprotocols = ["nope"]\n')
+    run = subprocess.run(
+        [sys.executable, "-m", "stuntllm", "--config", str(path), "--port", "0"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 2
+    assert run.stderr == (
+        "stuntllm: [providers.a]: protocols: no protocol is named 'nope' among those served\n"
+    )
+    assert run.stdout == ""
+
+
+def test_a_log_file_that_cannot_be_opened_ends_the_command_with_two(tmp_path: Path) -> None:
+    path = written(tmp_path, f'log_file = "{tmp_path / "nowhere" / "requests.jsonl"}"\n')
+    run = subprocess.run(
+        [sys.executable, "-m", "stuntllm", "--config", str(path), "--port", "0"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 2
+    assert run.stderr == (
+        f"stuntllm: {tmp_path / 'nowhere' / 'requests.jsonl'}: log_file: could not be opened: "
+        "No such file or directory\n"
+    )

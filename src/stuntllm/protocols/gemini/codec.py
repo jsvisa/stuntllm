@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from stuntllm.protocols.base import Route
+from stuntllm.protocols.base import IncomingRequest, Route
 from stuntllm.protocols.gemini_compat.codec import GoogleCodec
 from stuntllm.protocols.gemini_compat.request import METHODS, PREDICT
 
@@ -32,4 +32,16 @@ class GeminiCodec(GoogleCodec):
             Route("POST", f"/{version}/{collection}/{{{self.parameter}}}", collection)
             for version in VERSIONS
             for collection in COLLECTIONS
+        )
+
+    def _missing_model(self, request: IncomingRequest, model: str) -> str:
+        """The Gemini API names the model's resource, the API version and the method, and
+        points at `ListModels`. The version and the collection are the route's own first
+        segments; what the client put in front of them is the label."""
+        _, version, collection, *_ = request.path.split("/")
+        method = request.params.get(self.parameter, "").rpartition(":")[2]
+        return (
+            f"{collection}/{model} is not found for API version {version}, or is not supported "
+            f"for {method}. Call ListModels to see the list of available models and their "
+            "supported methods."
         )

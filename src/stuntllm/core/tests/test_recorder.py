@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -260,6 +261,43 @@ def test_an_arrival_is_a_plain_value() -> None:
     }
 
 
+def test_an_entry_names_its_provider_and_keeps_its_answer_only_when_standing_in() -> None:
+    """Both keys are the server's to ask for, once it stands in for vendors; without that an
+    entry is what it always was."""
+    arrival = Recorder().start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    Recorder().finish(
+        arrival,
+        model="m",
+        stream=False,
+        resolved=Resolved(),
+        status=200,
+        usage=None,
+        provider="anthropic",
+        answer={"text": "hello", "thinking": "", "tool_calls": [], "stop": "end_turn"},
+    )
+    recorder = Recorder()
+    recorder.standing_in = True
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    answer = {"text": "hello", "thinking": "", "tool_calls": [], "stop": "end_turn"}
+    recorder.finish(
+        arrival,
+        model="m",
+        stream=False,
+        resolved=Resolved(),
+        status=200,
+        usage=None,
+        provider="anthropic",
+        answer=answer,
+    )
+    arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
+    recorder.finish(arrival, model="", stream=False, resolved=Resolved(), status=404, usage=None)
+    answered, refused = recorder.entries()
+    # Without `standing_in` the first recorder kept nothing of either key: it was not asked.
+    assert answered["provider"] == "anthropic"
+    assert answered["answer"] == answer
+    assert (refused["provider"], refused["answer"]) == (None, None)
+
+
 def test_the_channel_is_recorded_with_the_directive() -> None:
     recorder = Recorder()
     arrival = recorder.start(method="POST", path="/", label="", protocol="", headers=[], body=b"")
@@ -267,3 +305,49 @@ def test_the_channel_is_recorded_with_the_directive() -> None:
     recorder.finish(arrival, model="m", stream=True, resolved=resolved, status=200, usage=None)
     entry = recorder.entries()[0]
     assert (entry["channel"], entry["stream"], entry["usage"]) == ("url", True, None)
+
+
+# --- the file ---
+
+
+def lines_of(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_log_file_has_every_entry_as_one_line(tmp_path: Path) -> None:
+    """The file keeps every entry, where the log keeps only the last few."""
+    path = tmp_path / "requests.jsonl"
+    recorder = Recorder(capacity=2, log_file=path, clock=clock())
+    for number in range(4):
+        logged(recorder, tag=f"t{number}")
+    assert [entry["id"] for entry in recorder.entries()] == [3, 4]
+    written = lines_of(path)
+    assert [entry["id"] for entry in written] == [1, 2, 3, 4]
+    # A line is the entry the log keeps, whole.
+    assert written[2] == recorder.entries()[0]
+    assert written[0]["received"] == "2026-12-10T08:00:01.500+00:00"
+
+
+def test_a_log_that_is_off_still_writes_its_file(tmp_path: Path) -> None:
+    """`--no-log` keeps nothing in memory; a file named is written to all the same."""
+    path = tmp_path / "requests.jsonl"
+    recorder = Recorder(enabled=False, log_file=path)
+    logged(recorder, tag="file-only")
+    assert recorder.entries() == []
+    assert [entry["tag"] for entry in lines_of(path)] == ["file-only"]
+
+
+def test_the_file_never_holds_a_credential_value(tmp_path: Path) -> None:
+    path = tmp_path / "requests.jsonl"
+    recorder = Recorder(log_file=path)
+    logged(recorder, tag="rec-1")
+    text = path.read_text(encoding="utf-8")
+    for _, secret in SECRET_HEADERS:
+        assert secret not in text
+    assert "secret" not in text
+    assert json.loads(text)["headers"]["authorization"] == REDACTED
+
+
+def test_a_log_file_that_cannot_be_opened_is_said_at_once(tmp_path: Path) -> None:
+    with pytest.raises(OSError, match="No such file or directory"):
+        Recorder(log_file=tmp_path / "nowhere" / "requests.jsonl")

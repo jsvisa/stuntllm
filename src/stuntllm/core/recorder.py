@@ -3,13 +3,23 @@
 The log lives in process memory and keeps the last `capacity` requests. A credential header is
 never written to it: its value is replaced the moment the request is read, so no credential
 value is ever held here, not even between a request's arrival and its answer.
+
+A `log_file` has every entry appended to it as one JSON line, the same entry the log keeps,
+so a session can be read after the in-memory log has moved on or the process has restarted.
+
+When the server stands in for vendors (`standing_in`, which it sets), an entry also names the
+provider that answered it and keeps the answer it sent: its text, its thinking, its tool calls
+and why it stopped. A session can then be read after the fact, turn by turn, with the input
+that grew, the cache fields and the reasoning beside what each turn was answered.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -17,6 +27,8 @@ from typing import Any
 from stuntllm.core import bodies
 from stuntllm.core.directives import Resolved
 from stuntllm.core.usage import Usage
+
+logger = logging.getLogger("stuntllm")
 
 REDACTED = "<redacted>"
 """What the log keeps in place of a credential header's value."""
@@ -102,6 +114,7 @@ class Recorder:
         body_limit: int = BODY_LIMIT,
         enabled: bool = True,
         clock: Callable[[], datetime] = utc_now,
+        log_file: str | os.PathLike[str] | None = None,
     ) -> None:
         self.capacity = capacity
         self.body_limit = body_limit
@@ -111,6 +124,17 @@ class Recorder:
         self._next_id = 1
         self._lock = threading.Lock()
         self._sending: set[int] = set()
+        self.log_file = os.fspath(log_file) if log_file is not None else None
+        """Where every entry is appended as one JSON line; None keeps no file. The file is
+        written whether or not the in-memory log is kept."""
+        if self.log_file is not None:
+            # Opened once here and closed at once, so that one that cannot be written is said
+            # so where the log is made, and not by the first request.
+            with open(self.log_file, "a", encoding="utf-8"):
+                pass
+        self.standing_in = False
+        """Set by the server when the configuration declares providers: an entry then names
+        the provider that answered it and keeps the answer it sent."""
 
     def sent(self, arrival: Arrival) -> None:
         """Note that a request's answer is on its way out, just before its last bytes.
@@ -138,12 +162,16 @@ class Recorder:
         headers: Sequence[tuple[str, str]],
         body: bytes,
         binary: bool = False,
+        hidden: bool = False,
     ) -> Arrival:
         """Note a request's arrival. Credential headers are redacted here and never kept.
 
         `binary` says the body is a binary one whatever type the headers name, for a message
         that carries no content type of its own. Its type is then read from its bytes, and is
         `application/octet-stream` when they say none.
+
+        `hidden` says the body carries credentials, as a token request's does: the log keeps
+        its size and the type the headers name, and not one byte of it.
         """
         with self._lock:
             identifier = self._next_id
@@ -156,8 +184,23 @@ class Recorder:
             label=label,
             protocol=protocol,
             headers=sanitize_headers(headers),
-            **self._bounded_body(body, bodies.DEFAULT_TYPE if binary else _content_type(headers)),
+            **self._kept_body(body, headers, binary=binary, hidden=hidden),
         )
+
+    def _kept_body(
+        self, body: bytes, headers: Sequence[tuple[str, str]], *, binary: bool, hidden: bool
+    ) -> dict[str, Any]:
+        if not hidden:
+            named = _content_type(headers)
+            return self._bounded_body(body, bodies.DEFAULT_TYPE if binary else named)
+        return {
+            "body": {
+                "size": len(body),
+                "content_type": _content_type(headers) or bodies.DEFAULT_TYPE,
+            },
+            "body_bytes": len(body),
+            "truncated": False,
+        }
 
     def finish(
         self,
@@ -168,15 +211,19 @@ class Recorder:
         resolved: Resolved,
         status: int,
         usage: Usage | None,
+        provider: str | None = None,
+        answer: Mapping[str, Any] | None = None,
     ) -> None:
         """Put the request in the log, with what was asked and what was answered.
 
         `status` is 0 when the connection went away before an answer, and `usage` is None
-        when nothing that carried usage was sent.
+        when nothing that carried usage was sent. `provider` is the name of the declared
+        provider the request reached, or None under none, and `answer` what was sent: an
+        entry carries both when the server stands in for vendors (`standing_in`).
         """
         with self._lock:
             self._sending.discard(arrival.id)
-        if not self.enabled:
+        if not self.enabled and self.log_file is None:
             return
         duration = (self._clock() - arrival.received_at).total_seconds() * 1000
         entry = arrival.to_json()
@@ -192,9 +239,33 @@ class Recorder:
                 "usage": None if usage is None else usage.to_json(),
             }
         )
-        with self._lock:
-            self._entries.append(entry)
-            del self._entries[: max(0, len(self._entries) - self.capacity)]
+        if self.standing_in:
+            entry["provider"] = provider
+            entry["answer"] = answer
+        if self.enabled:
+            with self._lock:
+                self._entries.append(entry)
+                del self._entries[: max(0, len(self._entries) - self.capacity)]
+        self._append(entry)
+
+    def _append(self, entry: dict[str, Any]) -> None:
+        """One entry as the last line of the file.
+
+        Opened for each entry and closed after it, so that a file moved or emptied while the
+        server runs is written where it is now. An entry that cannot be written is lost to the
+        file, and said in the server's own log; the answer it belongs to was already sent.
+        """
+        if self.log_file is None:
+            return
+        try:
+            with open(self.log_file, "a", encoding="utf-8") as target:
+                target.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+        except OSError as error:
+            logger.warning(
+                "the request log could not be appended to %s: %s",
+                self.log_file,
+                error.strerror or error,
+            )
 
     def entries(self, *, tag: str | None = None, label: str | None = None) -> list[dict[str, Any]]:
         """The log as JSON-ready dicts, optionally narrowed to a tag or a label."""

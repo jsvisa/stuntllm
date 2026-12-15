@@ -95,3 +95,9 @@ class BedrockInvokeCodec(Codec):
         retry_after: int | None = None,
     ) -> Response:
         return http.error_response(kind, text, status, retry_after)
+
+    def not_found(self, message: str) -> Response:
+        return http.not_found_response(message)
+
+    def model_not_found(self, request: IncomingRequest, model: str) -> Response:
+        return http.missing_model_response()

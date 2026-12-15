@@ -28,7 +28,9 @@ from stuntllm.config import (
     load_config,
 )
 from stuntllm.core.recorder import Recorder
+from stuntllm.presets import PRESETS
 from stuntllm.server import Stuntllm, build_app
+from stuntllm.vendors.models import ProviderError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -41,8 +43,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--config",
         metavar="FILE",
         help=(
-            "a TOML file with the options below and a [defaults] table for every request "
+            "a TOML file with the options below, a [defaults] table for every request and "
+            "[providers.NAME] tables that stand the mock in for vendors "
             "(STUNTLLM_CONFIG names one too)"
+        ),
+    )
+    parser.add_argument(
+        "--preset",
+        metavar="NAME",
+        choices=list(PRESETS),
+        help=(
+            "start from a vendor configuration the package ships; the keys of --config's "
+            "file beat its (the presets: %(choices)s)"
         ),
     )
     parser.add_argument(
@@ -94,6 +106,9 @@ def settings_for(config: Mapping[str, Any] | None, args: argparse.Namespace) -> 
         quiet=file.quiet if args.quiet is None else args.quiet,
         log_level=file.log_level if args.log_level is None else args.log_level,
         defaults=file.defaults,
+        body_limit=file.body_limit,
+        log_file=file.log_file,
+        vendors=file.vendors,
     )
 
 
@@ -101,19 +116,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     path = config_path(args.config)
     try:
-        loaded = load_config(path) if path is not None else None
+        settings = settings_for(load_config(path, preset=args.preset), args)
     except ConfigError as error:
         print(f"stuntllm: {error}", file=sys.stderr)
         return 2
-    settings = settings_for(loaded, args)
     logging.basicConfig(
         level=logging.INFO if not settings.quiet else logging.WARNING, format="%(message)s"
     )
-    app: Stuntllm = build_app(
-        recorder=Recorder(enabled=settings.log, capacity=settings.log_capacity),
-        access_log=not settings.quiet,
-        defaults=settings.defaults,
-    )
+    try:
+        recorder = Recorder(
+            enabled=settings.log,
+            capacity=settings.log_capacity,
+            body_limit=settings.body_limit,
+            log_file=settings.log_file,
+        )
+        app: Stuntllm = build_app(
+            recorder=recorder,
+            access_log=not settings.quiet,
+            defaults=settings.defaults,
+            vendors=settings.vendors,
+        )
+    except OSError as error:
+        # The request log's file, which could not be opened.
+        print(
+            f"stuntllm: {settings.log_file or ''}: log_file: could not be opened: "
+            f"{error.strerror or error}",
+            file=sys.stderr,
+        )
+        return 2
+    except ProviderError as error:
+        # A provider the server cannot answer for: a protocol this build does not serve, or
+        # a prefix a route would win over.
+        print(f"stuntllm: {error}", file=sys.stderr)
+        return 2
     config = uvicorn.Config(
         app,
         host=settings.host,

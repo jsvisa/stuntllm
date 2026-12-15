@@ -106,3 +106,15 @@ def error_response(
         headers=tuple(headers),
         body=jsonio.dumps(error_body(kind, message, seconds)).encode(),
     )
+
+
+def not_found_response(message: str) -> Response:
+    """The answer to a request for something that is not there: a 404 whose status name is
+    Google's own, `NOT_FOUND`."""
+    return Response(
+        status=404,
+        headers=tuple(response_headers()),
+        body=jsonio.dumps(
+            {"error": {"code": 404, "message": message, "status": "NOT_FOUND"}}
+        ).encode(),
+    )

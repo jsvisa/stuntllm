@@ -55,6 +55,9 @@ class Profile:
     messages: dict[ErrorKind, str]
     rate_limit_headers: tuple[RateLimitHeader, ...] = ()
     """The provider's rate-limit response headers; empty when it reports none."""
+    missing_model: str = ""
+    """What the provider answers a model it does not serve, when its answer is not OpenAI's
+    404: DeepSeek's is a 400 `Model Not Exist`."""
 
     def reasoning_on(self, body: Mapping[str, Any]) -> bool:
         """Whether a request has the model reason."""
@@ -195,6 +198,7 @@ DEEPSEEK: Final[Profile] = Profile(
         ErrorKind.SERVER_ERROR: "The server had an error while processing your request.",
         ErrorKind.OVERLOADED: "The server is busy. Please try again later.",
     },
+    missing_model="Model Not Exist",
 )
 
 PROFILES: Final[tuple[Profile, ...]] = (DEEPSEEK,)

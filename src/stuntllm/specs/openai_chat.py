@@ -28,6 +28,11 @@ UNKNOWN = "Unrecognized request argument supplied: {name}"
 MISSING = "Missing required parameter: '{name}'"
 """OpenAI's wordings: an argument it does not know, a required one the request omits."""
 
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+"""Every value `reasoning_effort` takes somewhere. Which a model takes is the model's own
+business, not the schema's: "supported values are model-dependent and can include" these
+(https://developers.openai.com/api/docs/guides/reasoning, "Reasoning effort")."""
+
 TOOL_CALL = mapping(
     {
         "id": string(),
@@ -156,7 +161,7 @@ REQUEST = mapping(
         "response_format": RESPONSE_FORMAT,
         "tools": array(TOOL),
         "tool_choice": TOOL_CHOICE,
-        "reasoning_effort": string(enum=("minimal", "low", "medium", "high")),
+        "reasoning_effort": string(enum=EFFORTS),
         "stream": boolean(),
         "stream_options": mapping({"include_usage": boolean()}),
         "safety_identifier": string(),
