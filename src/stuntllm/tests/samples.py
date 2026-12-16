@@ -154,6 +154,13 @@ def with_marker(request: dict[str, Any], directive: dict[str, Any]) -> dict[str,
     if isinstance(holder.get("prompt"), str):
         holder["prompt"] = f"{holder['prompt']} {marker}"
         return body
+    if isinstance(holder.get("state"), str):
+        holder["state"] = f"{holder['state']} {marker}"
+        return body
+    state = holder.get("state")
+    if isinstance(state, dict) and isinstance(state.get("task"), str):
+        state["task"] = f"{state['task']} {marker}"
+        return body
     if isinstance(holder.get("query"), str):
         holder["query"] = f"{holder['query']} {marker}"
         return body

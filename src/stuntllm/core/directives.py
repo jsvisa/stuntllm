@@ -128,6 +128,36 @@ BlockSpec = Annotated[TextSpec | ThinkingSpec | CallSpec | ImageSpec, Field(disc
 """One block of a `blocks` list."""
 
 
+Probability = Annotated[float, Field(ge=0, le=1)]
+"""A probability, or a confidence: a number from 0 to 1."""
+
+
+class DecisionAnswer(BaseModel):
+    """How one question of a decision request is answered; every key is optional.
+
+    `choice` is the option a choice question selects, and `probabilities` the weight of each of
+    its options, by id; `noul` is the probability of true that a Boolean question answers, and
+    `score` the position a rubric question answers; `confidence` is the provider's own. What a
+    key leaves out the codec fills in from the question: an option the probabilities do not
+    name shares what is left of 1, and a choice that is not named is the likeliest option.
+    """
+
+    model_config = models.STRICT
+
+    choice: str | None = None
+    probabilities: dict[str, Probability] | None = None
+    noul: Probability | None = None
+    score: Annotated[float, Field(ge=0)] | None = None
+    confidence: Probability | None = None
+
+
+class DecisionSpec(DecisionAnswer):
+    """What a decision model answers: the keys of `DecisionAnswer` for every question, and
+    `questions` for the ones that differ, by question id. A question's own key wins."""
+
+    questions: dict[str, DecisionAnswer] = Field(default_factory=dict)
+
+
 class Iteration(BaseModel):
     """One inner inference of a multi-inference answer, as Anthropic reports them.
 
@@ -159,6 +189,9 @@ class Directive(BaseModel):
     to and `fail_times` how many requests it applies to. `tag` is any label the request log keeps
     with the request, and `rate_limits` says what the provider's rate-limit response headers
     carry.
+
+    A decision model (System One, Jev) answers by `decision`: the option a choice question
+    selects and the probability of each option, which a test sets to force a candidate.
 
     Asynchronous work: `job` says how a job ends (`complete`, `fail`, `expire`) or that it is
     not done yet (`pending`); `polls` and `pending_ms` how long it stays in progress, by status
@@ -195,6 +228,8 @@ class Directive(BaseModel):
     polls: Count | None = None
     pending_ms: Count | None = None
     job_error: str = ""
+
+    decision: DecisionSpec | None = None
 
     tag: str = ""
     rate_limits: RateLimits = Field(default_factory=RateLimits)
@@ -245,6 +280,9 @@ class Directive(BaseModel):
             "polls": self.polls,
             "pending_ms": self.pending_ms,
             "job_error": self.job_error,
+            "decision": None
+            if self.decision is None
+            else self.decision.model_dump(exclude_none=True, exclude_defaults=True),
             "tag": self.tag,
             "rate_limits": self.rate_limits.to_json(),
         }
