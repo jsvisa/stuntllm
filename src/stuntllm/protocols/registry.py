@@ -36,6 +36,7 @@ from stuntllm.protocols.openai_realtime.codec import OpenAIRealtimeCodec
 from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
 from stuntllm.protocols.openai_videos.codec import OpenAIVideosCodec
 from stuntllm.protocols.rerank.codec import RerankCodec
+from stuntllm.protocols.system_one.codec import SystemOneCodec
 from stuntllm.protocols.vertex_ai.codec import VertexAICodec
 
 
@@ -68,5 +69,6 @@ def default_codecs() -> Sequence[Codec]:
         OpenAICompatibleCodec(),
         RerankCodec(),
         BedrockRerankCodec(),
+        SystemOneCodec(),
         OAuthTokenCodec(),
     )

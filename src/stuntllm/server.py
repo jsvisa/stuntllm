@@ -698,7 +698,12 @@ class Stuntllm:
         if _is_answered(failure):
             # The codec's state moves with the directive in hand, and the plan is built from
             # what it says the answer carries. A count of tokens writes nothing to the cache.
-            description = codec.settle(description, directive)
+            try:
+                description = codec.settle(description, directive)
+            except RefusedError as refused:
+                response = codec.refuses(incoming, refused.kind, refused.message)
+                await connection.send(response)
+                return response.status, outcome
             usage = self._counted_usage(
                 directive,
                 description,

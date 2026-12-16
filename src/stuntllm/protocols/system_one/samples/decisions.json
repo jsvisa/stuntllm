@@ -1,0 +1,79 @@
+{
+  "protocol": "system_one",
+  "source": {
+    "kind": "documentation",
+    "url": "https://github.com/NVIDIA/Switchyard/blob/main/crates/libsy-llm-client/src/system_one.rs",
+    "pinned": false,
+    "note": "Written from the wire contract of Switchyard's SystemOneClient (crates/libsy-llm-client/src/system_one.rs and docs/reference/protocols/decision_answers.md) as it was read on 2026-12-16: the request it sends and the response it parses. OpenRouter's own documentation of /api/alpha/decisions was not read, and nothing is recorded from a real provider. The probabilities, the confidence and the ids are placeholders."
+  },
+  "samples": [
+    {
+      "name": "choice_and_boolean_and_score",
+      "directive": {
+        "decision": {
+          "probabilities": {"advantage": 0.7},
+          "questions": {"easy": {"noul": 0.2}, "hard": {"score": 1.5}}
+        },
+        "input": 120,
+        "output": 4
+      },
+      "request": {
+        "model": "typesafe/jev-1.13",
+        "state": {"task": "Write a haiku."},
+        "questions": {
+          "route": {
+            "type": "choice",
+            "instructions": "Which candidate should take the task?",
+            "criteria": {
+              "advantage": "The capable candidate succeeds and the efficient one fails.",
+              "no_advantage": "Anything else."
+            }
+          },
+          "easy": {
+            "type": "noul",
+            "instructions": "Is it easy?",
+            "criteria": {"true": "Easy", "false": "Hard"}
+          },
+          "hard": {
+            "type": "score",
+            "instructions": "How hard is it?",
+            "criteria": ["Easy", "Medium", "Hard"]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": ["x-request-id"],
+        "body": {
+          "id": "gen-1",
+          "model": "typesafe/jev-1.13",
+          "answers": {
+            "route": {
+              "type": "choice",
+              "choice": "advantage",
+              "probabilities": {"advantage": 0.7, "no_advantage": 0.3},
+              "confidence": 0.7
+            },
+            "easy": {"type": "noul", "noul": 0.2},
+            "hard": {"type": "score", "score": 1.5}
+          },
+          "usage": {"input_tokens": 120, "output_tokens": 4, "total_tokens": 124}
+        }
+      }
+    },
+    {
+      "name": "rate_limited",
+      "directive": {"fault": "429"},
+      "request": {
+        "model": "typesafe/jev-1.13",
+        "state": "task",
+        "questions": {"route": {"type": "choice", "instructions": "Pick.", "criteria": {"a": null, "b": null}}}
+      },
+      "response": {
+        "status": 429,
+        "headers": ["retry-after"],
+        "body": {"error": {"code": 429, "message": "Rate limit exceeded"}}
+      }
+    }
+  ]
+}

@@ -294,6 +294,25 @@ the proposal wrong, in the manner of the rows above.
 | What a gateway's own check hides | LiteLLM refuses an effort its map says a model lacks before any request leaves, and `allowed_openai_params` does not open that check (1.113.2). The mock's refusal is then for a client with no such check, which the OpenAI SDK is in the packs' tests. | Pinned in `test_litellm_vendors.py`: it is the design's own point made real. |
 | `running(preset=…)` | Had accepted the name and read no preset: only `load_config` laid one under the document. Both go through one `with_preset`. | `running()` must accept what the file does. |
 
+### Decisions taken for decision models (System One)
+
+Added 2026-12-16 so that a router that calls a judge (Switchyard's `decision_clients` with
+`format = "system_one"`, Jev) can be tested with the judge's answer in the test's hands.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| The protocol | `system_one`, a codec of its own, on `POST /api/alpha/decisions` (OpenRouter) and `POST /v1/systemone`. Its wire shape is what Switchyard's `SystemOneClient` sends and parses. | One codec is one wire shape; the two paths are the same shape. `/v1/decisions` is OpenAI's, a different one, and is not served. |
+| The source of the shape | Switchyard's client (`crates/libsy-llm-client/src/system_one.rs`) and its answer reference, not OpenRouter's documentation or a recorded answer. The sample file says so. | That is the contract the system under test reads. A field the client ignores is left out. |
+| What is scripted | A new directive key, `decision`: `choice`, `probabilities`, `noul`, `score`, `confidence`, and `questions` for one question's own. | A decision has no text or tool calls to put in the existing keys, and a router tests the number against a cutoff, so the probability is the key. Usage and faults keep their keys. |
+| The defaults | A choice is uniform and selects its first option, a Boolean is `0.5`, a score is the middle of its rubric. | The answer a test did not script is neutral: neither candidate wins, and no cutoff but 0.5 is met. |
+| A partial distribution | An option left out shares what is left of 1; a complete one has to sum to 1. `choice` alone takes `0.9`. | A test says `{"advantage": 0.8}` and means it; the client reads `probabilities.advantage` and needs the whole map. |
+| A directive that does not fit | A 400 in the protocol's error format, naming the key: an option or question the request lacks, a key of another kind, a distribution that does not sum to 1, a score past the rubric. A shared key applies to the questions it fits, and one that fits no question is refused. To say it, `Codec.settle` may now raise `RefusedError`, which the server answers as it answers a refusal from `parse`. | Ignoring a misspelt `no_advantage` would answer the default and look like a router bug. `settle` is where the codec first has both the request and the directive. |
+| The errors | OpenRouter's `{"error": {"code", "message"}}` at each kind's status, `retry-after` on a 429; the test may name another status. A content filter is sent as if nothing was asked, as for rerank. | The client reads the status and keeps the body as text; the shape is OpenRouter's, whose texts are from memory and listed in the README's "check first". |
+| Credentials | Any credential is accepted, as on every other protocol; the 401 is scripted with `fault=unauthorized`. | Consistent with the rest of the mock. |
+| The preset | `system_one` joins the `aggregator` provider, which already stands in for OpenRouter, with `typesafe/jev-1.13` served on that protocol only; its `endpoint` is `http://HOST/aggregator/api/alpha/decisions`. | The aggregator is the preset's OpenRouter; no provider of its own is needed. |
+| The log | The directive's `decision` is kept as written. The entry's `answer` is the generic text answer (`ok`) and does not hold the decision; the response body is not logged. | `answer_of` knows text, thinking and tool calls only, and the log's `directive` says what was scripted. |
+| Verified against | The shape in unit and conformance tests, with plain HTTP (no SDK exists for the protocol); and Switchyard's own `SystemOneClient`, run against the mock once by hand (see the pull request). That run is not part of this repository's tests. | The Rust client is the contract, and a Rust toolchain is not a dependency of this project. |
+
 ### Open questions
 
 - Should a provider also answer its models list (`GET /v1/models` and the like) from its
@@ -315,6 +334,8 @@ Text:
 - OpenAI-compatible providers (DeepSeek and others): Chat Completions under a path prefix
 
 Embeddings and rerank: OpenAI Embeddings, Bedrock and Vertex embeddings, rerank.
+
+Decision models: System One (Jev), at OpenRouter's `/api/alpha/decisions`.
 
 Images: generation and editing (OpenAI Images, Gemini image output, Bedrock image models);
 images as input to multimodal requests.
@@ -436,6 +457,7 @@ stuntllm/
     openai_audio/
     rerank/
     bedrock_rerank/
+    system_one/       # decision models: choice, Boolean and score answers, scripted by `decision`
     google_auth/       # Google's OAuth token endpoint
     anthropic_files/
     anthropic_batches/

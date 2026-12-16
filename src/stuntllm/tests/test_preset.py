@@ -60,6 +60,7 @@ def test_the_preset_declares_the_common_vendors() -> None:
         "openai_chat",
         "openai_responses",
         "anthropic_messages",
+        "system_one",
     )
     # A few current models each, by public ids, and a rule pack where one applies.
     assert [m.id for m in by_name["anthropic"].models] == [
@@ -77,7 +78,7 @@ def test_the_preset_declares_the_common_vendors() -> None:
         "deepseek-reasoner",
     ]
     models = {m.id: m for m in by_name["aggregator"].models}
-    assert set(models) >= {"gpt-5", "o3", "claude-sonnet-4-6", "deepseek-chat"}
+    assert set(models) >= {"gpt-5", "o3", "claude-sonnet-4-6", "deepseek-chat", "typesafe/jev-1.13"}
     served = ("anthropic_messages", "openai_chat", "openai_responses")
     # Each model is served on some of the aggregator's protocols only.
     assert models["gpt-5"].takes("openai_responses", served) is True
@@ -167,6 +168,23 @@ def test_every_provider_of_the_preset_is_served_where_its_client_reaches_it(
             "/aggregator/v1/messages",
             json={"model": "claude-sonnet-4-6", "max_tokens": 64, "messages": ask()},
         )
+        # The decision model, at OpenRouter's path under the aggregator's prefix.
+        judge = {
+            "state": "[[stuntllm:" + '{"decision": {"probabilities": {"advantage": 0.8}}}' + "]]",
+            "questions": {
+                "route": {
+                    "type": "choice",
+                    "instructions": "Pick.",
+                    "criteria": {"advantage": "A wins", "no_advantage": None},
+                }
+            },
+        }
+        decided = client.post(
+            "/aggregator/api/alpha/decisions", json={"model": "typesafe/jev-1.13", **judge}
+        )
+        unknown_judge = client.post(
+            "/aggregator/api/alpha/decisions", json={"model": "typesafe/nope", **judge}
+        )
     assert message.usage.output_tokens == 64
     assert completion.usage.completion_tokens == 64
     assert reasoning.usage.completion_tokens == 200
@@ -176,6 +194,9 @@ def test_every_provider_of_the_preset_is_served_where_its_client_reaches_it(
     assert bedrock.json()["usage"]["outputTokens"] == 200
     assert on_aggregator.status_code == 200
     assert on_aggregator.json()["usage"]["output_tokens"] == 64
+    assert decided.status_code == 200
+    assert decided.json()["answers"]["route"]["choice"] == "advantage"
+    assert unknown_judge.status_code == 404
     # Every entry names its provider, each refusal included.
     assert {entry["provider"] for entry in preset.requests()} == set(PREFIXES)
 

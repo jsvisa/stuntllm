@@ -244,6 +244,7 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `seconds` | `0` | Seconds billed without counting tokens. A transcription's `duration` and usage say them: `0` means the length the mock reads from the uploaded sound (a WAV header, or raw PCM); any other file reads as `0`. A video is logged with them and no tokens: `0` means the duration the video was asked for. See [Usage in seconds](#usage-in-seconds). |
 | `characters` | `0` | Characters billed: the `billableCharacterCount` of Vertex AI's `predict`. `0` means the mock counts the characters it was given. |
 | `search_units` | `0` | The search units a rerank is billed in. `0` means one per 100 documents. |
+| `decision` | – | What a decision model answers, see [Decision models](#decision-models-system-one-and-jev): `{"probabilities": {"advantage": 0.8}}`, `{"choice": "no_advantage"}`, `{"noul": 0.2}`, `{"questions": {"route": {…}}}`. |
 | `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
 | `tag` | `""` | Any label the request log keeps with the request. |
 | `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](#jobs-batches-files-video-and-asynchronous-calls). |
@@ -501,7 +502,7 @@ vendor's documentation:
 | Provider | Prefix | Protocols | Models |
 | --- | --- | --- | --- |
 | `bedrock` | `bedrock` | `bedrock_converse`, `bedrock_invoke` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5, by inference-profile id (`us.anthropic.claude-…`), with their base ids as aliases |
-| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages` | GPT-5 and o3 on Chat Completions and Responses; DeepSeek's models on Chat Completions; the Claude models on Messages and Chat Completions |
+| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages`, `system_one` | GPT-5 and o3 on Chat Completions and Responses; DeepSeek's models on Chat Completions; the Claude models on Messages and Chat Completions; `typesafe/jev-1.13` on System One |
 | `anthropic` | `anthropic` | `anthropic_messages` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5 |
 | `deepseek` | `ds` | `openai_compatible` | `deepseek-chat`, `deepseek-reasoner`, `deepseek-v4-flash`, `deepseek-v4-pro` |
 
@@ -512,6 +513,7 @@ The `api_base` each deployment needs, where `HOST` is the mock:
 | Anthropic's SDK, Messages | `http://HOST/anthropic` |
 | OpenAI's SDK on the aggregator, Chat Completions and Responses | `http://HOST/aggregator/v1` |
 | Anthropic's SDK on the aggregator | `http://HOST/aggregator` |
+| A decision client (Switchyard's `format = "system_one"`) | `http://HOST/aggregator/api/alpha/decisions` as its `endpoint` |
 | LiteLLM, `openai/…` models | `http://HOST/aggregator/v1` |
 | Bedrock (boto3, or LiteLLM's `bedrock/…` models) | `http://HOST/bedrock` as the endpoint URL |
 | DeepSeek (an OpenAI SDK, or LiteLLM's `deepseek/…` models) | `http://HOST/ds/deepseek`, so that `/deepseek/chat/completions` follows |
@@ -576,6 +578,7 @@ real provider**. In particular:
 | OpenAI Audio | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | a sound in chunks of bytes, or named events |
 | Rerank, Cohere's shape | `/v1/rerank`, `/v2/rerank` | never |
 | Amazon Bedrock Rerank | `/rerank` | never |
+| System One, decision models such as Jev | `/api/alpha/decisions` (OpenRouter's), `/v1/systemone` | never |
 | Amazon Bedrock embeddings and image models | Titan and Cohere embeddings, Titan Image Generator and Nova Canvas, on `/model/{modelId}/invoke`, told apart by the model's id | never |
 | Amazon Bedrock InvokeModel | `/model/{modelId}/invoke`, `/invoke-with-response-stream` | AWS event stream of `chunk`s |
 | OpenAI Files | `POST /v1/files` (multipart), `GET /v1/files`, `GET /v1/files/{file_id}`, `GET /v1/files/{file_id}/content`, `DELETE /v1/files/{file_id}`; the same under `/files` | never |
@@ -738,6 +741,41 @@ each picture by its size and its content type, never one byte of it: inline as b
   ranking in the service's shape, each result with its `index` and `relevanceScore`. The
   answer reports no usage; `search_units` is kept in the request log.
 
+### Decision models: System One and Jev
+
+A decision model judges a shared `state` against independent `questions`, keyed by id, and
+answers each in its own type. `/api/alpha/decisions` is OpenRouter's path for it, and
+`/v1/systemone` the one Switchyard's own docs name; both answer the same. A request names a
+`model` (`typesafe/jev-1.13`), a `state` and at least one question: `type` `noul` (a Boolean),
+`choice` (`criteria` maps each option id to its description) or `score` (`criteria` lists the
+levels). It is refused with a 400 where the service would.
+
+The answer carries `id`, `model`, `answers` (the same ids) and `usage` (`input` and `output`
+tokens). A choice answers its selected option, a probability for every option and a
+`confidence`; a Boolean its `noul`, the probability of true; a score its position on the rubric.
+
+What the answer says is the directive's `decision` key. Keys that apply to every question:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `probabilities` | uniform | The probability of each option of a choice, by id. An option left out shares what is left of 1; a full distribution has to sum to 1. |
+| `choice` | the likeliest option | The option a choice selects. Alone it takes `0.9` and leaves the rest to the other options; with `probabilities` it may differ from the likeliest. |
+| `noul` | `0.5` | A Boolean question's probability of true. |
+| `score` | the middle of the rubric | A score question's position, from 0 to the last level. |
+| `confidence` | the selected option's probability, for a choice | The provider's confidence. |
+| `questions` | – | The same keys for one question, by id, over the shared ones; a score's own `probabilities` are keyed by level index (`"0"`, `"1"`). |
+
+A shared key applies to the questions it fits and is ignored by the others. A key that cannot
+be answered is a 400 that names it (an option the question lacks, a distribution that does not
+sum to 1, a score past the rubric), so a misspelt option does not pass for a default.
+
+To force a router's candidate, put the marker in the task the judge sees, where it reaches the
+`state`: `[[stuntllm:{"decision": {"probabilities": {"advantage": 0.9}}}]]` is above any cutoff
+below 0.9, and `{"advantage": 0.05}` is below any above it. With no directive every choice is
+`0.5` and selects its first option. Faults work as everywhere: the errors are OpenRouter's
+`{"error": {"code": 401, "message": "No auth credentials found"}}`, with `retry-after` on a
+429; `fault=slow` or `hang` with `delay_ms` exercises the client's timeout.
+
 ### Rate-limit headers and the order of blocks
 
 `rate_limits` says what a provider's rate-limit response headers carry (the table of keys
@@ -759,6 +797,7 @@ stand for thinking, then text, then the tool calls.
 | OpenAI Audio | The `input` of a speech request; any field of a transcription's or a translation's form, `prompt` being the natural one. |
 | Rerank | The query, else the last of the documents. |
 | Amazon Bedrock Rerank | The first query's `textQuery.text`, else the last of the sources. |
+| System One | Any string of the `state`, else of the `questions`. |
 | Bedrock's Titan and Cohere embeddings | Titan: the `inputText`, else `metadata`. Cohere: the last of the `texts`, else `metadata`. |
 | Bedrock's image models | The `textToImageParams.text` of a text-to-image task, else any other text of the body, the prompt of any other task included. |
 
@@ -984,6 +1023,9 @@ Most worth checking first against a recorded response:
 - **OpenAI Audio**: the names of the streamed events; `usage` in the verbose JSON; how a
   streamed sound is cut into chunks.
 - **Rerank**: Cohere's `meta.billed_units`; the `results` of Bedrock.
+- **System One**: the whole wire shape, which was read from Switchyard's client and not from
+  a recorded OpenRouter answer; the error texts; whether `/api/alpha/decisions` rejects a
+  missing credential.
 - **Bedrock embeddings and image models**: their bodies. `boto3` takes `InvokeModel`'s body
   as bytes, so no SDK model describes them.
 - **The rate-limit headers** of every protocol, and the limits on images.

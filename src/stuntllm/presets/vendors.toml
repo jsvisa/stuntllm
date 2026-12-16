@@ -69,7 +69,7 @@ supports_reasoning = true
 
 [providers.aggregator]
 prefix = "aggregator"
-protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+protocols = ["openai_chat", "openai_responses", "anthropic_messages", "system_one"]
 
 [providers.aggregator.models."gpt-5"]
 protocols = ["openai_chat", "openai_responses"]
@@ -119,6 +119,11 @@ protocols = ["openai_chat"]
 [providers.aggregator.models."deepseek-reasoner"]
 protocols = ["openai_chat"]
 supports_reasoning = true
+
+# A decision model (Jev) answers on System One, at OpenRouter's /api/alpha/decisions: an
+# `endpoint` of http://HOST/aggregator/api/alpha/decisions reaches it.
+[providers.aggregator.models."typesafe/jev-1.13"]
+protocols = ["system_one"]
 
 # --- Anthropic: the Messages API ------------------------------------------------------
 
