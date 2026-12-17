@@ -1174,6 +1174,14 @@ https://jsvisa.github.io/stuntllm/results/
 
 ## Docker
 
+Each release is on Docker Hub, for `linux/amd64` and `linux/arm64`:
+
+```sh
+docker run --rm -p 8000:8000 jsvisa/stuntllm:latest
+```
+
+From a checkout:
+
 ```sh
 docker build -t stuntllm .
 docker run --rm -p 8000:8000 stuntllm
@@ -1185,6 +1193,31 @@ published port, a Chat Completions request, a Gemini `generateContent` request a
 created from an uploaded file are each answered as the tests expect, the mock's twelve fixed
 media files are in the image as in the repository, and the Realtime route takes a WebSocket
 conversation and answers 426 to plain HTTP.
+
+## Releasing
+
+A release is a tag, and GitHub Actions does the rest; nothing is published from a laptop.
+Set the version in `pyproject.toml` and `src/stuntllm/__init__.py`, merge it, then push a tag
+that names it:
+
+```sh
+git tag v0.2.0 origin/main
+git push origin v0.2.0
+```
+
+The tag starts three workflows. Each of the first two runs CI first, and stops when the tag
+does not name the version in `pyproject.toml`:
+
+- `publish.yml` builds the wheel and the sdist, smoke-tests both, and uploads them to PyPI
+  through trusted publishing (the `pypi` environment; no token is stored).
+- `docker.yml` builds the image for `linux/amd64` and `linux/arm64` and pushes it to Docker
+  Hub as `jsvisa/stuntllm` with the tags `vX.Y.Z`, `vX.Y` and `latest`. It needs the
+  repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- `release.yml` creates the GitHub release, its notes generated from the pull requests since
+  the previous tag.
+
+Both publishing workflows also run by hand (`workflow_dispatch`) on any ref; then they build
+and check, and publish nothing.
 
 ## License
 

@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Creating a GitHub release.
+      contents: write
+    steps:
+      - name: Write the notes' footer
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "**PyPI**: https://pypi.org/project/stuntllm/${TAG#v}/"
+            echo ""
+            echo "**Docker image**: https://hub.docker.com/r/jsvisa/stuntllm/tags?name=${TAG}"
+          } > footer.md
+      # GitHub writes the pull requests and the changelog link since the previous tag.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$REPO" --title "$TAG" \
+            --generate-notes --notes-file footer.md --verify-tag
