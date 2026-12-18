@@ -653,7 +653,7 @@ class Stuntllm:
             model = served.model
         if model is not None:
             # What the vendor refuses for this model, as combinations no schema can say.
-            found = refusal(codec.name, incoming.json or {}, model)
+            found = refusal(codec.name, incoming.json or {}, model, incoming.headers)
             if found is not None:
                 response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, found)
                 await connection.send(response)

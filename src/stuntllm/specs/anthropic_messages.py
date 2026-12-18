@@ -136,6 +136,8 @@ THINKING = mapping(
     {
         "type": string(enum=("enabled", "disabled", "adaptive")),
         "budget_tokens": integer(),
+        # Behind a beta: the vendor rules refuse it where the request does not name the beta.
+        "block_binding": anything(),
     },
     required=("type",),
     unknown=UNKNOWN,

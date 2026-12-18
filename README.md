@@ -409,6 +409,27 @@ InvokeModel apply Anthropic's packs: Converse's `additionalModelRequestFields` a
 the limit of its `inferenceConfig.maxTokens`. A refusal is a 400 in the vendor's own words.
 Each rule in `stuntllm/vendors/rules` cites the page it comes from.
 
+#### Beta-gated fields
+
+Some Anthropic fields are valid only when the request names the beta that unlocks them. A
+model that lists any `anthropic-*` pack refuses such a field sent without its beta, before the
+packs run, as Anthropic does: `thinking.adaptive.block_binding: Extra inputs are not
+permitted` (the thinking `type` sits in the path). Bedrock wraps the model's text, so on
+Converse and InvokeModel it reads `The model returned the following errors: ...`, a 400
+`ValidationException`. The beta is read where the protocol carries it:
+
+| Protocol | Where the betas are |
+| --- | --- |
+| Anthropic Messages | the `anthropic-beta` header, comma-separated, any case |
+| Bedrock Converse | `additionalModelRequestFields.anthropic_beta` (a list) |
+| Bedrock InvokeModel | `anthropic_beta` in the body (a list) |
+
+The table is `GATED` in `stuntllm/vendors/rules/betas.py`. To gate another field, add one row,
+`GatedField(path, beta, tagged=...)`: `path` is the field's place in the Messages body, and
+`tagged=True` puts the parent's `type` in the refusal's path. If the protocol's schema in
+`stuntllm.specs` would refuse the field as unknown first, allow the name there (the vendor
+layer then decides on the beta). Vertex AI's Claude is not checked yet.
+
 A model's flags choose what the packs check. Any `supports_*` key is a switch, and four keys
 take a value: `reasoning_effort` (the efforts the model takes), `thinking_budget`
 (`[least, most]`, which `gemini-thinking` requires), and `max_input_tokens` and
