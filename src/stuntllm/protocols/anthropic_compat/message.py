@@ -7,7 +7,6 @@ same message on either.
 
 from __future__ import annotations
 
-import base64
 from typing import Any
 
 from stuntllm.core import jsonio
@@ -22,9 +21,7 @@ from stuntllm.core.plan import (
     pieces,
 )
 from stuntllm.core.rate_limits import RateLimitHeader
-
-SIGNATURE_PREFIX = "stuntllm1."
-"""A thinking signature starts with this: it is the mock's own, not a provider's."""
+from stuntllm.core.signatures import sign
 
 STOP_REASONS: dict[StopReason, str] = {
     StopReason.END_TURN: "end_turn",
@@ -95,12 +92,6 @@ def error_body(kind: ErrorKind, message: str | None = None) -> dict[str, Any]:
     }
 
 
-def sign(seed: str) -> str:
-    """A thinking signature for `seed`: opaque, and recognisable as the mock's."""
-    payload = jsonio.dumps({"stuntllm": seed}).encode()
-    return SIGNATURE_PREFIX + base64.urlsafe_b64encode(payload).decode().rstrip("=")
-
-
 def usage(plan: ResponsePlan, *, output_tokens: int | None = None) -> dict[str, Any]:
     """The usage object.
 
@@ -145,7 +136,7 @@ def content(plan: ResponsePlan) -> list[dict[str, Any]]:
                 {
                     "type": "thinking",
                     "thinking": block.text,
-                    "signature": sign(f"{plan.request.protocol}:{block.text}"),
+                    "signature": sign(block.text, plan.request.binding),
                 }
             )
         elif isinstance(block, TextBlock):

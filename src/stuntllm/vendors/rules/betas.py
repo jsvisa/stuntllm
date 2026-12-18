@@ -82,7 +82,7 @@ def betas_of(
     return {item.strip().lower() for item in listed if isinstance(item, str)}
 
 
-def _body_of(protocol: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
+def body_of(protocol: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
     """The Messages body the request carries: Converse keeps the model's fields apart."""
     if protocol == "bedrock_converse":
         fields = body.get("additionalModelRequestFields")
@@ -94,7 +94,7 @@ def gated(protocol: str, body: Mapping[str, Any], headers: Sequence[tuple[str, s
     """The refusal for the first gated field sent without its beta, or None."""
     if protocol not in PROTOCOLS:
         return None
-    view = _body_of(protocol, body)
+    view = body_of(protocol, body)
     betas = None
     for row in GATED:
         parent: Any = view

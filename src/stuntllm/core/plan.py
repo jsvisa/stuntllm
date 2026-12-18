@@ -148,6 +148,9 @@ class RequestDescription(BaseModel):
     body_markers: tuple[Any, ...] = ()
     """The places of the body a marker may sit in, most specific first: the last user turn,
     then the request's metadata. Each is a JSON value; its strings are searched."""
+    binding: dict[str, str] = Field(default_factory=dict)
+    """The hashes of the prompt prefix (`tools`, `system`, `messages`) a thinking block of the
+    answer is signed under; see `core.signatures`. Empty where the protocol signs nothing."""
     carries_tokens: bool = True
     """Whether the answer carries token usage. A job's status, a list or a file's bytes carry
     none, so the request log keeps no usage for them."""

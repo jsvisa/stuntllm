@@ -430,6 +430,25 @@ The table is `GATED` in `stuntllm/vendors/rules/betas.py`. To gate another field
 `stuntllm.specs` would refuse the field as unknown first, allow the name there (the vendor
 layer then decides on the beta). Vertex AI's Claude is not checked yet.
 
+#### Replayed thinking signatures
+
+A model that lists any `anthropic-*` pack signs the thinking blocks it answers with
+(`stuntllm1.<payload>.<tag>`) and checks them when a later request replays one, on Messages,
+Converse and InvokeModel, streaming or not. The signature binds the block's text and the
+`tools`, `system` and earlier `messages` it was made under. There are two refusals, both a 400
+(Bedrock wraps the text in `The model returned the following errors: ...`):
+
+| Class | When | Text |
+| --- | --- | --- |
+| B, forged | the signature is not one the mock issued: changed bytes, garbage, a wrong format, or an edited block | ``messages.1.content.0: Invalid `signature` in `thinking` block`` |
+| A, bound | the signature is genuine but `tools`, `system` or the earlier `messages` differ | the same, then `The block is bound to a different conversation. ...` and the part that differs |
+
+With `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` (which needs the
+`thinking-binding-controls-2026-08-01` beta) a bound block is dropped and the request is
+taken. A forged block is refused whatever the setting. The rule is
+`stuntllm/vendors/rules/signatures.py`, which says which wordings were seen on a real call
+and which are inferred.
+
 A model's flags choose what the packs check. Any `supports_*` key is a switch, and four keys
 take a value: `reasoning_effort` (the efforts the model takes), `thinking_budget`
 (`[least, most]`, which `gemini-thinking` requires), and `max_input_tokens` and

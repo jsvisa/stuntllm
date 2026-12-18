@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from stuntllm.core import jsonio
+from stuntllm.core import jsonio, signatures
 from stuntllm.core.directives import last_turn
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import (
@@ -20,7 +20,7 @@ from stuntllm.core.plan import (
     ToolCallBlock,
     pieces,
 )
-from stuntllm.protocols.anthropic_compat.message import sign
+from stuntllm.core.signatures import sign
 from stuntllm.protocols.bedrock_runtime import http
 
 THINKING_TYPES = ("enabled", "adaptive")
@@ -61,6 +61,7 @@ def describe(
         stream=stream,
         reasoning=ReasoningRequest(enabled=thinking_enabled(body)),
         prompt=prompt_parts(body),
+        binding=signatures.prefix_of(protocol, body),
         cache_style=CacheStyle.BREAKPOINTS,
         body_markers=(last_turn(body.get("messages")), body.get("requestMetadata")),
     )
@@ -91,7 +92,7 @@ def content_of(plan: ResponsePlan) -> list[dict[str, Any]]:
                     "reasoningContent": {
                         "reasoningText": {
                             "text": block.text,
-                            "signature": sign(f"{plan.request.protocol}:{block.text}"),
+                            "signature": sign(block.text, plan.request.binding),
                         }
                     }
                 }
