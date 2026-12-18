@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from stuntllm.core import jsonio
+from stuntllm.core import jsonio, signatures
 from stuntllm.core.directives import last_turn
 from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
 
@@ -41,6 +41,7 @@ def describe(
         stream=stream,
         reasoning=ReasoningRequest(enabled=thinking_enabled(body)),
         prompt=prompt_parts(body),
+        binding=signatures.prefix_of(protocol, body),
         cache_style=CacheStyle.BREAKPOINTS,
         body_markers=(last_turn(body.get("messages")), body.get("metadata")),
     )

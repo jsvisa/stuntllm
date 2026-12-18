@@ -12,8 +12,8 @@ from stuntllm.core.directives import Channel, Resolved, parse_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan, ToolCallBlock, build_plan
 from stuntllm.core.response import Response
+from stuntllm.core.signatures import SIGNATURE_PREFIX
 from stuntllm.protocols.anthropic_compat import message
-from stuntllm.protocols.anthropic_compat.message import SIGNATURE_PREFIX
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.base import IncomingRequest, RefusedError, Route
 from stuntllm.tests.helpers import collect, counter, parse_sse
