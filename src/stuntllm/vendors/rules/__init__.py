@@ -10,11 +10,11 @@ what the vendor refuses, in the vendor's own words, or None when the vendor take
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from stuntllm.vendors.models import Model
-from stuntllm.vendors.rules import anthropic, gemini, openai
+from stuntllm.vendors.rules import anthropic, betas, gemini, openai
 
 Rule = Callable[[str, Mapping[str, Any], Model], str | None]
 """One rule pack: the protocol, the body and the model in; the refusal or None out."""
@@ -28,12 +28,25 @@ PACKS: dict[str, Rule] = {
 """Every rule pack a model table may list, by name."""
 
 
-def refusal(protocol: str, body: Mapping[str, Any], model: Model) -> str | None:
+def refusal(
+    protocol: str,
+    body: Mapping[str, Any],
+    model: Model,
+    headers: Sequence[tuple[str, str]] = (),
+) -> str | None:
     """What the model's rule packs refuse in a request, or None when they take it.
 
     The packs are read in the order the table lists them, and the first refusal is the one
-    named: a vendor names the first thing wrong, not every one.
+    named: a vendor names the first thing wrong, not every one. A model that lists any
+    `anthropic-*` pack is an Anthropic model, so a field it reads only under a beta
+    (`betas.GATED`) is checked first, against the betas the request carries: that is
+    validation of the body's names, which comes before the combinations the packs check.
+    `headers` are the request's, names lower-cased; only Messages carries betas there.
     """
+    if any(pack.startswith("anthropic-") for pack in model.rules):
+        found = betas.gated(protocol, body, headers)
+        if found is not None:
+            return found
     for pack in model.rules:
         found = PACKS[pack](protocol, body, model)
         if found is not None:
