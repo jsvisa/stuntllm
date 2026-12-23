@@ -23,3 +23,5 @@ htmlcov/
 .DS_Store
 
 .proxy-venv/
+targets/*/node_modules/
+targets/*/target.bin

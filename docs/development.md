@@ -50,6 +50,37 @@ run, and the run is named `--stuntllm-target litellm@VERSION` for the site. The 
 workflow runs the matrix on every push, pull request and nightly, and the site's history
 keeps one run per version per day.
 
+## The other targets
+
+The matrix's runner runs every client the site has a column for; LiteLLM is the one with a
+range of versions. Each other target runs at the version its lockfile holds, against a mock
+of its own, and is named `name@version`:
+
+```sh
+uv run python tools/litellm_matrix.py targets               # what there is
+uv run python tools/litellm_matrix.py run --target ai-sdk --out runs
+```
+
+| Target | What runs |
+| --- | --- |
+| `litellm` | The suite described above, once per version. |
+| `langchain` | `src/stuntllm/tests/test_langchain.py`: LangChain's OpenAI and Anthropic chat models, from the `langchain` dependency group (skipped when it is not installed). |
+| `openai-node`, `anthropic-node` | OpenAI's and Anthropic's TypeScript SDKs. |
+| `ai-sdk` | The Vercel AI SDK, with its OpenAI and Anthropic providers. |
+
+All but the first two are programs in `targets/NAME/`, which need Node (22.18 or newer, for
+TypeScript as it is) and `npm ci` in their directory. A program covers a text answer, a
+stream, a tool call, the scripted usage read back, and a scripted 429 raised as the client's
+own error. It reports what came of each case, and the runner passes a case only when the
+mock's request log holds the case's request.
+
+The programs are run where they can reach the mock and nothing else (`tools/guard.py`): a
+client on a developer's machine may hold that developer's login. On macOS the runner does it
+with `sandbox-exec`, which also hides the client configuration directories and the keychain.
+On Linux, run the runner through `tools/confine.sh`, which needs passwordless sudo; without
+it the runner refuses to start the client. There is no guard for Windows. The `results`
+workflow runs each target in a job of its own.
+
 ## The proxy harness
 
 `src/stuntllm/tests/test_litellm_proxy.py` pins what `litellm.completion()` never runs:

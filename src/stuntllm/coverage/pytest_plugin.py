@@ -7,15 +7,16 @@ It watches every request the mocks of this process answer, and keeps two facts:
 - An SDK: a request of a codec's `test_conformance.py`, or of a test named there as one, that
   an official SDK sent (its own `user-agent` says so) and that was answered. The conformance
   tests parse the answer with that SDK.
-- A target: a request of a gateway's compatibility test (`test_litellm_*.py`) that the mock
-  answered.
+- A target: a request of a target's compatibility test (`test_litellm_*.py`,
+  `test_langchain.py`) that the mock answered. A target that is a program of its own is
+  watched by its runner, `tools/litellm_matrix.py`.
 
 A mock in another process is not watched.
 """
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -52,9 +53,11 @@ def sdk_of(headers: tuple[tuple[str, str], ...]) -> str | None:
 class Observer:
     """The requests seen so far, each kept once, under the test that is running."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, target: str | None = None) -> None:
         self.path = path
         self.file = ""
+        self.target = target
+        """The target every request is of, when a runner watches a client that is not a test."""
         self.seen: set[tuple[str, str, str | None, str | None]] = set()
 
     def note(self, routed: Routed, incoming: Any, status: int) -> None:
@@ -62,7 +65,11 @@ class Observer:
             return
         name = PurePosixPath(self.file).name
         sdk = sdk_of(incoming.headers) if name == "test_conformance.py" else None
-        target = "litellm" if name.startswith("test_litellm_") else None
+        target = self.target
+        if name.startswith("test_litellm_"):
+            target = "litellm"
+        elif name == "test_langchain.py":
+            target = "langchain"
         if sdk is None and target is None:
             return
         operation = routed.codec.operation_of(incoming)
@@ -88,6 +95,19 @@ class Observer:
         coverage.save(self.observations(), self.path)
 
 
+def watch(observer: Observer) -> Callable[[], None]:
+    """Show `observer` every request a mock of this process answers. Returns what ends it."""
+    serve = Stuntllm._serve
+
+    async def watched(self: Stuntllm, routed: Routed, incoming: Any, *rest: Any) -> Any:
+        answered = await serve(self, routed, incoming, *rest)
+        observer.note(routed, incoming, answered[0])
+        return answered
+
+    Stuntllm._serve = watched  # type: ignore[method-assign, assignment]
+    return lambda: setattr(Stuntllm, "_serve", serve)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(OPTION, metavar="FILE", help="write what the tests saw of each operation")
 
@@ -98,12 +118,4 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     observer = Observer(Path(given))
     config.pluginmanager.register(observer, "stuntllm-coverage-observer")
-    serve = Stuntllm._serve
-
-    async def watched(self: Stuntllm, routed: Routed, incoming: Any, *rest: Any) -> Any:
-        answered = await serve(self, routed, incoming, *rest)
-        observer.note(routed, incoming, answered[0])
-        return answered
-
-    Stuntllm._serve = watched  # type: ignore[method-assign, assignment]
-    config.add_cleanup(lambda: setattr(Stuntllm, "_serve", serve))
+    config.add_cleanup(watch(observer))

@@ -87,6 +87,12 @@ litellm = [
   # under src/stuntllm/tests/test_litellm_*.py skip without it.
   "litellm>=1.113",
 ]
+langchain = [
+  # The LangChain target: `uv sync --group langchain` brings it in, and
+  # src/stuntllm/tests/test_langchain.py skips without it.
+  "langchain-anthropic>=1",
+  "langchain-openai>=1",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]
