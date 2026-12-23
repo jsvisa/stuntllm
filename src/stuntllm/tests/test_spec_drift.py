@@ -6,15 +6,19 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
 
+import pydantic
 import pytest
+import typing_extensions
 
 from stuntllm.results import drift
 from stuntllm.specs import anything, array, mapping, string
 
 TOOL = Path(__file__).resolve().parents[3] / "tools" / "spec_drift.py"
+sys.path.insert(0, str(TOOL.parent))  # for the tool's own `protos`
 
 
 def load() -> ModuleType:
@@ -139,3 +143,70 @@ def test_every_known_finding_says_why() -> None:
         assert set(entry) == {"vendor", "kind", "operation", "name", "reason"}
         assert entry["vendor"] in spec_drift.VENDORS
         assert entry["reason"].strip()
+
+
+PROTO = """
+syntax = "proto3";
+package pkg.v1;
+import "google/protobuf/struct.proto";
+
+message Request {
+  // A comment with a { brace.
+  repeated Turn turns = 1 [(google.api.field_behavior) = REQUIRED];
+  map<string, string> labels = 2;
+  google.protobuf.Struct free_form = 3;
+  optional string made_by = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message Turn {
+  enum Role {
+    ROLE_UNSPECIFIED = 0;
+    USER = 1;
+  }
+  oneof data {
+    string text = 1;
+    Turn.Role role = 2;
+  }
+}
+"""
+
+
+def test_a_proto_names_a_requests_fields_as_json_does() -> None:
+    schema = spec_drift.protos.parse([PROTO])
+
+    fields = spec_drift.proto_fields(schema, "pkg.v1.Request")
+
+    assert fields.paths == {"turns", "turns[].text", "turns[].role", "labels", "freeForm"}
+    assert fields.open == {"freeForm"}
+    said = spec_drift.proto_refusals(
+        schema, "pkg.v1.Request", {"turns": [{"role": "WIZARD", "txt": "a"}]}
+    )
+    assert said == [
+        "$.turns.role: 'WIZARD' is no value of Turn.Role",
+        "$.turns.txt: no field of Turn",
+    ]
+
+
+class Block(typing_extensions.TypedDict, total=False):
+    text: typing_extensions.Required[str]
+
+
+class Ask(typing_extensions.TypedDict, total=False):
+    content: str | Iterable[Block]
+    extra: dict[str, object]
+
+
+def test_the_sdks_typed_dicts_name_a_requests_fields() -> None:
+    fields = spec_drift.typed_fields(Ask)
+
+    assert fields.paths == {"content", "content[].text", "extra"}
+    assert fields.open == {"extra"}
+
+
+class Answered(pydantic.BaseModel):
+    text: str
+
+
+def test_a_name_the_sdks_model_lacks_is_refused_in_an_answer() -> None:
+    assert spec_drift.model_refusals(Answered, {"text": "a"}) == []
+    assert spec_drift.model_refusals(Answered, {"txt": "a"}) == ["$.txt: no field of Answered"]

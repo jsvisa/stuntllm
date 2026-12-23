@@ -155,3 +155,451 @@ kind = "vendor-lacks"
 operation = "/v1/responses"
 name = "client_metadata"
 reason = "OpenAI's Codex CLI sends it to the API; the OpenAPI file does not name it"
+
+[[finding]]
+vendor = "azure"
+kind = "spec-lacks"
+operation = "/v1/chat/completions"
+name = "user_security_context"
+reason = "Azure's own field for Defender for Cloud; no client tested sends it"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "messages[].content[].prompt_cache_breakpoint"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "moderation"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "prediction.content[].prompt_cache_breakpoint"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "prompt_cache_options"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "service_tier"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/chat/completions"
+name = "web_search_options"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "access_programs"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "background_options"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "client_metadata"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "image"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "moderation"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "prompt_cache_options"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "reasoning.context"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "reasoning.experimental"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "reasoning.mode"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "service_tier"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "azure"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "storage_routing"
+reason = "OpenAI's field that Azure's file does not name; whether Azure refuses it is not verified"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "cacheControl"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "continuationToken"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "labels"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "serviceTier"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "store"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "toolConfig.includeServerSideToolInvocations"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "tools[].mcpServers"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.audioTranscriptionConfig"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.enableAffectiveDialog"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.responseFormat"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.thinkingConfig.thinkingLevel"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.translationConfig"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].audioTranscription"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].codeExecutionResult.id"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].executableCode.id"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].fileData.displayName"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionCall.partialArgs"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionCall.willContinue"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].imageMetadata"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].inlineData.displayName"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].mediaProcessing"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].mediaResolution"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].speechMetadata"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].toolCall"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "gemini"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].toolResponse"
+reason = "in the Gemini API's reference, which is ahead of the proto"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].codeExecutionResult.id"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].executableCode.id"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].fileData.displayName"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionCall.id"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionResponse.id"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionResponse.scheduling"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].functionResponse.willContinue"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].inlineData.displayName"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "system[].*"
+reason = 'the spec holds `system` to any content block; the API takes text blocks only'
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "thinking.block_binding"
+reason = "a beta field, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].display_*"
+reason = "the computer tools' settings, a beta the non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "system[].*"
+reason = 'the spec holds `system` to any content block; the API takes text blocks only'
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "thinking.block_binding"
+reason = "a beta field, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].display_*"
+reason = "the computer tools' settings, a beta the non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "output_format"
+reason = "the structured output beta's field"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "temperature"
+reason = "sampling parameters the SDK's types no longer name; the API takes them for older models"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "top_k"
+reason = "sampling parameters the SDK's types no longer name; the API takes them for older models"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "top_p"
+reason = "sampling parameters the SDK's types no longer name; the API takes them for older models"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "metadata"
+reason = "the SDK's types do not have it on count_tokens; whether the API refuses it is not verified"
+
+[[finding]]
+vendor = "anthropic"
+kind = "event-mock-only"
+operation = "/v1/messages"
+name = "error"
+reason = "a stream's error event, which the SDK raises and does not type"
+
+[[finding]]
+vendor = "anthropic"
+kind = "event-mock-only"
+operation = "/v1/messages"
+name = "ping"
+reason = 'a keep-alive the SDK drops and does not type'

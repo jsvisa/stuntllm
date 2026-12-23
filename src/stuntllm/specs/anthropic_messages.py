@@ -12,6 +12,7 @@ field in front.
 from __future__ import annotations
 
 from stuntllm.specs import (
+    Node,
     anything,
     array,
     boolean,
@@ -23,7 +24,7 @@ from stuntllm.specs import (
     string,
 )
 
-CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",))})
+CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",)), "ttl": string()})
 """The prompt-caching mark a block may carry."""
 
 UNKNOWN = "{where}: Extra inputs are not permitted"
@@ -35,7 +36,12 @@ CONTENT_BLOCK = discriminated(
     "type",
     {
         "text": mapping(
-            {"type": string(enum=("text",)), "text": string(), "cache_control": CACHE_CONTROL},
+            {
+                "type": string(enum=("text",)),
+                "text": string(),
+                "cache_control": CACHE_CONTROL,
+                "citations": anything(),
+            },
             required=("type", "text"),
         ),
         "image": mapping(
@@ -47,10 +53,12 @@ CONTENT_BLOCK = discriminated(
                         "media_type": string(),
                         "data": string(),
                         "url": string(),
+                        "file_id": string(),
                     },
                     required=("type",),
                 ),
                 "cache_control": CACHE_CONTROL,
+                "transformations": anything(),
             },
             required=("type", "source"),
         ),
@@ -60,6 +68,9 @@ CONTENT_BLOCK = discriminated(
                 "id": string(),
                 "name": string(),
                 "input": anything(),
+                "cache_control": anything(),
+                "caller": anything(),
+                "toolset_name": anything(),
             },
             required=("type", "id", "name", "input"),
         ),
@@ -70,6 +81,8 @@ CONTENT_BLOCK = discriminated(
                 "content": nullable(string(), array(anything())),
                 "is_error": boolean(),
                 "cache_control": CACHE_CONTROL,
+                "status": anything(),
+                "toolset_name": anything(),
             },
             required=("type", "tool_use_id"),
         ),
@@ -81,6 +94,14 @@ CONTENT_BLOCK = discriminated(
             },
             required=("type",),
         ),
+        "container_upload": mapping(
+            {
+                "type": string(enum=("container_upload",)),
+                "file_id": string(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "file_id"),
+        ),
         "redacted_thinking": mapping(
             {"type": string(enum=("redacted_thinking",)), "data": string()},
             required=("type", "data"),
@@ -88,9 +109,22 @@ CONTENT_BLOCK = discriminated(
         "document": mapping(
             {
                 "type": string(enum=("document",)),
-                "source": mapping({"type": string()}, required=("type",)),
+                "source": mapping(
+                    {
+                        "type": string(),
+                        "media_type": string(),
+                        "data": string(),
+                        "url": string(),
+                        "file_id": string(),
+                        "content": anything(),
+                    },
+                    required=("type",),
+                ),
                 "title": string(),
                 "cache_control": CACHE_CONTROL,
+                "citations": anything(),
+                "context": anything(),
+                "transformations": anything(),
             },
             required=("type", "source"),
         ),
@@ -108,18 +142,78 @@ MESSAGE = mapping(
     missing=MISSING,
 )
 
-TOOL = mapping(
-    {
-        "name": string(),
-        "description": string(),
-        "input_schema": anything(),
-        "type": string(),
-        "cache_control": CACHE_CONTROL,
-    },
-    required=("name", "input_schema"),
+SERVER_TOOL_TYPES = (
+    "bash_20250124",
+    "code_execution_20250522",
+    "code_execution_20250825",
+    "code_execution_20260120",
+    "code_execution_20260521",
+    "browser_toolset_20260801",
+    "memory_20250818",
+    "computer_toolset_20260801",
+    "text_editor_20250124",
+    "text_editor_20250429",
+    "text_editor_20250728",
+    "web_search_20250305",
+    "web_fetch_20250910",
+    "web_search_20260209",
+    "web_fetch_20260209",
+    "web_fetch_20260309",
+    "web_search_20260318",
+    "web_fetch_20260318",
+    "tool_search_tool_bm25_20251119",
+    "tool_search_tool_bm25",
+    "tool_search_tool_regex_20251119",
+    "tool_search_tool_regex",
+    "wait_20261101",
+)
+"""The tool families of Anthropic's own, as the SDK's types name them."""
+
+SERVER_TOOL_FIELDS = (
+    "allowed_callers",
+    "allowed_domains",
+    "blocked_domains",
+    "citations",
+    "configs",
+    "defer_loading",
+    "eager_input_streaming",
+    "input_examples",
+    "max_characters",
+    "max_content_tokens",
+    "max_uses",
+    "max_wait_seconds",
+    "response_inclusion",
+    "strict",
+    "url_sources",
+    "use_cache",
+    "user_location",
+    "display_height_px",
+    "display_number",
+    "display_width_px",
+)
+"""What a tool is configured with beside its name and schema; not constrained here."""
+
+_TOOL_FIELDS = {
+    "name": string(),
+    "description": string(),
+    "input_schema": anything(),
+    "type": string(),
+    "cache_control": CACHE_CONTROL,
+    **{name: anything() for name in SERVER_TOOL_FIELDS},
+}
+
+TOOL = Node(
+    either=(
+        mapping(_TOOL_FIELDS, required=("name", "input_schema")),
+        # A tool of Anthropic's own says its family, and brings no schema.
+        mapping(
+            {**_TOOL_FIELDS, "type": string(enum=SERVER_TOOL_TYPES)},
+            required=("type",),
+        ),
+    )
 )
 """A tool definition: the name, and the JSON schema of what it takes. Anthropic's own
-`type` is `custom`; other types name tool families."""
+`type` is `custom`; the other types name tool families."""
 
 TOOL_CHOICE = mapping(
     {
@@ -136,6 +230,7 @@ THINKING = mapping(
     {
         "type": string(enum=("enabled", "disabled", "adaptive")),
         "budget_tokens": integer(),
+        "display": nullable(string()),
         # Behind a beta: the vendor rules refuse it where the request does not name the beta.
         "block_binding": anything(),
     },
@@ -188,6 +283,13 @@ REQUEST = (
             "tool_choice": TOOL_CHOICE,
             "output_format": OUTPUT_FORMAT,
             "output_config": OUTPUT_CONFIG,
+            "cache_control": CACHE_CONTROL,
+            "container": anything(),
+            "diagnostics": anything(),
+            "inference_geo": nullable(string()),
+            "speed": nullable(string()),
+            "user_profile_id": nullable(string()),
+            "workspace_id": nullable(string()),
         },
         required=("model", "max_tokens", "messages"),
         unknown=UNKNOWN,
@@ -217,6 +319,11 @@ COUNT_REQUEST = (
             "tool_choice": TOOL_CHOICE,
             "thinking": THINKING,
             "metadata": METADATA,
+            "cache_control": CACHE_CONTROL,
+            "output_config": OUTPUT_CONFIG,
+            "speed": nullable(string()),
+            "user_profile_id": nullable(string()),
+            "workspace_id": nullable(string()),
         },
         required=("model", "messages"),
         unknown=UNKNOWN,

@@ -77,14 +77,23 @@ each classified — mapped, mis-mapped, silently dropped, passed through, or ref
 sending.
 
 The schemas are written by hand, and a nightly job keeps them honest against the vendors'
-machine-readable specs: `tools/spec_drift.py` fetches OpenAI's OpenAPI file, takes Amazon
-Bedrock's service models from the newest `botocore`, and reports a request field one side has
-and the other does not, a sample answer the vendor's response schema refuses, and a stream
-event on one side only. A difference that is understood is listed with its reason in
+machine-readable specs. `tools/spec_drift.py` reports a request field one side has and the
+other does not, a sample answer the vendor's response schema refuses, and a stream event on
+one side only. A difference that is understood is listed with its reason in
 `tools/inventory/known.toml`; any other fails the nightly run and is shown on the results
-site. It runs for no pull request. So far it covers Chat Completions, Responses, Converse
-and ConverseStream requests, the OpenAI and Bedrock samples, and the streams of Responses,
-images, audio and ConverseStream; the other vendors are not compared yet. To run it:
+site. It runs for no pull request.
+
+| Vendor | Compared with | Compared |
+| --- | --- | --- |
+| OpenAI | its OpenAPI file | Chat Completions, Responses and Embeddings requests, samples, the streams of Responses, images and audio |
+| Azure OpenAI | Azure's OpenAPI file of the v1 API | the same three requests and the samples; the file gives a stream no schema |
+| Amazon Bedrock | the newest `botocore`'s service models | Converse and ConverseStream requests, samples, the ConverseStream events. InvokeModel's body is a blob to them |
+| Gemini API, Vertex AI | Google's protos | `generateContent` requests and samples. The protos lag the Gemini API's reference |
+| Anthropic | the `anthropic` SDK's types | Messages and `count_tokens` requests, samples, stream events |
+
+The diff with Anthropic sees less than the others: types say nothing of what is required or
+of a value's range, they follow the API at the SDK's pace, and beta fields are not in them.
+To run it:
 
 ```sh
 uv run --with pyyaml --with jsonschema python tools/spec_drift.py

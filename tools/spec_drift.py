@@ -12,9 +12,13 @@ It reports, per vendor:
 A finding that is understood is listed in `tools/inventory/known.toml`, with why. The exit
 status is 1 when a finding is not listed, or a listed one is no longer found, and 0 else.
 
-The sources are fetched when it runs and never kept: OpenAI's OpenAPI file, and the service
-models of the installed `botocore`. The inventory holds field names and event names, and the
-source's revision. It needs PyYAML and jsonschema, which the package does not:
+The sources are fetched when it runs and never kept: OpenAI's OpenAPI file, Azure's (MIT),
+Google's protos (Apache-2.0; the discovery documents state no terms), and the service models
+of the installed `botocore`. Anthropic has no spec file whose terms are stated, so the diff
+is with the installed `anthropic` SDK's types, which say nothing of what is required or of a
+value's range, follow the API at the SDK's pace and leave out what is in beta. The inventory
+holds field names and event names, and the source's revision. It needs PyYAML and jsonschema,
+which the package does not:
 
     uv run --with pyyaml --with jsonschema python tools/spec_drift.py
     uv run --with pyyaml --with jsonschema python tools/spec_drift.py --write   # the inventory
@@ -31,6 +35,9 @@ import json
 import re
 import sys
 import tomllib
+import types
+import typing
+from collections import abc
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -38,11 +45,14 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import protos
 
 from stuntllm.protocols.bedrock_runtime.http import STREAM_EXCEPTIONS
 from stuntllm.specs import (
     Node,
+    anthropic_messages,
     bedrock_converse,
+    gemini_generate,
     openai_chat,
     openai_embeddings,
     openai_responses,
@@ -59,7 +69,7 @@ OPENAI_URL = "https://raw.githubusercontent.com/openai/openai-openapi/main/opena
 DEPTH = 7
 """How far down a request's fields are compared: `messages[].content[].image_url.url` is 4."""
 
-VENDORS = ("openai", "bedrock")
+VENDORS = ("openai", "azure", "bedrock", "gemini", "vertex", "anthropic")
 
 
 @dataclass(frozen=True)
@@ -145,6 +155,9 @@ def schema_fields(
             opened.add(where)
             return
         branches = [*at.get("oneOf", []), *at.get("anyOf", []), *at.get("allOf", [])]
+        # An OpenAPI file made from TypeSpec names a union's members in the discriminator.
+        mapped_to = at.get("discriminator", {}).get("mapping", {}).values()
+        branches += [{"$ref": name} for name in mapped_to]
         for branch in branches:
             walk(branch, where, left, seen)
         properties = at.get("properties", {})
@@ -744,6 +757,344 @@ def bedrock_report(spec: BedrockSpec) -> tuple[list[Finding], dict[str, Any]]:
     return found, inventory
 
 
+# --- Azure OpenAI ---
+
+AZURE_URL = (
+    "https://raw.githubusercontent.com/Azure/azure-rest-api-specs/main/specification/ai/"
+    "data-plane/OpenAI.v1/azure-v1-v1-generated.json"
+)
+"""Azure's OpenAPI file of its v1 API (MIT), generated from TypeSpec."""
+
+AZURE_REQUESTS: dict[str, Node] = {
+    "/v1/chat/completions": openai_chat.AZURE_REQUEST,
+    "/v1/responses": openai_responses.REQUEST,
+    "/v1/embeddings": openai_embeddings.AZURE_REQUEST,
+}
+
+
+def azure_path(path: str) -> str:
+    """A deployment's path as the v1 API names the same operation."""
+    return re.sub(r"^/openai/(deployments/[^/]+|v1)", "/v1", path.partition("?")[0])
+
+
+def azure_report(spec: OpenAISpec) -> tuple[list[Finding], dict[str, Any]]:
+    """The requests and the samples' answers. The file gives a stream no schema, so there
+    are no event names to compare."""
+    found: list[Finding] = []
+    inventory: dict[str, Any] = {"revision": spec.revision, "requests": {}, "events": {}}
+    for path, node in AZURE_REQUESTS.items():
+        theirs = spec.request_fields(path)
+        inventory["requests"][path] = sorted(theirs.paths)
+        found += compare_request("azure", path, theirs, node_fields(node))
+    for one in answers([PROTOCOLS / "azure_openai"]):
+        path = azure_path(one.path)
+        schema = spec.answer_schema(one.method, path, one.status, stream=bool(one.events))
+        if schema is None:
+            continue
+        values = [data for _, data in one.events if data != "[DONE]"] if one.events else [one.body]
+        problems = [p for value in values for p in spec.refusals(schema, value)]
+        if problems:
+            label = f"{one.document}#{one.sample}"
+            detail = "; ".join(dict.fromkeys(problems))[:600]
+            found.append(Finding("azure", "sample-refused", path, label, detail))
+    return found, inventory
+
+
+# --- the Gemini API and Vertex AI ---
+
+GOOGLEAPIS_URL = "https://raw.githubusercontent.com/googleapis/googleapis/master"
+"""Google's protos (Apache-2.0). The discovery documents state no terms, so they are not
+read."""
+
+
+@dataclass(frozen=True)
+class Google:
+    """One of Google's two APIs: where its protos are and which of the mock's it is."""
+
+    package: str
+    files: tuple[str, ...]
+    request: Node
+    folder: str
+
+
+GOOGLE = {
+    "gemini": Google(
+        "google.ai.generativelanguage.v1beta",
+        ("generative_service", "content", "safety", "citation", "retriever"),
+        gemini_generate.REQUEST,
+        "gemini",
+    ),
+    "vertex": Google(
+        "google.cloud.aiplatform.v1",
+        (
+            "prediction_service",
+            "content",
+            "tool",
+            "openapi",
+            "types",
+            "usage_metadata",
+            "vertex_rag_data",
+        ),
+        gemini_generate.VERTEX_REQUEST,
+        "vertex_ai",
+    ),
+}
+
+OPAQUE = ("google.protobuf.Struct", "google.protobuf.Value", "google.protobuf.ListValue")
+
+
+def fetch_protos(api: Google, base: str) -> tuple[protos.Schema, str]:
+    """The API's protos read, and the revision: a digest of the files."""
+    folder = api.package.replace(".", "/")
+    sources = []
+    for name in api.files:
+        where = f"{base}/{folder}/{name}.proto"
+        if base.startswith(("http://", "https://")):
+            answer = httpx.get(where, headers={"user-agent": "spec-drift"}, timeout=120)
+            answer.raise_for_status()
+            sources.append(answer.text)
+        else:
+            sources.append(Path(where).read_text(encoding="utf-8"))
+    digest = hashlib.sha256("".join(sources).encode()).hexdigest()[:12]
+    return protos.parse(sources), f"googleapis {api.package} sha256:{digest}"
+
+
+def proto_fields(schema: protos.Schema, message: str, depth: int = DEPTH) -> Fields:
+    """The paths a request message names, without the fields only an answer carries. A
+    message that was not read, or takes any value, is open."""
+    paths: set[str] = set()
+    opened: set[str] = set()
+
+    def walk(name: str, where: str, left: int, seen: tuple[str, ...]) -> None:
+        for one in schema.messages[name]:
+            if one.output_only:
+                continue
+            path = f"{where}.{one.name}" if where else one.name
+            paths.add(path)
+            inner = path + ("[]" if one.repeated else "") + ("{}" if one.mapped else "")
+            full = schema.resolve(one.type, one.scope)
+            if full in schema.messages:
+                if left == 1 or full in seen:
+                    opened.add(inner)
+                else:
+                    walk(full, inner, left - 1, (*seen, full))
+            elif one.type in OPAQUE or ("." in one.type and full is None):
+                opened.add(inner)
+
+    walk(message, "", depth, (message,))
+    return Fields(frozenset(paths), frozenset(opened))
+
+
+def proto_refusals(
+    schema: protos.Schema, message: str, value: object, where: str = "$"
+) -> list[str]:
+    """What a message refuses in a decoded answer: a name that is no field, and a name that
+    is no value of an enum."""
+    if not isinstance(value, Mapping):
+        return [f"{where}: expected an object"]
+    fields = {one.name: one for one in schema.messages[message]}
+    fields.update({one.proto_name: one for one in schema.messages[message]})
+    found = []
+    for name, item in value.items():
+        one = fields.get(name)
+        if one is None:
+            found.append(f"{where}.{name}: no field of {message.rpartition('.')[2]}")
+            continue
+        full = schema.resolve(one.type, one.scope)
+        items = item if one.repeated and isinstance(item, list) else [item]
+        if one.mapped:
+            items = list(item.values()) if isinstance(item, Mapping) else []
+        for element in items:
+            if full in schema.messages:
+                found += proto_refusals(schema, full, element, f"{where}.{name}")
+            elif (
+                full in schema.enums
+                and isinstance(element, str)
+                and element not in schema.enums[full]
+            ):
+                found.append(f"{where}.{name}: {element!r} is no value of {one.type}")
+    return found
+
+
+def google_report(vendor: str, base: str) -> tuple[list[Finding], dict[str, Any]]:
+    api = GOOGLE[vendor]
+    schema, revision = fetch_protos(api, base)
+    theirs = proto_fields(schema, f"{api.package}.GenerateContentRequest")
+    inventory = {
+        "revision": revision,
+        "requests": {"GenerateContent": sorted(theirs.paths)},
+        "events": {},
+    }
+    found = compare_request(vendor, "GenerateContent", theirs, node_fields(api.request))
+    answer = f"{api.package}.GenerateContentResponse"
+    for one in answers([PROTOCOLS / api.folder]):
+        if one.status != 200 or not one.path.partition("?")[0].endswith("enerateContent"):
+            continue
+        values = [data for _, data in one.events] if one.events else [one.body]
+        if isinstance(one.body, list):
+            values = one.body
+        problems = [p for value in values for p in proto_refusals(schema, answer, value)]
+        if problems:
+            label = f"{one.document}#{one.sample}"
+            detail = "; ".join(dict.fromkeys(problems))[:600]
+            found.append(Finding(vendor, "sample-refused", "GenerateContent", label, detail))
+    return found, inventory
+
+
+# --- Anthropic ---
+
+
+def _is_typed_dict(at: Any) -> bool:
+    """`typing.is_typeddict` does not know `typing_extensions`' dicts, which the SDK uses."""
+    return isinstance(at, type) and hasattr(at, "__required_keys__")
+
+
+def typed_fields(annotation: Any, depth: int = DEPTH) -> Fields:
+    """The paths the SDK's types name: its `TypedDict`s for a request, its models for what
+    a request echoes back."""
+    paths: set[str] = set()
+    opened: set[str] = set()
+    named: set[str] = set()
+
+    def walk(at: Any, where: str, left: int, seen: tuple[type, ...]) -> None:
+        at = getattr(at, "__value__", at)  # A `type X = ...` alias.
+        origin = typing.get_origin(at)
+        inside = typing.get_args(at)
+        if origin in (typing.Annotated, typing.Required, typing.NotRequired):
+            walk(inside[0], where, left, seen)
+        elif origin in (typing.Union, types.UnionType):
+            for branch in inside:
+                walk(branch, where, left, seen)
+        elif origin in (list, abc.Iterable, abc.Sequence):
+            walk(inside[0], f"{where}[]", left, seen)
+        elif origin in (dict, abc.Mapping) or at in (dict, object, Any):
+            opened.add(where)
+        elif _is_typed_dict(at) or (isinstance(at, type) and hasattr(at, "model_fields")):
+            if left == 0 or at in seen:
+                opened.add(where)
+                return
+            named.add(where)
+            if _is_typed_dict(at):
+                hints = typing.get_type_hints(at)
+            else:
+                hints = {name: one.annotation for name, one in at.model_fields.items()}
+            for name, child in hints.items():
+                path = f"{where}.{name}" if where else name
+                paths.add(path)
+                walk(child, path, left - 1, (*seen, at))
+
+    walk(annotation, "", depth, ())
+    return Fields(frozenset(paths), frozenset(opened - named))
+
+
+def model_refusals(annotation: Any, value: object, where: str = "$") -> list[str]:
+    """The names in a decoded answer that the SDK's models do not have. The SDK keeps what
+    it does not know, so its own parser would not say."""
+    at = getattr(annotation, "__value__", annotation)
+    origin = typing.get_origin(at)
+    inside = typing.get_args(at)
+    if origin is typing.Annotated:
+        return model_refusals(inside[0], value, where)
+    if origin in (typing.Union, types.UnionType):
+        tried = [model_refusals(branch, value, where) for branch in inside]
+        # The branch the value's `type` names, else the one that fits best.
+        for branch, problems in zip(inside, tried, strict=True):
+            kind = getattr(branch, "model_fields", {}).get("type")
+            if kind and isinstance(value, Mapping) and value.get("type") in _literals(kind):
+                return problems
+        fitting = [p for b, p in zip(inside, tried, strict=True) if b is not type(None)]
+        return [] if value is None else min(fitting, key=len)
+    if origin is list and isinstance(value, list):
+        return [p for item in value for p in model_refusals(inside[0], item, f"{where}[]")]
+    if isinstance(at, type) and hasattr(at, "model_fields") and isinstance(value, Mapping):
+        found = []
+        for name, item in value.items():
+            field = at.model_fields.get(name)
+            if field is None:
+                found.append(f"{where}.{name}: no field of {at.__name__}")
+            else:
+                found += model_refusals(field.annotation, item, f"{where}.{name}")
+        return found
+    return []
+
+
+def _literals(field: Any) -> tuple[Any, ...]:
+    return typing.get_args(field.annotation)
+
+
+class AnthropicSpec:
+    """The types of the installed `anthropic` SDK. Anthropic publishes no spec file whose
+    terms are stated, so this is what there is to compare with."""
+
+    def __init__(self) -> None:
+        import anthropic
+        from anthropic import types as sdk
+        from anthropic.types import message_count_tokens_params, message_create_params
+
+        self.revision = f"anthropic {anthropic.__version__}"
+        self.sdk = sdk
+        create = message_create_params
+        self.requests: dict[str, tuple[Any, Node]] = {
+            "/v1/messages": (
+                create.MessageCreateParamsNonStreaming | create.MessageCreateParamsStreaming,
+                anthropic_messages.REQUEST,
+            ),
+            "/v1/messages/count_tokens": (
+                message_count_tokens_params.MessageCountTokensParams,
+                anthropic_messages.COUNT_REQUEST,
+            ),
+        }
+
+    def event_names(self) -> set[str]:
+        union = typing.get_args(self.sdk.RawMessageStreamEvent)[0]
+        return {
+            name
+            for event in typing.get_args(union)
+            for name in _literals(event.model_fields["type"])
+        }
+
+
+def mock_anthropic_events() -> set[str]:
+    """The event names the mock streams on `/v1/messages`."""
+    everything = marker(thinking="think", text="a few words", tool_calls=[{"name": "f"}])
+    names: set[str] = set()
+    with running() as mock, httpx.Client(base_url=mock.url, timeout=30) as http:
+        for text, thinking in ((everything, True), (marker(fault="midstream", text="ab"), False)):
+            body: dict[str, Any] = {
+                "model": "claude-test",
+                "max_tokens": 2048,
+                "stream": True,
+                "messages": [{"role": "user", "content": text}],
+            }
+            if thinking:
+                body["thinking"] = {"type": "enabled", "budget_tokens": 1024}
+            names.update(_event_types(http.post("/v1/messages", json=body).text))
+    names.discard("")
+    return names
+
+
+def anthropic_report(spec: AnthropicSpec) -> tuple[list[Finding], dict[str, Any]]:
+    found: list[Finding] = []
+    inventory: dict[str, Any] = {"revision": spec.revision, "requests": {}, "events": {}}
+    for path, (annotation, node) in spec.requests.items():
+        theirs = typed_fields(annotation)
+        inventory["requests"][path] = sorted(theirs.paths)
+        found += compare_request("anthropic", path, theirs, node_fields(node))
+    named = spec.event_names()
+    inventory["events"]["/v1/messages"] = sorted(named)
+    found += compare_events("anthropic", "/v1/messages", named, mock_anthropic_events())
+    for one in answers([PROTOCOLS / "anthropic_messages"]):
+        path = one.path.partition("?")[0] or "/v1/messages"
+        if one.status != 200 or not path.endswith("/messages") or one.events:
+            continue
+        problems = model_refusals(spec.sdk.Message, one.body)
+        if problems:
+            label = f"{one.document}#{one.sample}"
+            detail = "; ".join(dict.fromkeys(problems))[:600]
+            found.append(Finding("anthropic", "sample-refused", "/v1/messages", label, detail))
+    return found, inventory
+
+
 # --- the report ---
 
 
@@ -797,11 +1148,19 @@ def failed(document: Mapping[str, Any]) -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python tools/spec_drift.py", description=__doc__)
-    parser.add_argument("--vendor", choices=VENDORS, action="append", help="both by default")
+    parser.add_argument("--vendor", choices=VENDORS, action="append", help="all by default")
     parser.add_argument("--write", action="store_true", help="rewrite the kept inventory")
     parser.add_argument("--out", type=Path, help="write the report as JSON")
     parser.add_argument(
         "--openai-url", default=OPENAI_URL, help="where the OpenAI spec is: a URL or a file"
+    )
+    parser.add_argument(
+        "--azure-url", default=AZURE_URL, help="where Azure's OpenAPI file is: a URL or a file"
+    )
+    parser.add_argument(
+        "--googleapis",
+        default=GOOGLEAPIS_URL,
+        help="where Google's protos are: a URL or a folder laid out as googleapis is",
     )
     given = parser.parse_args(argv)
     findings: list[Finding] = []
@@ -809,8 +1168,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     for vendor in given.vendor or VENDORS:
         if vendor == "openai":
             found, inventory = openai_report(fetch_openai(given.openai_url))
-        else:
+        elif vendor == "azure":
+            found, inventory = azure_report(fetch_openai(given.azure_url))
+        elif vendor == "bedrock":
             found, inventory = bedrock_report(BedrockSpec())
+        elif vendor == "anthropic":
+            found, inventory = anthropic_report(AnthropicSpec())
+        else:
+            found, inventory = google_report(vendor, given.googleapis)
         revisions[vendor] = inventory["revision"]
         kept_at = INVENTORY / f"{vendor}.json"
         if given.write:
