@@ -27,6 +27,7 @@ from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import (
     IncomingRequest,
+    Operation,
     RefusedError,
     Route,
     json_response,
@@ -80,6 +81,18 @@ class VertexAICodec(GoogleCodec):
             for version in VERSIONS
             for path in (PUBLISHERS, ENDPOINT_PUBLISHERS)
         )
+
+    def operations(self) -> tuple[Operation, ...]:
+        """Google's methods, and Claude's two."""
+        claude = tuple(
+            Operation(name, self.routes(), {"publisher": CLAUDE, "resource": f"model:{method}"})
+            for method, name in CLAUDE_OPERATIONS.items()
+        )
+        return (*super().operations(), *claude)
+
+    def operation_of(self, request: IncomingRequest) -> str:
+        method = claude_method(request)
+        return CLAUDE_OPERATIONS[method] if method is not None else super().operation_of(request)
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         method = claude_method(request)

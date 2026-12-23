@@ -128,7 +128,7 @@ def select(
     return Selection(versions=list(dict.fromkeys(versions)))
 
 
-def run_one(version: str, results: Path) -> bool:
+def run_one(version: str, results: Path, coverage: Path | None = None) -> bool:
     """The suite against one LiteLLM version, its run written beside the others."""
     command = [
         "uv",
@@ -143,6 +143,13 @@ def run_one(version: str, results: Path) -> bool:
         f"--stuntllm-target=litellm@{version}",
         *SUITE,
     ]
+    if coverage is not None:
+        # What this version reached of each operation, for the site's coverage table.
+        command += [
+            "-p",
+            "stuntllm.coverage.pytest_plugin",
+            f"--stuntllm-coverage={coverage / f'litellm-{version}.json'}",
+        ]
     print(f"== litellm {version} ==")
     finished = subprocess.run(command, timeout=PER_VERSION_SECONDS, check=False)
     return finished.returncode == 0
@@ -163,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     matrix = commands.add_parser("run", help="run the suite once per selected version")
     matrix.add_argument("--out", type=Path, required=True, help="folder the runs are written to")
     matrix.add_argument("--site", type=Path, help="also build the results site here")
+    matrix.add_argument("--coverage", type=Path, help="folder for what each version reached")
     matrix.add_argument("--lines", type=int, default=SUPPORT_WINDOW, help="stable lines kept")
     matrix.add_argument("--lts-line", default=LTS_LINE, help="the LTS line, or empty for none")
     matrix.add_argument("--extra", action="append", default=[], help="a version added as is")
@@ -181,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
 
     results: Path = given.out
     results.mkdir(parents=True, exist_ok=True)
-    failed = [version for version in selection.versions if not run_one(version, results)]
+    failed = [
+        version for version in selection.versions if not run_one(version, results, given.coverage)
+    ]
 
     if given.site:
         if given.site.exists():

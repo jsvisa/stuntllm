@@ -302,7 +302,7 @@ A `stuntllm=...` segment in the prefix carries a directive and is not part of th
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /stuntllm/health` | The version and the protocols served. |
+| `GET /stuntllm/health` | The version, the protocols served, and the [coverage table](#the-results-site) in four counts. |
 | `GET /stuntllm/requests?tag=&label=&limit=` | The request log, oldest first, narrowed to a tag or a label. |
 | `POST /stuntllm/reset` | Forgets every request, every fault spent and every prompt cached. |
 
@@ -1195,6 +1195,18 @@ loopback, and the SDK clients point at the server running in the test process wi
 placeholder key.
 
 ## The results site
+
+The site also has a page of **coverage**: per protocol and operation, what the mock serves,
+whether a request is held to the vendor's schema, which official SDK's conformance test parsed
+an answer of it, which targets' tests reached it, and how many of the protocol's samples are
+pinned (a count only). The table is generated from the registry and from what a test run saw,
+and `data/coverage.json` beside the page is the same as JSON:
+
+```sh
+uv run pytest -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
+uv run python -m stuntllm.coverage --observed observed --out coverage.json
+uv run python -m stuntllm.results site runs/ --coverage coverage.json --out site/results
+```
 
 The results plugin writes one JSON run per pytest session — the target it tested, each
 case's outcome, and why a case did not pass — and the `site` command builds a static site

@@ -75,6 +75,12 @@ def test_health_lists_the_protocols(client: httpx.Client) -> None:
     assert body["ok"] is True
     assert body["protocols"] == ["echo"]
     assert body["version"]
+    assert body["coverage"] == {
+        "protocols": 1,
+        "operations": 2,
+        "held_to_a_spec": 0,
+        "pinned_samples": 0,
+    }
 
 
 def test_a_route_is_served_with_and_without_a_label_prefix(client: httpx.Client) -> None:

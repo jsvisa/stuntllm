@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from stuntllm import coverage
 from stuntllm.results import model, site
 from stuntllm.results.model import Outcome, ResultsError, Run
 from stuntllm.results.tests import pages, samples
@@ -807,3 +808,25 @@ def test_a_time_is_written_to_the_minute_in_utc() -> None:
 def test_a_number_of_things_is_written_with_its_noun() -> None:
     assert site._many(1, "target") == "1 target"
     assert site._many(3, "target") == "3 targets"
+
+
+def test_a_coverage_table_gets_a_page_of_its_own(tmp_path: Path) -> None:
+    table = coverage.build(
+        observations=[coverage.Observation(protocol="openai_chat", operation="chat", sdk="openai")]
+    )
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, table=table)
+    assert (out / "coverage.html").exists()
+    assert 'href="coverage.html"' in (out / "index.html").read_text(encoding="utf-8")
+    assert coverage.read(out / "data" / "coverage.json") == table
+    text = (out / "coverage.html").read_text(encoding="utf-8")
+    assert "openai_chat" in text
+    assert "not measured" not in text
+    for page in pages.pages(out):
+        pages.read(page)
+
+
+def test_a_table_that_saw_no_run_does_not_say_nothing_tested_it(tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, table=coverage.build())
+    assert "not measured" in (out / "coverage.html").read_text(encoding="utf-8")

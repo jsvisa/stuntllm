@@ -27,13 +27,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Run the suite with the results plugin
-        run: uv run --frozen pytest -q -p stuntllm.results.pytest_plugin --stuntllm-results results
+        run: >-
+          uv run --frozen pytest -q
+          -p stuntllm.results.pytest_plugin --stuntllm-results results
+          -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: results
           path: results
+          retention-days: 14
+          if-no-files-found: error
+      - name: Keep what the tests saw of each operation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: observed
+          path: observed
           retention-days: 14
           if-no-files-found: error
 
@@ -47,13 +58,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Run the suite once per LiteLLM version
-        run: uv run python tools/litellm_matrix.py run --out results-matrix
+        run: >-
+          uv run python tools/litellm_matrix.py run --out results-matrix
+          --coverage observed-matrix
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: results-matrix
           path: results-matrix
+          retention-days: 14
+          if-no-files-found: error
+      - name: Keep what each version reached
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: observed-matrix
+          path: observed-matrix
           retention-days: 14
           if-no-files-found: error
 
@@ -73,9 +94,21 @@ jobs:
         with:
           name: results-matrix
           path: results-matrix
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: observed
+          path: observed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: observed-matrix
+          path: observed-matrix
+      - name: Generate the coverage table
+        run: >-
+          uv run python -m stuntllm.coverage --observed observed observed-matrix
+          --out coverage.json
       - name: Build the site from this run
         if: github.event_name == 'pull_request'
-        run: uv run python -m stuntllm.results site results results-matrix --out site/results
+        run: uv run python -m stuntllm.results site results results-matrix --coverage coverage.json --out site/results
       - name: Keep the site as an artifact
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -102,7 +135,7 @@ jobs:
           esac
       - name: Build the site with its history
         if: github.event_name != 'pull_request'
-        run: uv run python -m stuntllm.results site results results-matrix previous --out site/results
+        run: uv run python -m stuntllm.results site results results-matrix previous --coverage coverage.json --out site/results
       - name: Ready the site for Pages
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
