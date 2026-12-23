@@ -15,6 +15,7 @@ kernel stops it:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -56,17 +57,46 @@ sys.exit(1)
 """Exits with 0 only when the kernel itself refuses the way out: a time-out proves nothing."""
 
 
+EXPOSED = """
+import os, sys
+for path in sys.argv[1:]:
+    if os.access(path, os.W_OK):
+        sys.exit(1)
+    try:
+        if os.path.isdir(path):
+            with os.scandir(path) as entries:
+                if next(entries, None) is not None:
+                    sys.exit(1)
+        elif os.stat(path).st_size:
+            open(path, "rb").close()
+            sys.exit(1)
+    except OSError:
+        pass
+"""
+"""Exits with 1 when one of the paths can be written, or holds something that can be read. It
+lists a directory's names and opens a file, and reads no file's content."""
+
+
 class UnconfinedError(RuntimeError):
-    """The client could reach the network, so it is not run."""
+    """The client could reach the network or the real configuration, so it is not run."""
+
+
+def homes() -> list[Path]:
+    """The account's home directory, and `HOME`'s when that is another."""
+    found = [Path.home()]
+    if sys.platform != "win32":
+        import pwd
+
+        found.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    return list(dict.fromkeys(found))
 
 
 def command(port: int, home: Path | None = None) -> list[str]:
     """What goes in front of a client's command line so that it reaches `port` and no more."""
     if sys.platform != "darwin":
         return []
-    real = home or Path.home()
     # The sandbox judges a resolved path, so a symlinked home or directory is named both ways.
-    paths = [real / name for name in HIDDEN]
+    paths = [real / name for real in ([home] if home else homes()) for name in HIDDEN]
     paths = list(dict.fromkeys([*paths, *(path.resolve() for path in paths)]))
     hidden = " ".join(f'(subpath "{path}")' for path in paths)
     with tempfile.NamedTemporaryFile("w", suffix=".sb", delete=False) as profile:
@@ -75,10 +105,20 @@ def command(port: int, home: Path | None = None) -> list[str]:
 
 
 def verify(prefix: list[str]) -> None:
-    """Fail unless a process started behind `prefix` is refused the way out."""
+    """Fail unless a process started behind `prefix` is refused the way out, and can neither
+    read nor write what `HIDDEN` names in the real home."""
     tried = subprocess.run([*prefix, sys.executable, "-c", ESCAPE], timeout=30, check=False)
     if tried.returncode != 0:
         raise UnconfinedError(
-            "a client started here could reach the network; on Linux, run this inside "
-            "`unshare --net` with the loopback interface up"
+            "a client started here could reach the network; on Linux, run this through "
+            "tools/confine.sh"
+        )
+    paths = [str(home / name) for home in homes() for name in HIDDEN]
+    tried = subprocess.run(
+        [*prefix, sys.executable, "-c", EXPOSED, *paths], timeout=30, check=False
+    )
+    if tried.returncode != 0:
+        raise UnconfinedError(
+            "a client started here could read or write the real configuration directories "
+            "or credential files; on Linux, run this through tools/confine.sh"
         )

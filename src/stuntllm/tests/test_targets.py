@@ -77,6 +77,7 @@ STAND_INS = {
     'SUDO_UID=1000 SUDO_GID=1000 "$@"',
     "unshare": 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
     "ip": "exit 0",
+    "getent": 'echo "someone:x:1000:1000::/nonexistent:/bin/sh"',
     "mount": 'echo "$@" >> "$STAND_INS/mounted"',
     "setpriv": 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
 }
@@ -128,22 +129,77 @@ def test_the_sandbox_keeps_a_config_home_from_being_written(name: str, tmp_path:
     assert not written.exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="confine.sh is a POSIX shell script")
-def test_confine_covers_what_the_sandbox_hides(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    covered = [name for name in guard.HIDDEN if not name.startswith("Library/")]
-    for name in covered:
-        (home / name).mkdir()
-    for name, script in STAND_INS.items():
+def confined(tmp_path: Path, account: Path | None, env: dict[str, str]) -> tuple[int, list[str]]:
+    """`confine.sh true` with stand-ins, for an account whose home is `account`: its exit
+    status, and what it mounted over."""
+    entry = f'echo "someone:x:1000:1000::{account}:/bin/sh"' if account else "exit 2"
+    for name, script in {**STAND_INS, "getent": entry}.items():
         stand_in = tmp_path / name
         stand_in.write_text(f"#!/bin/sh\nSTAND_INS='{tmp_path}'\nexport STAND_INS\n{script}\n")
         stand_in.chmod(0o755)
     confine = Path(__file__).parents[3] / "tools" / "confine.sh"
-    subprocess.run(
+    ran = subprocess.run(
         [str(confine), "true"],
-        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "HOME": str(home)},
-        check=True,
+        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", **env},
+        capture_output=True,
+        check=False,
     )
-    mounted = (tmp_path / "mounted").read_text().splitlines()
-    assert [line.rpartition(f"{home}/")[2] for line in mounted] == covered
+    mounted = tmp_path / "mounted"
+    lines = mounted.read_text().splitlines() if mounted.exists() else []
+    return ran.returncode, [line.split()[-1] for line in lines]
+
+
+def configured(home: Path) -> list[str]:
+    """A home with every directory `confine.sh` covers, and their paths."""
+    paths = [home / name for name in guard.HIDDEN if not name.startswith("Library/")]
+    for path in paths:
+        path.mkdir(parents=True)
+    return [str(path) for path in paths]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="confine.sh is a POSIX shell script")
+@pytest.mark.parametrize("home", ["account", "elsewhere", "unset"])
+def test_confine_covers_the_accounts_home_and_homes_own(home: str, tmp_path: Path) -> None:
+    wanted = configured(tmp_path / "account")
+    env = {}
+    if home != "unset":
+        env["HOME"] = str(tmp_path / home)
+    if home == "elsewhere":
+        wanted += configured(tmp_path / home)
+    assert confined(tmp_path, tmp_path / "account", env) == (0, wanted)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="confine.sh is a POSIX shell script")
+def test_confine_runs_nothing_for_a_user_with_no_home(tmp_path: Path) -> None:
+    status, mounted = confined(tmp_path, None, {"HOME": str(tmp_path)})
+    assert status != 0
+    assert mounted == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "getuid") and os.getuid() == 0),
+    reason="permission bits do not hold root back",
+)
+@pytest.mark.parametrize("left", ["readable", "writable", "covered"])
+def test_verify_fails_where_a_config_home_is_within_reach(
+    left: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, file = tmp_path / ".claude", tmp_path / ".netrc"
+    directory.mkdir()
+    (directory / "settings.json").write_text("real")
+    file.write_text("real")
+    modes = {"readable": (0o500, 0o400), "writable": (0o200, 0o200), "covered": (0, 0)}[left]
+    monkeypatch.setattr(guard, "homes", lambda: [tmp_path])
+    # What is tried here is the second half: the way out is taken as refused.
+    monkeypatch.setattr(guard, "ESCAPE", "")
+    directory.chmod(modes[0])
+    file.chmod(modes[1])
+    try:
+        if left == "covered":
+            guard.verify([])
+        else:
+            with pytest.raises(guard.UnconfinedError, match=r"tools/confine\.sh"):
+                guard.verify([])
+    finally:
+        directory.chmod(0o700)
+        file.chmod(0o600)

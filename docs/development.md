@@ -85,8 +85,9 @@ client on a developer's machine may hold that developer's login. On macOS the ru
 with `sandbox-exec`, which also keeps the client from reading or writing the client
 configuration directories and the keychain. On Linux, run the runner through
 `tools/confine.sh`, which needs passwordless sudo and covers the same directories where they
-exist; without it the runner refuses to start the client. It guards against a client that
-strays, not one that means to: on Linux the client keeps the caller's sudo. There is no guard for Windows. The `results`
+exist, in the account's home and in `HOME`; the client it starts cannot use sudo. Before a
+client starts, the runner tries both the way out and those directories, and refuses to start it
+when either is open. There is no guard for Windows. The `results`
 workflow runs each target in a job of its own.
 
 ## The proxy harness
