@@ -98,7 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="stuntllm",
         description="A mock server for LLM provider APIs: every response is scripted by the test.",
         epilog="Each option also has an environment variable, STUNTLLM_ and its name "
-        "(STUNTLLM_PORT, STUNTLLM_NO_LOG=1); an option given here beats it.",
+        "(STUNTLLM_PORT, STUNTLLM_NO_LOG=1); an option given here beats it. "
+        "`stuntllm check --help`: check a server that claims a protocol.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
@@ -175,7 +176,13 @@ def settings_for(config: Mapping[str, Any] | None, args: argparse.Namespace) -> 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:1] == ["check"]:
+        # The other command: a client of a server, where everything below is the server.
+        from stuntllm.check import command
+
+        return command.main(arguments[1:])
+    args = build_parser().parse_args(arguments)
     path = config_path(args.config)
     try:
         from_environment(args)

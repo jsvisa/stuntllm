@@ -1,0 +1,257 @@
+"""`stuntllm check` against the mock: whole when it answers rightly, failing where it is made
+to answer wrongly.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from stuntllm import check, cli
+from stuntllm.check import command
+from stuntllm.probes import corpus
+from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
+from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
+from stuntllm.results import model, site
+from stuntllm.testing import Running, running
+
+KEY = "a-key-of-the-test"
+PACKAGE = Path(corpus.__file__).parent.parent
+PROTOCOLS = {
+    "openai_chat": ("/v1", "gpt-4o"),
+    "anthropic_messages": ("", "claude-sonnet-4-5"),
+}
+
+
+@pytest.fixture(autouse=True)
+def environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(command.KEY, KEY)
+    monkeypatch.delenv(corpus.ENVIRONMENT, raising=False)
+
+
+@contextmanager
+def mock(**settings: Any) -> Iterator[Running]:
+    with running(quiet=True, **settings) as server:
+        yield server
+
+
+def checked(server: Running, protocol: str, *options: str) -> int:
+    base, model_id = PROTOCOLS[protocol]
+    return cli.main(
+        [
+            "check",
+            *("--protocol", protocol, "--base-url", server.url + base),
+            *("--model", model_id, "--directives", *options),
+        ]
+    )
+
+
+def verdicts(out: Path) -> dict[str, str]:
+    (run,) = model.read(out)
+    return {case.name: case.outcome.value for case in run.cases}
+
+
+def but(out: Path, outcome: str = "passed") -> set[str]:
+    """The probes that did not come out as `outcome`."""
+    return {name for name, came in verdicts(out).items() if came != outcome}
+
+
+@pytest.mark.parametrize("protocol", PROTOCOLS)
+def test_the_mock_passes_whole(protocol: str, tmp_path: Path) -> None:
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 0
+    assert but(tmp_path) == set()
+    (run,) = model.read(tmp_path)
+    assert {case.kind for case in run.cases} == {
+        "reachable",
+        "shape",
+        "stream",
+        "tool_calls",
+        "errors",
+        "usage",
+    }
+    assert run.target.key == f"check-{protocol}@unversioned"
+    assert KEY not in run.model_dump_json()
+    assert server.url not in run.model_dump_json()
+
+
+@pytest.mark.parametrize("protocol", PROTOCOLS)
+def test_an_injected_fault_fails_the_check(protocol: str, tmp_path: Path) -> None:
+    # A default fills what a probe's directive leaves out, so every answer is cut short.
+    with mock(defaults={"fault": "truncate"}) as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 1
+    failed = {name for name, came in verdicts(tmp_path).items() if came == "failed"}
+    assert {"completion" if protocol == "openai_chat" else "message", "stream"} <= failed
+
+
+def test_a_server_error_fails_the_check(tmp_path: Path) -> None:
+    with mock(defaults={"fault": "500"}) as server:
+        assert checked(server, "openai_chat", "--out", str(tmp_path)) == 1
+    assert verdicts(tmp_path)["reachable"] == "failed"
+    (run,) = model.read(tmp_path)
+    assert run.cases[0].message == "answers 500, not 200"
+
+
+@pytest.mark.parametrize(
+    ("codec", "protocol", "probe"),
+    [
+        (OpenAIChatCodec, "openai_chat", "completion"),
+        (AnthropicMessagesCodec, "anthropic_messages", "message"),
+    ],
+)
+def test_a_broken_answer_fails_the_probe_that_reads_it(
+    codec: type[Any], protocol: str, probe: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    encode = codec.encode
+
+    def without_an_id(self: Any, plan: Any) -> Any:
+        response = encode(self, plan)
+        body = json.loads(response.body)
+        body.pop("id", None)
+        return dataclasses.replace(response, body=json.dumps(body).encode())
+
+    monkeypatch.setattr(codec, "encode", without_an_id)
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 1
+    assert verdicts(tmp_path)[probe] == "failed"
+    assert verdicts(tmp_path)["stream"] == "passed"
+
+
+@pytest.mark.parametrize(
+    ("codec", "protocol"),
+    [(OpenAIChatCodec, "openai_chat"), (AnthropicMessagesCodec, "anthropic_messages")],
+)
+def test_a_server_that_takes_anything_is_looser_and_does_not_fail(
+    codec: type[Any], protocol: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(codec, "spec_of", lambda self, request: None)
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 0
+    assert verdicts(tmp_path)["unknown_parameter"] == "looser"
+
+
+def test_a_refused_feature_is_unsupported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(self: Any, plan: Any) -> Any:
+        return OpenAIChatCodec().error("context_too_long")
+
+    monkeypatch.setattr(AnthropicMessagesCodec, "encode", refuse)
+    with mock() as server:
+        checked(server, "anthropic_messages", "--out", str(tmp_path))
+    assert verdicts(tmp_path)["tool_use"] == "unsupported"
+    assert verdicts(tmp_path)["message"] == "failed"
+
+
+def test_a_server_that_is_not_there_fails_every_probe(tmp_path: Path) -> None:
+    with mock() as server:
+        pass
+    assert checked(server, "openai_chat", "--out", str(tmp_path), "--timeout", "2") == 1
+    assert but(tmp_path, "failed") == set()
+    (run,) = model.read(tmp_path)
+    assert run.cases[0].message == "no answer: APIConnectionError"
+
+
+@pytest.mark.parametrize("protocol", PROTOCOLS)
+def test_nothing_the_sdk_reads_from_the_environment_is_sent(
+    protocol: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.setenv(name, "of-the-environment")
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "x-private: of-the-environment")
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "x-private: of-the-environment")
+    with mock() as server:
+        checked(server, protocol)
+        entries = server.requests()
+    sent = {name for entry in entries for name in entry["headers"]}
+    assert not sent & {"openai-organization", "openai-project", "x-private"}
+    credential = "authorization" if protocol == "openai_chat" else "x-api-key"
+    assert sent & {"authorization", "x-api-key"} == {credential}
+    assert "of-the-environment" not in json.dumps(entries)
+
+
+def test_the_key_is_read_from_the_variable_named_and_no_other(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(command.KEY)
+    monkeypatch.setenv("OPENAI_API_KEY", "a-vendor-key")
+    with mock() as server:
+        assert checked(server, "openai_chat") == 2
+        assert server.requests() == []
+        assert command.KEY in capsys.readouterr().err
+        assert checked(server, "openai_chat", "--api-key-env", "OPENAI_API_KEY") == 0
+
+
+def test_saved_answers_are_recorded_samples_the_shape_tests_pass_on(tmp_path: Path) -> None:
+    with mock() as server:
+        for protocol in PROTOCOLS:
+            assert checked(server, protocol, "--save", str(tmp_path)) == 0
+    private = corpus.private(tmp_path)
+    assert ("openai_chat", "stream") in private
+    assert ("anthropic_messages", "tool_use") in private
+    written = "".join(path.read_text() for path in tmp_path.glob("*.json"))
+    assert KEY not in written
+    answers = [sample.get("response", sample.get("stream")) for sample in private.values()]
+    assert "Paris" not in json.dumps(answers)
+    files = [str(PACKAGE / "protocols" / name / "tests" / "test_samples.py") for name in PROTOCOLS]
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files],
+        cwd=PACKAGE.parent.parent,
+        env={**os.environ, corpus.ENVIRONMENT: str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stdout[-4000:]
+
+
+def test_an_answer_that_differs_from_a_recorded_sample_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved, out = tmp_path / "saved", tmp_path / "out"
+    with mock() as server:
+        assert checked(server, "openai_chat", "--save", str(saved)) == 0
+        path = saved / "openai_chat.json"
+        document = json.loads(path.read_text())
+        completion = next(s for s in document["samples"] if s["name"] == "completion")
+        completion["response"]["body"]["only_recorded"] = "x"
+        path.write_text(json.dumps(document))
+        capsys.readouterr()
+        options = ("--samples", str(saved), "--out", str(out))
+        assert checked(server, "openai_chat", *options) == 1
+    assert but(out) == {"completion"}
+    said = capsys.readouterr().out
+    assert "$.only_recorded is missing" in said
+    assert "recorded samples" in said
+    # The run may be published: it says that a recording differs, and nothing of what it holds.
+    (run,) = model.read(out)
+    assert "only_recorded" not in run.model_dump_json()
+    assert "recorded" in run.target.about
+
+
+def test_the_site_shows_a_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(OpenAIChatCodec, "spec_of", lambda self, request: None)
+    with mock() as server:
+        checked(server, "openai_chat", "--out", str(tmp_path / "runs"), "--target", "vllm@0.9")
+    site.build(model.read(tmp_path / "runs"), tmp_path / "site")
+    index = (tmp_path / "site" / "index.html").read_text()
+    assert "vllm" in index
+    assert "looser" in index
+    assert (
+        check.Verdict.LOOSER in (tmp_path / "site" / "groups").glob("*.html").__next__().read_text()
+    )
+
+
+def test_without_the_extra_the_command_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "openai", None)
+    with mock() as server:
+        assert checked(server, "openai_chat") == 2
+    assert "pip install 'stuntllm[check]'" in capsys.readouterr().err

@@ -89,10 +89,11 @@ class Outcome(StrEnum):
     check, as a test whose fixture raised. `skipped` is one the suite chose not to run.
     `unsupported` is one the target has no way to run, as a protocol it does not speak: the
     difference matters on a page, where a skip is a choice and a missing protocol is a fact
-    about the target. `not_run` is one the session never got to the end of, as after an
-    interrupt or where the runner stopped at a failure: a fact about the run. It is written
-    down, and not left out, so that no page reads a run that stopped as a suite that is
-    smaller than it is.
+    about the target. `looser` is a case of a provider check whose request the vendor
+    refuses and the target took: not a failure, and a difference its user should see.
+    `not_run` is one the session never got to the end of, as after an interrupt or where the
+    runner stopped at a failure: a fact about the run. It is written down, and not left out,
+    so that no page reads a run that stopped as a suite that is smaller than it is.
     """
 
     PASSED = "passed"
@@ -100,6 +101,7 @@ class Outcome(StrEnum):
     ERRORED = "errored"
     SKIPPED = "skipped"
     UNSUPPORTED = "unsupported"
+    LOOSER = "looser"
     NOT_RUN = "not_run"
 
 

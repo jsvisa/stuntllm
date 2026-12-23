@@ -28,6 +28,13 @@ dependencies = [
   "websockets>=13,<18",
 ]
 
+[project.optional-dependencies]
+# The vendors' SDKs `stuntllm check` sends its probes with; the server needs none of them.
+check = [
+  "anthropic>=2.19,<3",
+  "openai>=3.66,<4",
+]
+
 [project.urls]
 Homepage = "https://github.com/jsvisa/stuntllm"
 Repository = "https://github.com/jsvisa/stuntllm"

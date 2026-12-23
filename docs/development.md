@@ -82,6 +82,8 @@ uv run python -m stuntllm.coverage --observed observed --out coverage.json
 uv run python -m stuntllm.results site runs/ --coverage coverage.json --out site/results
 ```
 
+`stuntllm check --out` writes a run too ([Checking a provider](check.md)).
+
 The results plugin writes one JSON run per pytest session — the target it tested, each
 case's outcome, and why a case did not pass — and the `site` command builds a static site
 from runs:

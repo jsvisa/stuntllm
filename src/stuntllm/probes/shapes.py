@@ -156,7 +156,34 @@ def assert_stream_shape(response: httpx.Response, sample_stream: list[dict[str, 
             assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
             remaining = remaining[index + 1 :]
         return
+    if any(item.get("repeats") for item in sample_stream):
+        _assert_whole_stream(events, sample_stream)
+        return
     tail = events[len(events) - len(sample_stream) :] if len(events) >= len(sample_stream) else []
     _require(len(tail) == len(sample_stream), f"the stream ended with {[e for e, _ in events]}")
     for (_, data), item in zip(tail, sample_stream, strict=True):
         assert_shape(data, item["data"], "the stream's end")
+
+
+def _assert_whole_stream(
+    events: list[tuple[str | None, Any]], sample_stream: list[dict[str, Any]]
+) -> None:
+    """A recorded stream of unnamed events, from its first to its last: an item marked
+    `repeats` stands for one event or more of its shape, since how many the model sends is
+    not the protocol's."""
+    at = 0
+    for item in sample_stream:
+        _require(at < len(events), f"the stream ended before {item['data']!r}")
+        assert_shape(events[at][1], item["data"], f"event {at}")
+        at += 1
+        while item.get("repeats") and at < len(events) and _fits(events[at][1], item["data"]):
+            at += 1
+    _require(at == len(events), f"{len(events) - at} events follow the sample's last")
+
+
+def _fits(mock: object, sample: object) -> bool:
+    try:
+        assert_shape(mock, sample)
+    except ShapeError:
+        return False
+    return True

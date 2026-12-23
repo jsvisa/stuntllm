@@ -43,6 +43,7 @@ SLOWEST = 10
 ORDER = (
     Outcome.FAILED,
     Outcome.ERRORED,
+    Outcome.LOOSER,
     Outcome.UNSUPPORTED,
     Outcome.SKIPPED,
     Outcome.NOT_RUN,
@@ -58,6 +59,7 @@ COUNTED = (
     Outcome.ERRORED,
     Outcome.SKIPPED,
     Outcome.UNSUPPORTED,
+    Outcome.LOOSER,
     Outcome.NOT_RUN,
 )
 """The outcomes as the tables count them, a column each."""
@@ -68,6 +70,7 @@ SAID = {
     Outcome.ERRORED: "errored",
     Outcome.SKIPPED: "skipped",
     Outcome.UNSUPPORTED: "unsupported",
+    Outcome.LOOSER: "looser",
     Outcome.NOT_RUN: "not run",
 }
 """How an outcome is said on a page."""
@@ -78,6 +81,7 @@ MEANS = {
     Outcome.ERRORED: "when it could not reach its check",
     Outcome.SKIPPED: "when the suite chose not to run it",
     Outcome.UNSUPPORTED: "when the target has no way to run it",
+    Outcome.LOOSER: "when the target took what the vendor refuses",
     Outcome.NOT_RUN: "when the session ended before it ran to its end",
 }
 """What an outcome says of a case, for a reader who has none of the format in mind."""
@@ -474,7 +478,7 @@ def _drift(diff: drift.Report, built: datetime) -> str:
         rows = [
             f'<th scope="row" class="case">{esc(f.name)}'
             f'<span class="where">{esc(f.vendor)} {esc(f.operation)}</span></th>'
-            f"<td>{esc(f.kind)}</td><td>{esc(f.known or f.detail)}</td>"
+            f'<td class="kind">{esc(f.kind)}</td><td>{esc(f.known or f.detail)}</td>'
             for f in findings
         ]
         head = HEAD_DRIFT_KNOWN if title == "Known" else HEAD_DRIFT_NEW

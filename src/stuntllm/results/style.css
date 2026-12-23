@@ -16,6 +16,7 @@
   --errored: #bc4c00;
   --skipped: #9a6700;
   --unsupported: #8250df;
+  --looser: #0969da;
   --none: #5e6a75;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -34,6 +35,7 @@
     --errored: #db6d28;
     --skipped: #d29922;
     --unsupported: #a371f7;
+    --looser: #58a6ff;
     --none: #8b949e;
   }
 }
@@ -197,6 +199,8 @@ h2 {
 
 .scroll {
   overflow-x: auto;
+  /* Or the words a screen reader hears, which are positioned, widen the page. */
+  position: relative;
 }
 
 table {
@@ -368,6 +372,10 @@ table.by-target td.o {
   color: var(--skipped);
 }
 
+.o-looser {
+  color: var(--looser);
+}
+
 .o-unsupported {
   color: var(--unsupported);
 }
@@ -403,6 +411,11 @@ table.by-target td.o {
 .g-errored {
   color: color-mix(in oklab, var(--errored) 75%, var(--ink));
   background: color-mix(in oklab, var(--errored) 12%, var(--page));
+}
+
+.g-looser {
+  color: color-mix(in oklab, var(--looser) 75%, var(--ink));
+  background: color-mix(in oklab, var(--looser) 12%, var(--page));
 }
 
 .g-unsupported {
@@ -580,4 +593,8 @@ summary .word {
   .facts dd {
     margin-bottom: 0.6rem;
   }
+}
+
+td.kind {
+  white-space: nowrap;
 }

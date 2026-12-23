@@ -17,7 +17,7 @@ from stuntllm.results.tests import pages, samples
 COLUMNS = ["litellm@1.75.5", "litellm@1.77.4", "stuntllm@0.1.0"]
 """The targets of the cast, in the order the site shows them."""
 
-COUNTS = ["Passed", "Failed", "Errored", "Skipped", "Unsupported", "Not run"]
+COUNTS = ["Passed", "Failed", "Errored", "Skipped", "Unsupported", "Looser", "Not run"]
 """How the tables count a run: a column for each way a case can come out."""
 
 OLD_AT, OWN_AT, NEW_AT = ("2026-12-08 06:06 UTC", "2026-12-11 06:06 UTC", "2026-12-13 12:06 UTC")
@@ -39,8 +39,9 @@ Element = pages.Element
 
 LEGEND = (
     "A case comes out passed when its check held, failed when its check did not hold, errored "
-    "when it could not reach its check, skipped when the suite chose not to run it, or "
-    "unsupported when the target has no way to run it. A case is not run when the session "
+    "when it could not reach its check, skipped when the suite chose not to run it, "
+    "unsupported when the target has no way to run it, or looser when the target took what the "
+    "vendor refuses. A case is not run when the session "
     "ended before it ran to its end. A cell that reads — is a case the target\u2019s run did not "
     "have."
 )
@@ -311,15 +312,15 @@ def test_the_targets_table_counts_how_each_latest_run_came_out(built: Path) -> N
     assert [pages.said(row[0][1]) for row in rows] == ["the LiteLLM proxy"] * 2 + [
         "the mock's own test suite"
     ]
-    assert [said(row)[3:9] for row in rows] == [
-        ["2", "1", "0", "0", "0", "3"],
-        ["1", "1", "0", "0", "1", "0"],
-        ["4", "0", "0", "0", "0", "0"],
+    assert [said(row)[3:10] for row in rows] == [
+        ["2", "1", "0", "0", "0", "0", "3"],
+        ["1", "1", "0", "0", "1", "0", "0"],
+        ["4", "0", "0", "0", "0", "0", "0"],
     ]
-    assert [[cell.get("class") for cell in row[3:9]] for row in rows] == [
-        ["n", "n", "n z", "n z", "n z", "n"],
-        ["n", "n", "n z", "n z", "n", "n z"],
-        ["n", "n z", "n z", "n z", "n z", "n z"],
+    assert [[cell.get("class") for cell in row[3:10]] for row in rows] == [
+        ["n", "n", "n z", "n z", "n z", "n z", "n"],
+        ["n", "n", "n z", "n z", "n", "n z", "n z"],
+        ["n", "n z", "n z", "n z", "n z", "n z", "n z"],
     ]
     assert [pages.said(row[1][0]) for row in rows] == [OLD_AT, NEW_AT, OWN_AT]
     assert [pages.said(flag) for row in rows for flag in flags(row[1])] == ["incomplete"]
@@ -375,10 +376,10 @@ def test_the_history_lists_every_run_kept_the_newest_first(built: Path) -> None:
         f"runs/{samples.OLD}.html",
     ]
     assert [said(row)[1] for row in rows] == ["litellm@1.77.4", "stuntllm@0.1.0", "litellm@1.75.5"]
-    assert [said(row)[3:9] for row in rows] == [
-        ["1", "1", "0", "0", "1", "0"],
-        ["4", "0", "0", "0", "0", "0"],
-        ["2", "1", "0", "0", "0", "3"],
+    assert [said(row)[3:10] for row in rows] == [
+        ["1", "1", "0", "0", "1", "0", "0"],
+        ["4", "0", "0", "0", "0", "0", "0"],
+        ["2", "1", "0", "0", "0", "0", "3"],
     ]
     assert [pages.said(flag) for row in rows for flag in flags(row[0])] == ["incomplete"]
     assert [said(row)[-1] for row in rows] == ["7.2 s", "42.0 s", "9.0 s"]
@@ -713,7 +714,7 @@ def test_a_run_with_no_case_is_a_column_that_says_it_had_none(tmp_path: Path) ->
     ]
     [_, *columns] = table(tmp_path / "with" / "index.html", "targets")
     [column] = [row for row in columns if named(row[0]) == "stuntllm@0.1.0"]
-    assert said(column)[3:9] == ["0"] * 6
+    assert said(column)[3:10] == ["0"] * 7
     assert pages.said(column[1][0]) == "2026-12-12 06:06 UTC"
     [flag] = flags(column[1])
     assert flag.get("title") == "the run did not finish whole: exit status 5"

@@ -31,6 +31,19 @@ jobs:
           uv run --frozen pytest -q
           -p stuntllm.results.pytest_plugin --stuntllm-results results
           -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
+      - name: Check the mock as a provider
+        # The mock and `stuntllm check` agree, and the site shows a column for each protocol.
+        # The key is a placeholder: the mock looks at no credential.
+        env:
+          STUNTLLM_CHECK_API_KEY: stuntllm
+        run: |
+          uv run --frozen stuntllm --port 8931 -q &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:8931/stuntllm/health >/dev/null
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_chat --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol anthropic_messages --base-url http://127.0.0.1:8931 --model claude-sonnet-4-5
+          kill %1
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

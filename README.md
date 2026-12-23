@@ -122,6 +122,11 @@ the shapes are written from each provider's documentation. [Fidelity][fidelity] 
 checked and what to check first. The test results, and the coverage per protocol, are
 published at https://jsvisa.github.io/stuntllm/results/
 
+## Check a provider
+
+`stuntllm check` plays the client instead: it probes a server that says it speaks OpenAI's or
+Anthropic's protocol, and reports what holds. See [Checking a provider][check].
+
 ## Documentation
 
 | Page | What is in it |
@@ -130,6 +135,7 @@ published at https://jsvisa.github.io/stuntllm/results/
 | [Configuration][configuration] | Flags, `STUNTLLM_*` variables, the TOML file. |
 | [Control endpoints][control] | Health, the request log, reset. |
 | [Standing in for a vendor][vendors] | The mock under real traffic, with no test driving it. |
+| [Checking a provider][check] | `stuntllm check`, its report, and recorded samples. |
 | [Protocols and routes][protocols] | Every route, per-provider behaviour, jobs, Realtime. |
 | [Fidelity][fidelity] | The vendor's spec on the wire; what is verified and what is not. |
 | [Development][development] | Tests, the LiteLLM matrix, the results site, Docker, releasing. |
@@ -144,6 +150,7 @@ Apache-2.0. See `LICENSE`.
 [control]: https://github.com/jsvisa/stuntllm/blob/main/docs/control.md
 [vendors]: https://github.com/jsvisa/stuntllm/blob/main/docs/vendors.md
 [protocols]: https://github.com/jsvisa/stuntllm/blob/main/docs/protocols.md
+[check]: https://github.com/jsvisa/stuntllm/blob/main/docs/check.md
 [fidelity]: https://github.com/jsvisa/stuntllm/blob/main/docs/fidelity.md
 [development]: https://github.com/jsvisa/stuntllm/blob/main/docs/development.md
 [design]: https://github.com/jsvisa/stuntllm/blob/main/docs/design.md

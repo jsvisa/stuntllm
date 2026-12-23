@@ -47,14 +47,23 @@ class Probe:
 
     A server takes no directive, so a probe asks for a kind of answer in the request itself and
     checks the shape, never the words. `directive` is what makes the mock answer that kind.
+
+    `route` is the path as the mock serves it and `request` the body without its `model`. The
+    name is that of the documented sample the probe asks for, where there is one, so that an
+    answer saved under it replaces that sample.
     """
 
     name: str
     protocol: str
     level: Level
+    route: str
     request: Mapping[str, Any]
     must: tuple[Expectation, ...]
     notes: tuple[Expectation, ...] = ()
     directive: Mapping[str, Any] = field(default_factory=dict)
     refused_by_vendor: bool = False
     """The vendor refuses this request, so a server that takes it is `looser`."""
+    wrong_key: bool = False
+    """Sent with a key that is not the server's; the vendor refuses it."""
+    optional: bool = False
+    """A feature a server may not have: refusing the request reads as `unsupported`."""
