@@ -123,7 +123,7 @@ class _Model(BaseModel):
 
 
 class Target(_Model):
-    """What a run tested: a gateway at one version, or the mock itself.
+    """What a run tested: a gateway, a client or a check at one version, or the mock itself.
 
     A column of the site is a target at a version, and the latest run of it is what the column
     shows. `about` is one line on what the target is, printed under the column's name.

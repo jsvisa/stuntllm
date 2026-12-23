@@ -90,9 +90,10 @@ SITE = "stuntllm test results"
 """What every page is titled after, and what its top line says: the site's own name."""
 
 INTRO = (
-    "<p>Each column is a <strong>target</strong>: an LLM gateway tested against the mock, at one "
-    "version, or the mock itself, whose cases say how it behaves and nothing about a gateway. A "
-    "cell is how the target\u2019s <em>latest run</em> came out; the runs before it are in the "
+    "<p>Each column is a <strong>target</strong> at one version: an LLM gateway, a client SDK "
+    "or a coding agent tested against the mock, a <code>stuntllm check</code> of one of its "
+    "protocols, or the mock itself, whose cases say how it behaves and nothing about a gateway. "
+    "A cell is how the target\u2019s <em>latest run</em> came out; the runs before it are in the "
     "history at the bottom of the page.</p>"
     "<p>A <strong>pass</strong> means that, against the mock\u2019s scripted answers, the target "
     "did what its case asked. No case talks to a real provider, so a pass is a statement about "
