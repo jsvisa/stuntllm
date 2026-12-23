@@ -59,3 +59,27 @@ def test_what_is_vertex_ais_alone(extra: dict[str, Any]) -> None:
 def test_what_is_the_gemini_apis_alone(extra: dict[str, Any]) -> None:
     assert validate({**HELLO, **extra}) == []
     assert validate_vertex({**HELLO, **extra})
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"topK": 40.0},
+        {"maxOutputTokens": "100", "candidateCount": 1.0, "seed": "7", "logprobs": 2.0},
+        {"temperature": "0.5", "topP": "1", "thinkingConfig": {"thinkingBudget": "-1"}},
+    ],
+)
+def test_proto3_json_writes_a_number_three_ways(config: dict[str, Any]) -> None:
+    body = {**HELLO, "generationConfig": config}
+    assert validate(body) == []
+    assert validate_vertex(body) == []
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{"maxOutputTokens": 1.5}, {"maxOutputTokens": "many"}, {"temperature": "3"}, {"seed": True}],
+)
+def test_what_is_still_not_that_number(config: dict[str, Any]) -> None:
+    body = {**HELLO, "generationConfig": config}
+    assert validate(body)
+    assert validate_vertex(body)

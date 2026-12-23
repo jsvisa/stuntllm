@@ -17,12 +17,16 @@ they describe a request, and refuse with `invalid_request` when the list is not 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from dataclasses import field as dc_field
 from typing import Any
 
 JSON_TYPES = (str, int, float, bool, dict, list, type(None))
 """Every type a decoded JSON value can have."""
+
+_NUMERAL = re.compile(r"-?\d+(\.\d+)?([eE][+-]?\d+)?")
+"""A string that holds a JSON number."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +88,9 @@ class Node:
     pydantic layer reports; the default is the JSON-path-like `$.messages[0].role` that
     Bedrock's wordings quote."""
 
+    quoted: bool = False
+    """For a number: a string holding it is taken too, as proto3 JSON takes `"100"`."""
+
     def at(self, where: str) -> Node:
         """The same schema, standing at another path."""
         return Node(
@@ -103,6 +110,7 @@ class Node:
             missing=self.missing,
             where=where,
             loc=self.loc,
+            quoted=self.quoted,
         )
 
     def _dot(self, part: str) -> str:
@@ -136,6 +144,7 @@ class Node:
             missing=self.missing,
             where=self.where,
             loc=loc,
+            quoted=self.quoted,
         )
 
     def check(self, value: Any) -> list[str]:
@@ -146,6 +155,7 @@ class Node:
             return self._discriminated(value)
         if value is None:
             return [] if type(None) in self.kinds else [f"{self.where}: must not be null"]
+        value = self._as_number(value)
         wrong_kind = not isinstance(value, self.kinds) or (
             isinstance(value, bool) and bool not in self.kinds
         )
@@ -167,6 +177,16 @@ class Node:
         if (self.fields or self.additional is not None) and isinstance(value, dict):
             problems.extend(self._object_problems(value))
         return problems
+
+    def _as_number(self, value: Any) -> Any:
+        """The number a value stands for here: a whole float where an int is declared, which
+        SDKs that hold every number as a float send, and, where `quoted`, a numeric string.
+        Anything else is returned as it is."""
+        if self.quoted and isinstance(value, str) and _NUMERAL.fullmatch(value):
+            value = float(value)
+        if self.kinds == (int,) and isinstance(value, float) and value.is_integer():
+            return int(value)
+        return value
 
     def _type_message(self, value: Any) -> str:
         """What the vendor says when the value's type is not one the field takes."""
@@ -234,8 +254,13 @@ def number(*, minimum: float | None = None, maximum: float | None = None) -> Nod
 
 
 def integer(*, minimum: float | None = None, maximum: float | None = None) -> Node:
-    """A JSON number that must be whole: `2` yes, `2.5` no, `true` never."""
+    """A JSON number that must be whole: `2` and `2.0` yes, `2.5` no, `true` never."""
     return Node(kinds=(int,), minimum=minimum, maximum=maximum)
+
+
+def quoted(node: Node) -> Node:
+    """The number node, taking its value in a string too."""
+    return replace(node, quoted=True)
 
 
 def boolean() -> Node:

@@ -49,6 +49,16 @@ def test_text(gemini_client: Any) -> None:
     assert response.response_id
 
 
+def test_the_sampling_settings_as_the_sdk_writes_them(gemini_client: Any) -> None:
+    """The SDK holds `top_k` as a float, so `40` travels as `40.0`."""
+    response = gemini_client.models.generate_content(
+        model=MODEL,
+        contents=ask(),
+        config=types.GenerateContentConfig(top_k=40, top_p=0.9, max_output_tokens=100, seed=1),
+    )
+    assert response.text == "ok"
+
+
 def test_every_usage_field(gemini_client: Any) -> None:
     response = generate(
         gemini_client, input=1000, output=200, cache_read=300, reasoning=40, image_tokens=100

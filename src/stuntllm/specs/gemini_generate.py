@@ -27,12 +27,23 @@ from stuntllm.specs import (
     integer,
     mapping,
     number,
+    quoted,
     string,
 )
 
 UNKNOWN = 'Invalid JSON payload received. Unknown name "{name}": Cannot find field'
 MISSING = 'Invalid JSON payload received. Missing required field "{name}".'
 """Proto3 JSON's wordings: the parser names the name it could not bind."""
+
+
+def _number(*, minimum: float | None = None, maximum: float | None = None) -> Node:
+    """A proto float or double: proto3 JSON takes it in a string too."""
+    return quoted(number(minimum=minimum, maximum=maximum))
+
+
+def _integer(*, minimum: float | None = None) -> Node:
+    """A proto int: `40`, `40.0` and `"40"`."""
+    return quoted(integer(minimum=minimum))
 
 
 def _both(camel: str) -> dict[str, str]:
@@ -109,7 +120,7 @@ def _content(vertex: bool) -> Node:
 def _thinking_config() -> Node:
     """`thinkingConfig`: how much a thinking model may think, and whether to show it."""
     return _record(
-        thinkingBudget=integer(minimum=-1),
+        thinkingBudget=_integer(minimum=-1),
         includeThoughts=boolean(),
         thinkingLevel=string(),
     )
@@ -118,21 +129,21 @@ def _thinking_config() -> Node:
 def _generation_config(vertex: bool) -> Node:
     """`generationConfig`: how the answer is sampled and shaped."""
     either_api = {
-        "temperature": number(minimum=0, maximum=2),
-        "topP": number(minimum=0, maximum=1),
+        "temperature": _number(minimum=0, maximum=2),
+        "topP": _number(minimum=0, maximum=1),
         # An integer to the Gemini API, a float to Vertex AI.
-        "topK": number() if vertex else integer(),
-        "candidateCount": integer(minimum=1),
-        "maxOutputTokens": integer(),
+        "topK": _number() if vertex else _integer(),
+        "candidateCount": _integer(minimum=1),
+        "maxOutputTokens": _integer(),
         "stopSequences": array(string()),
         "responseMimeType": string(),
         "responseSchema": anything(),
         "responseJsonSchema": anything(),
-        "seed": integer(),
+        "seed": _integer(),
         "responseLogprobs": boolean(),
-        "logprobs": integer(),
-        "presencePenalty": number(minimum=-2, maximum=2),
-        "frequencyPenalty": number(minimum=-2, maximum=2),
+        "logprobs": _integer(),
+        "presencePenalty": _number(minimum=-2, maximum=2),
+        "frequencyPenalty": _number(minimum=-2, maximum=2),
         "thinkingConfig": _thinking_config(),
         "responseModalities": array(string()),
         "speechConfig": anything(),

@@ -225,3 +225,12 @@ def test_bedrock_names_the_s3_owner_and_the_stream_alone_takes_its_processing_mo
     guarded = {**body(uri="s3://b/k"), "guardrailConfig": {"streamProcessingMode": "async"}}
     assert validate_converse_stream(guarded) == []
     assert validate_converse(guarded) != []
+
+
+def test_a_whole_float_is_an_int_but_a_string_is_not() -> None:
+    """SDKs that hold every number as a float write `100.0`. Only Google's proto3 JSON is
+    known to take a number in a string."""
+    assert integer().check(100.0) == []
+    assert integer(minimum=16).check(2.0) == ["$: 2 is below the minimum of 16"]
+    assert integer().check("100") == ["$: expected int, got str"]
+    assert integer().check(float("inf")) == ["$: expected int, got float"]
