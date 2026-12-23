@@ -277,6 +277,7 @@ A *fault* is what happens to the connection or the stream instead.
 | --- | --- |
 | `slow` | `delay_ms` before the first byte, then a normal answer. |
 | `cut` | A stream that stops after a few events with no usage and no end event; a body that stops mid-way. |
+| `truncate` | What `cut` sends, in a response that ends normally: a stream with no usage and no end event whose HTTP body is complete, or half a body with its own `content-length`. Only the content tells the client that something is missing. |
 | `midstream` | A stream that turns into the provider's own in-stream error after a few events; a 500 when the request does not stream. |
 | `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. |
 | `reset` | The connection is reset before anything is answered. |
@@ -880,7 +881,7 @@ Once a batch has ended, each of its requests is answered the way the API it name
 it, and the results are the provider's: OpenAI writes an output file and an error file, which
 `GET /v1/files/{file_id}/content` serves, and OpenAI's completed batch shows a `usage` that is
 the sum of what its lines' answers counted; Anthropic streams `results` as JSONL. A line whose
-directive names a timing or a connection fault (`slow`, `cut`, `hang`, `reset`) gets its answer
+directive names a timing or a connection fault (`slow`, `cut`, `truncate`, `hang`, `reset`) gets its answer
 anyway, with the rest of its directive: a batch has no connection to break. `content_filter` is
 a success too, with the stop reason the API gives it.
 
@@ -950,6 +951,7 @@ The faults read as the Realtime API reads them:
 | An error (`429`, `server_error`, ...) | One `error` event: `type` `invalid_request_error` for the 4xx kinds and `server_error` for the rest, with the provider's own text. The conversation goes on. |
 | `content_filter` | A `response.done` whose status is `incomplete`, with no output. |
 | `cut` | The socket is closed in the middle of the answer: no `response.done`. |
+| `truncate` | The events up to the cut and no `response.done`. The socket stays. |
 | `hang` | Nothing, then the socket is closed after `delay_ms`. |
 | `reset` | The socket is closed before anything is answered. |
 | `midstream` | The events up to the cut, then an `error` event with `type` `server_error`. The socket stays. |

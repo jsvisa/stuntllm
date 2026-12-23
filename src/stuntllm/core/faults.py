@@ -3,7 +3,7 @@
 An *error* is an HTTP response in the provider's own format. Every codec gives the same
 `ErrorKind` its own status, body and headers. A *fault* is what happens to the connection or
 the stream instead of a complete answer: it is late, cut, replaced by the provider's in-stream
-error, never sent, or reset.
+error, truncated behind an orderly end, never sent, or reset.
 
 `answer()` sends one plan over a connection and applies the plan's fault on the way. It knows
 no protocol (the encoder belongs to the codec) and no server (the connection is implemented
@@ -54,6 +54,9 @@ class FaultKind(StrEnum):
     """Slow first byte: wait, then answer normally."""
     CUT = "cut"
     """A stream that stops after a few events, a body that stops mid-way."""
+    TRUNCATE = "truncate"
+    """What `cut` delivers, in a response that ends normally: nothing on the wire says that
+    the rest is missing."""
     MIDSTREAM = "midstream"
     """A stream that turns into the provider's in-stream error after a few events."""
     HANG = "hang"
@@ -90,6 +93,7 @@ DEFAULT_DELAY_MS: dict[FaultKind, int] = {
     FaultKind.SLOW: 1000,
     FaultKind.HANG: 30_000,
     FaultKind.CUT: 0,
+    FaultKind.TRUNCATE: 0,
     FaultKind.MIDSTREAM: 0,
     FaultKind.RESET: 0,
 }
@@ -223,6 +227,10 @@ async def answer(
         return response.status
     if not plan.request.stream:
         response = encoder.encode(plan)
+        if fault is not None and fault.kind is FaultKind.TRUNCATE:
+            # Before the headers are made: the length declared is that of the half sent.
+            half = response.body[: len(response.body) // 2]
+            response = response.model_copy(update={"body": half})
         # The declared length is the whole body, so a cut leaves the client short of it.
         await connection.start(response.status, _headers(response, plan, limit_headers))
         if fault is not None and fault.kind is FaultKind.CUT:
@@ -234,7 +242,7 @@ async def answer(
         return response.status
     events = [event async for event in encoder.stream(plan)]
     kind = fault.kind if fault is not None else None
-    if kind is FaultKind.CUT:
+    if kind in (FaultKind.CUT, FaultKind.TRUNCATE):
         events = events[: cut_point(len(events))]
     elif kind is FaultKind.MIDSTREAM:
         kept = events[: cut_point(len(events))]
