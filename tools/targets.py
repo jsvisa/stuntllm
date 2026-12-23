@@ -52,6 +52,8 @@ def cases(*groups: str, names: tuple[str, ...] = FIVE) -> tuple[tuple[str, str],
 
 
 NODE = ("node", "main.ts")
+GO = ("./target.bin",)
+GO_BUILD = ("go", "build", "-o", "target.bin", ".")
 
 PROGRAMS = {
     "openai-node": Program(
@@ -65,6 +67,10 @@ PROGRAMS = {
         "the Vercel AI SDK",
         NODE,
         cases("openai_chat", "openai_responses", "anthropic_messages"),
+    ),
+    "openai-go": Program("openai-go", "OpenAI's Go SDK", GO, cases("openai_chat"), GO_BUILD),
+    "anthropic-go": Program(
+        "anthropic-go", "Anthropic's Go SDK", GO, cases("anthropic_messages"), GO_BUILD
     ),
 }
 

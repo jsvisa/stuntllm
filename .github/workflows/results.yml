@@ -113,6 +113,8 @@ jobs:
           - { target: openai-node, language: node }
           - { target: anthropic-node, language: node }
           - { target: ai-sdk, language: node }
+          - { target: openai-go, language: go }
+          - { target: anthropic-go, language: go }
           - { target: langchain, language: python }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,6 +128,16 @@ jobs:
         if: matrix.language == 'node'
         working-directory: targets/${{ matrix.target }}
         run: npm ci --no-audit --no-fund
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: targets/${{ matrix.target }}/go.mod
+          cache-dependency-path: targets/${{ matrix.target }}/go.sum
+      - name: Fetch and build the client
+        # The runner builds again inside the namespace, from what this leaves in the caches.
+        if: matrix.language == 'go'
+        working-directory: targets/${{ matrix.target }}
+        run: go build -o target.bin .
       - name: Run the target, confined to the mock
         if: matrix.language != 'python'
         run: >-
