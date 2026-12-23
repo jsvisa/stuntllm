@@ -49,6 +49,7 @@ def test_what_is_refused(body: dict[str, Any], said: str) -> None:
     "body",
     [
         {"model": "m", "input": "hi"},
+        {"model": "m", "input": "hi", "client_metadata": {"session_id": "s"}},
         {"prompt": {"id": "pmpt_1"}},
         {"model": "m", "input": [{"role": "user", "content": [{"type": "input_text"}]}]},
         {"model": "m", "input": [CALL, OUTPUT, {"type": "reasoning", "summary": []}]},

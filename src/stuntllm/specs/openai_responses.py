@@ -160,6 +160,8 @@ REQUEST = _record(
         "background_options": anything(),
         "storage_routing": anything(),
         "image": anything(),
+        # Sent by OpenAI's Codex CLI to the API, and not in the OpenAPI file.
+        "client_metadata": nullable(mapping({}, additional=string())),
     }
 ).at("")
 """The Create response request. No field is required: a stored prompt may stand for the model

@@ -148,3 +148,10 @@ kind = "event-vendor-only"
 operation = "ConverseStream"
 name = "modelStreamErrorException"
 reason = 'no directive raises a model stream error'
+
+[[finding]]
+vendor = "openai"
+kind = "vendor-lacks"
+operation = "/v1/responses"
+name = "client_metadata"
+reason = "OpenAI's Codex CLI sends it to the API; the OpenAPI file does not name it"
