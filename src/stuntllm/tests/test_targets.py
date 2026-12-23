@@ -75,8 +75,9 @@ STAND_INS = {
     # sudo-rs: it ignores -E and hands over an environment of its own.
     "sudo": 'exec /usr/bin/env -i PATH="$STAND_INS:/usr/bin:/bin" HOME=/root '
     'SUDO_UID=1000 SUDO_GID=1000 "$@"',
-    "unshare": 'shift\nexec "$@"',
+    "unshare": 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
     "ip": "exit 0",
+    "mount": 'echo "$@" >> "$STAND_INS/mounted"',
     "setpriv": 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
 }
 
@@ -87,7 +88,7 @@ def test_confine_hands_over_what_sudo_drops(tmp_path: Path) -> None:
     for name, script in STAND_INS.items():
         stand_in = tmp_path / name
         # sudo's own stand-in is told where the others are, since it forgets PATH.
-        stand_in.write_text(f"#!/bin/sh\nSTAND_INS='{tmp_path}'\n{script}\n")
+        stand_in.write_text(f"#!/bin/sh\nSTAND_INS='{tmp_path}'\nexport STAND_INS\n{script}\n")
         stand_in.chmod(0o755)
     given = {
         "HOME": "/home/a runner",
@@ -111,3 +112,38 @@ def test_confine_hands_over_what_sudo_drops(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS's")
 def test_the_sandbox_refuses_the_way_out() -> None:
     guard.verify(guard.command(9))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS's")
+@pytest.mark.parametrize("name", [".claude/settings.json", ".codex/made", ".claude.json"])
+def test_the_sandbox_keeps_a_config_home_from_being_written(name: str, tmp_path: Path) -> None:
+    home = tmp_path.resolve() / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".codex").mkdir()
+    written = home / name
+    wrote = subprocess.run(
+        [*guard.command(9, home), "/usr/bin/touch", str(written)], capture_output=True, check=False
+    )
+    assert wrote.returncode != 0
+    assert not written.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="confine.sh is a POSIX shell script")
+def test_confine_covers_what_the_sandbox_hides(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    covered = [name for name in guard.HIDDEN if not name.startswith("Library/")]
+    for name in covered:
+        (home / name).mkdir()
+    for name, script in STAND_INS.items():
+        stand_in = tmp_path / name
+        stand_in.write_text(f"#!/bin/sh\nSTAND_INS='{tmp_path}'\nexport STAND_INS\n{script}\n")
+        stand_in.chmod(0o755)
+    confine = Path(__file__).parents[3] / "tools" / "confine.sh"
+    subprocess.run(
+        [str(confine), "true"],
+        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "HOME": str(home)},
+        check=True,
+    )
+    mounted = (tmp_path / "mounted").read_text().splitlines()
+    assert [line.rpartition(f"{home}/")[2] for line in mounted] == covered

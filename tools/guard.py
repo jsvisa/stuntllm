@@ -5,9 +5,10 @@ does not read is enough for a request to leave the machine. So a client is run o
 kernel stops it:
 
 - on macOS, under `sandbox-exec`: one loopback port is reachable, and the real configuration
-  directories, the keychain and other credential files cannot be read;
+  directories, the keychain and other credential files cannot be read or written;
 - on Linux, in a network namespace that has a loopback interface and nothing else, which the
-  caller makes (`unshare --net`, see `.github/workflows/results.yml`).
+  caller makes, with the same directories and files covered where they exist
+  (`tools/confine.sh`).
 
 `verify` tries to get out before any client runs, and refuses to go on when it can.
 """
@@ -30,13 +31,13 @@ HIDDEN = (
     ".npmrc",
     "Library/Keychains",
 )
-"""Under the real home directory: what a sandboxed client cannot read."""
+"""Under the real home directory: what a confined client can neither read nor write."""
 
 PROFILE = """(version 1)
 (allow default)
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:{port}"))
-(deny file-read* {hidden} (subpath "/Library/Application Support/ClaudeCode"))
+(deny file-read* file-write* {hidden} (subpath "/Library/Application Support/ClaudeCode"))
 (deny mach-lookup
   (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
 """
@@ -64,7 +65,10 @@ def command(port: int, home: Path | None = None) -> list[str]:
     if sys.platform != "darwin":
         return []
     real = home or Path.home()
-    hidden = " ".join(f'(subpath "{real / name}")' for name in HIDDEN)
+    # The sandbox judges a resolved path, so a symlinked home or directory is named both ways.
+    paths = [real / name for name in HIDDEN]
+    paths = list(dict.fromkeys([*paths, *(path.resolve() for path in paths)]))
+    hidden = " ".join(f'(subpath "{path}")' for path in paths)
     with tempfile.NamedTemporaryFile("w", suffix=".sb", delete=False) as profile:
         profile.write(PROFILE.format(port=port, hidden=hidden))
     return ["/usr/bin/sandbox-exec", "-f", profile.name]

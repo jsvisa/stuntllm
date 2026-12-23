@@ -82,9 +82,11 @@ mock's request log holds the case's request.
 
 The programs are run where they can reach the mock and nothing else (`tools/guard.py`): a
 client on a developer's machine may hold that developer's login. On macOS the runner does it
-with `sandbox-exec`, which also hides the client configuration directories and the keychain.
-On Linux, run the runner through `tools/confine.sh`, which needs passwordless sudo; without
-it the runner refuses to start the client. There is no guard for Windows. The `results`
+with `sandbox-exec`, which also keeps the client from reading or writing the client
+configuration directories and the keychain. On Linux, run the runner through
+`tools/confine.sh`, which needs passwordless sudo and covers the same directories where they
+exist; without it the runner refuses to start the client. It guards against a client that
+strays, not one that means to: on Linux the client keeps the caller's sudo. There is no guard for Windows. The `results`
 workflow runs each target in a job of its own.
 
 ## The proxy harness
