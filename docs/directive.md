@@ -1,0 +1,112 @@
+# The directive
+
+## Where a directive travels
+
+A directive reaches the server on one of three channels. The first one that has a directive
+wins.
+
+1. **A marker in the request body**: `[[stuntllm:{...}]]` in the last user turn, or else in
+   the request's `metadata`. The last marker in the first of those places that has one wins.
+   Where earlier turns may keep old markers, the last user turn is the one place a test
+   controls turn by turn.
+2. **The URL**: a path segment `stuntllm=<directive>` in the prefix in front of the route, or
+   the query parameter `stuntllm=<directive>`. They merge, and a later value wins per key.
+3. **The header** `x-stuntllm: <directive>`.
+
+Outside a marker, a directive may also be written as a `key=value` list, which fits a path or
+a header:
+
+```text
+http://127.0.0.1:8000/dep-a/stuntllm=input=10;fault=500/v1/chat/completions
+http://127.0.0.1:8000/v1/chat/completions?stuntllm=input%3D10
+x-stuntllm: input=10, output=20
+```
+
+A value that starts with `[`, `{` or `"` is JSON, so a tool call is
+`tool_calls=[{"name":"f","input":{"x":1}}]`.
+
+A directive that cannot be read is a 400 in the provider's own error format, and its message
+names the key and the channel.
+
+Outside the request there is one more place: the `[defaults]` table of a
+[configuration file](configuration.md#a-configuration-file). It holds keys that every request gets wherever
+its own directive lacks them, on any of the three channels.
+
+## Keys
+
+Every key is optional. An unknown key is an error, so a typo never passes silently.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `input`, `output` | `10`, `5` | Input and output token counts. |
+| `cache_read`, `cache_write` | `0`, `0` | Tokens the provider's prompt cache read and wrote. |
+| `reasoning` | `0` | Output tokens that were reasoning. |
+| `cache` | – | `"auto"`: count the input side from the prompt instead, the way the provider's prompt cache would. |
+| `text` | `"ok"` | The reply's text. `""` leaves it out. |
+| `thinking` | – | The reply's reasoning text. Anthropic answers it only when the request enabled thinking; Responses puts it in the reasoning summary only when the request asked for one; Chat Completions reports no reasoning text. |
+| `tool_calls` | `[]` | `[{"name": "get_weather", "input": {"city": "Paris"}}]`: the calls the reply makes, with arguments split across the chunks of a stream. |
+| `iterations` | `[]` | Anthropic's inner inferences of a multi-inference answer; the reply's own usage is then the sum of the `message` ones. |
+| `fault` | – | An error or a fault, see below. |
+| `retry_after` | `1` | The seconds a 429 sends in `retry-after`. |
+| `delay_ms` | `1000` for `slow`, `30000` for `hang` | How long a fault waits. |
+| `fail_on` | every label | The labels a fault applies to. |
+| `fail_times` | every request | How many requests the fault applies to; a retry can then succeed. |
+| `blocks` | `[]` | The reply's blocks in the order the test lists them, instead of `text`, `thinking` and `tool_calls`: `[{"type": "text", "text": "Let me look."}, {"type": "tool_call", "name": "get_weather", "input": {"city": "Paris"}}, {"type": "image"}]`. A kind follows the rule of the key it replaces; `image` is sent only where the answer can carry a picture (Gemini, Vertex AI). |
+| `images` | `0` | Images billed without counting tokens. An image answer carries as many as the request asks for, else as many as this sets, else one. |
+| `image_tokens` | `0` | The part of `input` that was a picture, where the provider reports it apart. It cannot exceed `input`. |
+| `seconds` | `0` | Seconds billed without counting tokens. A transcription's `duration` and usage say them: `0` means the length the mock reads from the uploaded sound (a WAV header, or raw PCM); any other file reads as `0`. A video is logged with them and no tokens: `0` means the duration the video was asked for. See [Usage in seconds](protocols.md#usage-in-seconds). |
+| `characters` | `0` | Characters billed: the `billableCharacterCount` of Vertex AI's `predict`. `0` means the mock counts the characters it was given. |
+| `search_units` | `0` | The search units a rerank is billed in. `0` means one per 100 documents. |
+| `decision` | – | What a decision model answers, see [Decision models](protocols.md#decision-models-system-one-and-jev): `{"probabilities": {"advantage": 0.8}}`, `{"choice": "no_advantage"}`, `{"noul": 0.2}`, `{"questions": {"route": {…}}}`. |
+| `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
+| `tag` | `""` | Any label the request log keeps with the request. |
+| `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](protocols.md#jobs-batches-files-video-and-asynchronous-calls). |
+| `polls`, `pending_ms` | `0`, `0`; `1` poll for `pending` with a time alone | How many status requests find the job still in progress, and for how long at least. `pending` with neither holds the job until a later directive gives it another course. |
+| `job_error` | the mock's own text | What a failed job says. |
+
+With `cache: "auto"`, the request's prompt is counted one token per 4 bytes of its canonical
+JSON, so every count is reproducible. OpenAI's formats report the longest prefix shared with
+an earlier request to the same label as cached, in steps of 128 tokens from 1024. Anthropic's
+formats write only at the `cache_control` (or `cachePoint`) breakpoints the request carries and
+read them back on later turns. The cache is kept per label, and a request that gets an error
+is not cached.
+
+## Faults
+
+An *error* is an HTTP response in the provider's own format, with the provider's own status.
+
+| `fault` | What the client gets |
+| --- | --- |
+| `rate_limit` (also `429`) | 429 with `retry-after`. |
+| `server_error` (also `500`, or any other `5xx`) | That status. |
+| `overloaded` (also `529`) | Anthropic's 529 `overloaded_error`; 503 on the other protocols. |
+| `context_too_long` | 400: the prompt exceeds the model's context window. |
+| `unauthorized` | 401, or Bedrock's 403. |
+| `content_filter` | A 200 whose stop reason says the answer was filtered: `refusal` for Anthropic, `content_filter` for OpenAI Chat, an incomplete response for Responses, `content_filtered` for Converse. |
+
+A *fault* is what happens to the connection or the stream instead.
+
+| `fault` | What the client gets |
+| --- | --- |
+| `slow` | `delay_ms` before the first byte, then a normal answer. |
+| `cut` | A stream that stops after a few events with no usage and no end event; a body that stops mid-way. |
+| `truncate` | What `cut` sends, in a response that ends normally: a stream with no usage and no end event whose HTTP body is complete, or half a body with its own `content-length`. Only the content tells the client that something is missing. |
+| `midstream` | A stream that turns into the provider's own in-stream error after a few events; a 500 when the request does not stream. |
+| `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. |
+| `reset` | The connection is reset before anything is answered. |
+
+`fail_times` and `fail_on` apply to both. A request that is outside `fail_on` neither fails
+nor spends one of `fail_times`.
+
+## The label
+
+Any path prefix in front of a provider route still matches that route, and the prefix is
+recorded as the request's label. That is how a test tells deployments apart when a gateway
+has several pointing at the same mock:
+
+```text
+http://127.0.0.1:8000/gw-1/dep-a/v1/messages        label: gw-1/dep-a
+http://127.0.0.1:8000/gw-1/dep-a/v1/chat/completions label: gw-1/dep-a
+```
+
+A `stuntllm=...` segment in the prefix carries a directive and is not part of the label.

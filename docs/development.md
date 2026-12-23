@@ -1,0 +1,150 @@
+# Development
+
+```sh
+uv sync
+uv run pytest                  # unit, shape and SDK conformance tests
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                    # strict, over the package
+```
+
+The LiteLLM compatibility suite (`src/stuntllm/tests/test_litellm_*.py`) needs LiteLLM
+itself, which the default sync does not install:
+
+```sh
+uv sync --group litellm
+uv run pytest src/stuntllm/tests/test_litellm_openai.py    # the gateway on the mock
+```
+
+These tests drive LiteLLM's completion API against the mock and pin, per provider, what the
+gateway sends upstream — read back from the request log — and what it hands the client. Each
+pin was observed on the LiteLLM version named in the module's docstring; a test that fails
+after an upgrade says the gateway changed, and its comment says which side of the change is
+which. The tests skip when LiteLLM is not installed.
+
+A group of pins holds the gateway's parameter judgment: which parameters it refuses per
+provider, which an allow-list (`allowed_openai_params`) or a cost-map capability flag
+(`supports_reasoning`, `supports_adaptive_thinking`) opens, and which
+`additional_drop_params` keeps behind — including the asymmetries: a parameter refused on
+one route and silently dropped on another, and the native Messages route stripping
+adaptive `thinking` and `output_config.effort` without a word for a model the cost map
+does not vouch for, where the Chat Completions route refuses them. The Vertex pins run
+offline: the adapter's google-auth refresh is stood in for at its own seam, and the
+credentials' `token_uri` points at the mock, so a version that starts refreshing for real
+fails in the test rather than reaching the network.
+
+## The LiteLLM version matrix
+
+The same suite, run once per LiteLLM release, is the compatibility matrix: every pin is a
+row, every version a column, and the results site lays the columns side by side.
+
+```sh
+uv run python tools/litellm_matrix.py versions              # the selection, printed
+uv run python tools/litellm_matrix.py run --out runs --site site
+```
+
+The selection is the LTS line (1.108, LiteLLM's pilot of 2026-11) plus the newest stable
+lines of LiteLLM's support window, each at its newest patch; `--versions` names the whole
+list instead, and `--extra` adds a version outside both. Each version runs under its own
+`uv run --with litellm==VERSION`, so nothing of the checkout's environment leaks into a
+run, and the run is named `--stuntllm-target litellm@VERSION` for the site. The `results`
+workflow runs the matrix on every push, pull request and nightly, and the site's history
+keeps one run per version per day.
+
+## The proxy harness
+
+`src/stuntllm/tests/test_litellm_proxy.py` pins what `litellm.completion()` never runs:
+the proxy process's config parsing, callback registry, auth layer, router, and `/v1`
+routes — the layers a gateway's own hooks live on. The harness
+(`src/stuntllm/tests/proxy_harness.py`) stands a real `litellm[proxy]` process up beside
+the mock the suite already uses: the version under test gets its own uv venv
+(`.proxy-venv/`, built once and reused), the config is written from the test's dict, and
+the deployments' `api_base` points at the mock in this process. The pins read the proxy's
+HTTP answers on one side and the mock's request log on the other, and they include the
+behavior a gateway hook exists to change — a fully blocked group's 403, a callback
+mounted from the config running before the request leaves.
+
+The tests never leave the machine: the test suite makes `socket` refuse anything that is not
+loopback, and the SDK clients point at the server running in the test process with a
+placeholder key.
+
+## The results site
+
+The site also has a page of **coverage**: per protocol and operation, what the mock serves,
+whether a request is held to the vendor's schema, which official SDK's conformance test parsed
+an answer of it, which targets' tests reached it, and how many of the protocol's samples are
+pinned (a count only). The table is generated from the registry and from what a test run saw,
+and `data/coverage.json` beside the page is the same as JSON:
+
+```sh
+uv run pytest -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
+uv run python -m stuntllm.coverage --observed observed --out coverage.json
+uv run python -m stuntllm.results site runs/ --coverage coverage.json --out site/results
+```
+
+The results plugin writes one JSON run per pytest session — the target it tested, each
+case's outcome, and why a case did not pass — and the `site` command builds a static site
+from runs:
+
+```sh
+uv run pytest -p stuntllm.results.pytest_plugin --stuntllm-results results   # write a run
+uv run python -m stuntllm.results site results --out site    # the site, from runs or bundles
+```
+
+`--stuntllm-target litellm@1.77.4` names what a session tested; without it the target is
+the mock itself. The site is static, without JavaScript: an index, a page per group of
+cases, a page per run, and `data/runs.json`, the bundle of the runs the site keeps — the
+next build reads that bundle back, so a site's history grows one run at a time. On GitHub,
+the `results` workflow builds it: a pull request gets its site as an artifact to download;
+main, and a nightly run, publish it at
+
+https://jsvisa.github.io/stuntllm/results/
+
+## Docker
+
+Each release is on Docker Hub, for `linux/amd64` and `linux/arm64`. Settings go in as
+[environment variables](configuration.md#environment-variables).
+
+```sh
+docker run --rm -p 8000:8000 jsvisa/stuntllm:latest
+```
+
+From a checkout:
+
+```sh
+docker build -t stuntllm .
+docker run --rm -p 8000:8000 stuntllm
+```
+
+Checked on 2026-12-23: the image builds, the server takes `STUNTLLM_PORT`, and
+`GET /stuntllm/health` answers with the version and the twenty-seven protocols.
+
+Checked on 2026-12-11: the server starts in the image as an ordinary user. Through the
+published port, a Chat Completions request, a Gemini `generateContent` request and a batch
+created from an uploaded file are each answered as the tests expect, the mock's twelve fixed
+media files are in the image as in the repository, and the Realtime route takes a WebSocket
+conversation and answers 426 to plain HTTP.
+
+## Releasing
+
+A release is a tag, and GitHub Actions does the rest; nothing is published from a laptop.
+Set the version in `pyproject.toml` and `src/stuntllm/__init__.py`, merge it, then push a tag
+that names it:
+
+```sh
+git tag v0.2.0 origin/main
+git push origin v0.2.0
+```
+
+The tag starts three workflows. Each of the first two runs CI first, and stops when the tag
+does not name the version in `pyproject.toml`:
+
+- `publish.yml` builds the wheel and the sdist, smoke-tests both, and uploads them to PyPI
+  through trusted publishing (the `pypi` environment; no token is stored).
+- `docker.yml` builds the image for `linux/amd64` and `linux/arm64` and pushes it to Docker
+  Hub as `jsvisa/stuntllm` with the tags `vX.Y.Z`, `vX.Y` and `latest`. It needs the
+  repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- `release.yml` creates the GitHub release, its notes generated from the pull requests since
+  the previous tag.
+
+Both publishing workflows also run by hand (`workflow_dispatch`) on any ref; then they build
+and check, and publish nothing.
