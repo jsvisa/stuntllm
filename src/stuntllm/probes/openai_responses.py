@@ -83,6 +83,10 @@ def _text_of(response: dict[str, Any]) -> str:
     )
 
 
+def _has_text(answer: Answer) -> bool:
+    return bool(_text_of(answer.body))
+
+
 def _text_in_pieces(answer: Answer) -> bool:
     joined = "".join(data["delta"] for data in _data(answer, "response.output_text.delta"))
     return bool(joined) and joined == _text_of(_data(answer, "response.completed")[0]["response"])
@@ -143,7 +147,14 @@ def _refusal(name: str, request: dict[str, Any]) -> Probe:
 
 PROBES: tuple[Probe, ...] = (
     Probe("reachable", PROTOCOL, Level.REACHABLE, ROUTE, PLAIN, (OK,)),
-    Probe("response", PROTOCOL, Level.SHAPE, ROUTE, PLAIN, RESPONSE),
+    Probe(
+        "response",
+        PROTOCOL,
+        Level.SHAPE,
+        ROUTE,
+        PLAIN,
+        (*RESPONSE, Expectation("the output holds text", _has_text)),
+    ),
     Probe(
         "stream",
         PROTOCOL,

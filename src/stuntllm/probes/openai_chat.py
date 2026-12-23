@@ -86,9 +86,22 @@ def _called_in_pieces(answer: Answer) -> bool:
     return _is_call(first[0], arguments)
 
 
-def _finished_once(answer: Answer) -> bool:
+def _finishes(answer: Answer, allowed: tuple[str, ...]) -> bool:
     reasons = [choice.get("finish_reason") for choice in _choices(answer)]
-    return bool(reasons) and reasons[-1] in FINISH_REASONS and set(reasons[:-1]) <= {None}
+    return bool(reasons) and reasons[-1] in allowed and set(reasons[:-1]) <= {None}
+
+
+def _finished_once(answer: Answer) -> bool:
+    return _finishes(answer, FINISH_REASONS)
+
+
+def _text_in_pieces(answer: Answer) -> bool:
+    return bool("".join(choice["delta"].get("content") or "" for choice in _choices(answer)))
+
+
+def _has_text(answer: Answer) -> bool:
+    content = answer.body["choices"][0]["message"]["content"]
+    return isinstance(content, str) and bool(content)
 
 
 def _is_error(answer: Answer) -> bool:
@@ -139,7 +152,14 @@ def _refusal(name: str, request: dict[str, Any]) -> Probe:
 
 PROBES: tuple[Probe, ...] = (
     Probe("reachable", PROTOCOL, Level.REACHABLE, ROUTE, PLAIN, (OK,)),
-    Probe("completion", PROTOCOL, Level.SHAPE, ROUTE, PLAIN, COMPLETION),
+    Probe(
+        "completion",
+        PROTOCOL,
+        Level.SHAPE,
+        ROUTE,
+        PLAIN,
+        (*COMPLETION, Expectation("the message holds text", _has_text)),
+    ),
     Probe(
         "stream",
         PROTOCOL,
@@ -153,6 +173,7 @@ PROBES: tuple[Probe, ...] = (
                 lambda answer: _choices(answer)[0]["delta"]["role"] == "assistant",
             ),
             Expectation("the last choice, and it alone, has a finish reason", _finished_once),
+            Expectation("the deltas hold text", _text_in_pieces),
         ),
     ),
     Probe(
@@ -213,6 +234,10 @@ PROBES: tuple[Probe, ...] = (
         (
             *STREAM,
             Expectation("the pieces of the call join to the forced tool's", _called_in_pieces),
+            Expectation(
+                "the last choice, and it alone, ends the call with tool_calls or stop",
+                lambda answer: _finishes(answer, ("tool_calls", "stop")),
+            ),
         ),
         directive=CALLS,
         optional=True,

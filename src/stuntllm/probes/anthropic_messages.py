@@ -88,6 +88,17 @@ def _in_order(answer: Answer) -> bool:
     return open_block is None and blocks > 0
 
 
+def _has_text(answer: Answer) -> bool:
+    return any(block["type"] == "text" and block["text"] for block in answer.body["content"])
+
+
+def _text_in_pieces(answer: Answer) -> bool:
+    return any(
+        data["delta"]["type"] == "text_delta" and data["delta"]["text"]
+        for data in _data(answer, "content_block_delta")
+    )
+
+
 def _used(answer: Answer) -> bool:
     usage = answer.body["usage"]
     return bool(usage["input_tokens"] > 0 and usage["output_tokens"] > 0)
@@ -167,7 +178,14 @@ def _refusal(name: str, request: dict[str, Any]) -> Probe:
 
 PROBES: tuple[Probe, ...] = (
     Probe("reachable", PROTOCOL, Level.REACHABLE, ROUTE, PLAIN, (OK,)),
-    Probe("message", PROTOCOL, Level.SHAPE, ROUTE, PLAIN, MESSAGE),
+    Probe(
+        "message",
+        PROTOCOL,
+        Level.SHAPE,
+        ROUTE,
+        PLAIN,
+        (*MESSAGE, Expectation("the message holds text", _has_text)),
+    ),
     Probe(
         "count_tokens",
         PROTOCOL,
@@ -180,7 +198,14 @@ PROBES: tuple[Probe, ...] = (
         ),
         optional=True,
     ),
-    Probe("stream", PROTOCOL, Level.STREAM, ROUTE, STREAMED, STREAM),
+    Probe(
+        "stream",
+        PROTOCOL,
+        Level.STREAM,
+        ROUTE,
+        STREAMED,
+        (*STREAM, Expectation("the deltas hold text", _text_in_pieces)),
+    ),
     Probe(
         "usage",
         PROTOCOL,
@@ -228,6 +253,12 @@ PROBES: tuple[Probe, ...] = (
         (
             *STREAM,
             Expectation("the pieces of the input join to a JSON object", _called_in_pieces),
+            Expectation(
+                "message_delta stops for tool_use",
+                lambda answer: (
+                    _data(answer, "message_delta")[-1]["delta"]["stop_reason"] == "tool_use"
+                ),
+            ),
         ),
         directive=CALLS,
         optional=True,

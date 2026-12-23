@@ -371,3 +371,41 @@ def test_a_malformed_event_fails_its_probe_and_the_check_goes_on(
 def test_data_lines_join_and_an_unfinished_event_is_dropped() -> None:
     text = 'event: a\ndata: [1,\ndata: 2]\n\ndata: "left\u2028over"\n\ndata: {"cut'
     assert server_sent_events(text) == [("a", [1, 2]), (None, "left\u2028over")]
+
+
+@pytest.mark.parametrize(
+    ("protocol", "failed"),
+    [
+        ("openai_chat", {"completion", "stream"}),
+        ("anthropic_messages", {"message", "stream"}),
+        ("openai_responses", {"response", "stream"}),
+    ],
+)
+def test_an_answer_with_no_text_fails(protocol: str, failed: set[str], tmp_path: Path) -> None:
+    with mock(defaults={"text": ""}) as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 1
+    assert failed <= {name for name, came in verdicts(tmp_path).items() if came == "failed"}
+
+
+@pytest.mark.parametrize(
+    ("codec", "protocol", "old", "probe"),
+    [
+        (OpenAIChatCodec, "openai_chat", b'"tool_calls"}', "stream_tool_calls"),
+        (AnthropicMessagesCodec, "anthropic_messages", b'"tool_use",', "stream_tool_use"),
+    ],
+)
+def test_a_streamed_call_that_does_not_end_as_one_fails(
+    codec: type[Any],
+    protocol: str,
+    old: bytes,
+    probe: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stream's finish reason, or stop reason, is taken out."""
+    marker = b'"finish_reason":' if codec is OpenAIChatCodec else b'"stop_reason":'
+    new = b"null" + old[-1:]
+    rewritten(codec, lambda chunk: chunk.replace(marker + old, marker + new), monkeypatch)
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 1
+    assert verdicts(tmp_path)[probe] == "failed"
