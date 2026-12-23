@@ -1,5 +1,5 @@
 {
- "revision": "googleapis google.cloud.aiplatform.v1 sha256:d0cc5e95df7e",
+ "revision": "googleapis google.cloud.aiplatform.v1 sha256:d0cc5e95df7e; googleapis google.cloud.aiplatform.v1beta1 sha256:7291d3f492a4",
  "requests": {
   "GenerateContent": [
    "cachedContent",
@@ -16,6 +16,7 @@
    "contents[].parts[].fileData.mimeType",
    "contents[].parts[].functionCall",
    "contents[].parts[].functionCall.args",
+   "contents[].parts[].functionCall.id",
    "contents[].parts[].functionCall.name",
    "contents[].parts[].functionCall.partialArgs",
    "contents[].parts[].functionCall.partialArgs[].boolValue",
@@ -26,6 +27,7 @@
    "contents[].parts[].functionCall.partialArgs[].willContinue",
    "contents[].parts[].functionCall.willContinue",
    "contents[].parts[].functionResponse",
+   "contents[].parts[].functionResponse.id",
    "contents[].parts[].functionResponse.name",
    "contents[].parts[].functionResponse.parts",
    "contents[].parts[].functionResponse.parts[].fileData",
@@ -64,6 +66,8 @@
    "generationConfig.logprobs",
    "generationConfig.maxOutputTokens",
    "generationConfig.mediaResolution",
+   "generationConfig.modelConfig",
+   "generationConfig.modelConfig.featureSelectionPreference",
    "generationConfig.presencePenalty",
    "generationConfig.responseJsonSchema",
    "generationConfig.responseLogprobs",
@@ -148,6 +152,7 @@
    "systemInstruction.parts[].fileData.mimeType",
    "systemInstruction.parts[].functionCall",
    "systemInstruction.parts[].functionCall.args",
+   "systemInstruction.parts[].functionCall.id",
    "systemInstruction.parts[].functionCall.name",
    "systemInstruction.parts[].functionCall.partialArgs",
    "systemInstruction.parts[].functionCall.partialArgs[].boolValue",
@@ -158,6 +163,7 @@
    "systemInstruction.parts[].functionCall.partialArgs[].willContinue",
    "systemInstruction.parts[].functionCall.willContinue",
    "systemInstruction.parts[].functionResponse",
+   "systemInstruction.parts[].functionResponse.id",
    "systemInstruction.parts[].functionResponse.name",
    "systemInstruction.parts[].functionResponse.parts",
    "systemInstruction.parts[].functionResponse.parts[].fileData",
@@ -282,6 +288,7 @@
    "tools[].retrieval.vertexAiSearch.filter",
    "tools[].retrieval.vertexAiSearch.maxResults",
    "tools[].retrieval.vertexRagStore",
+   "tools[].retrieval.vertexRagStore.ragCorpora",
    "tools[].retrieval.vertexRagStore.ragResources",
    "tools[].retrieval.vertexRagStore.ragResources[].ragCorpus",
    "tools[].retrieval.vertexRagStore.ragResources[].ragFileIds",
@@ -290,6 +297,8 @@
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.filter.metadataFilter",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.filter.vectorDistanceThreshold",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.filter.vectorSimilarityThreshold",
+   "tools[].retrieval.vertexRagStore.ragRetrievalConfig.hybridSearch",
+   "tools[].retrieval.vertexRagStore.ragRetrievalConfig.hybridSearch.alpha",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.ranking",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.ranking.llmRanker",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.ranking.llmRanker.modelName",
@@ -297,6 +306,7 @@
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.ranking.rankService.modelName",
    "tools[].retrieval.vertexRagStore.ragRetrievalConfig.topK",
    "tools[].retrieval.vertexRagStore.similarityTopK",
+   "tools[].retrieval.vertexRagStore.storeContext",
    "tools[].retrieval.vertexRagStore.vectorDistanceThreshold",
    "tools[].urlContext"
   ]

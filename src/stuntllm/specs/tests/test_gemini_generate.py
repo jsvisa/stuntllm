@@ -55,10 +55,34 @@ def test_what_is_vertex_ais_alone(extra: dict[str, Any]) -> None:
     assert validate_vertex({**HELLO, **extra}) == []
 
 
-@pytest.mark.parametrize("extra", [{"serviceTier": "flex"}, {"tools": [{"fileSearch": {}}]}])
-def test_what_is_the_gemini_apis_alone(extra: dict[str, Any]) -> None:
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"serviceTier": "flex"},
+        {"tools": [{"fileSearch": {}}]},
+        {"toolConfig": {"includeServerSideToolInvocations": True}},
+        {"generationConfig": {"audioTranscriptionConfig": {}}},
+    ],
+)
+def test_vertex_ai_takes_what_the_gemini_api_has(extra: dict[str, Any]) -> None:
+    """No refusal of these by Vertex AI is verified, and the SDK sends them in Vertex mode."""
     assert validate({**HELLO, **extra}) == []
-    assert validate_vertex({**HELLO, **extra})
+    assert validate_vertex({**HELLO, **extra}) == []
+
+
+def test_model_config_is_vertex_ais() -> None:
+    body = {**HELLO, "generationConfig": {"modelConfig": {}}}
+    assert validate_vertex(body) == []
+    assert validate(body)
+
+
+@pytest.mark.parametrize(
+    "category", ["HATE", "DANGEROUS_CONTENT", "HARASSMENT", "SEXUALLY_EXPLICIT"]
+)
+def test_the_image_harm_categories(category: str) -> None:
+    setting = {"category": f"HARM_CATEGORY_IMAGE_{category}", "threshold": "BLOCK_NONE"}
+    assert validate({**HELLO, "safetySettings": [setting]}) == []
+    assert validate_vertex({**HELLO, "safetySettings": [setting]}) == []
 
 
 @pytest.mark.parametrize(

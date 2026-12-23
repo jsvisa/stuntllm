@@ -2,7 +2,8 @@
 
 The anchors are the `GenerateContentRequest` of each API: Google's protos, which
 `tools/spec_drift.py` compares this with, and the Gemini API's reference, which is ahead of
-its proto. The two APIs take different fields, so there is a tree for each. Gemini's
+its proto. There is a tree for each API. Vertex AI's takes every field of the Gemini API's too:
+that Vertex AI refuses any of them is not verified, and the official SDK sends several. Gemini's
 JSON is proto3 JSON: the parser takes either spelling of a field it knows — `top_k` and
 `topK` are the same field — and refuses a name it does not know with `Invalid JSON payload
 received. Unknown name "x": Cannot find field`, a 400 `INVALID_ARGUMENT`. So this schema
@@ -93,7 +94,7 @@ def _record(*names: str, required: tuple[str, ...] = (), **typed: Node) -> Node:
     return _of(typed, *names, required=required)
 
 
-def _part(vertex: bool) -> Node:
+def _part() -> Node:
     """A `Part`: one piece of a `Content`, told apart by which field is set."""
     fields = {
         "text": string(),
@@ -110,24 +111,23 @@ def _part(vertex: bool) -> Node:
         "videoMetadata": anything(),
         "mediaResolution": anything(),
     }
-    if not vertex:
-        for name in (
-            "partMetadata",
-            "mediaProcessing",
-            "audioTranscription",
-            "speechMetadata",
-            "imageMetadata",
-            "toolCall",
-            "toolResponse",
-        ):
-            fields[name] = anything()
+    for name in (
+        "partMetadata",
+        "mediaProcessing",
+        "audioTranscription",
+        "speechMetadata",
+        "imageMetadata",
+        "toolCall",
+        "toolResponse",
+    ):
+        fields[name] = anything()
     return _of(fields)
 
 
-def _content(vertex: bool) -> Node:
+def _content() -> Node:
     """A `Content`: a speaker and the parts it said. The role is a plain proto string —
     the parser binds any name, `tool` and `function` included — not an enum to police."""
-    return _record(role=string(), parts=_list(_part(vertex)))
+    return _record(role=string(), parts=_list(_part()))
 
 
 def _thinking_config() -> Node:
@@ -163,8 +163,7 @@ def _generation_config(vertex: bool) -> Node:
         "imageConfig": anything(),
         "mediaResolution": _enum(),
     }
-    if vertex:
-        return _of(either_api, "routingConfig", "audioTimestamp")
+    own = ["routingConfig", "audioTimestamp", "modelConfig"] if vertex else []
     return _of(
         either_api,
         # The proto spells the JSON schema a second time, with a leading underscore.
@@ -174,6 +173,7 @@ def _generation_config(vertex: bool) -> Node:
         "responseFormat",
         "translationConfig",
         "audioTranscriptionConfig",
+        *own,
     )
 
 
@@ -193,6 +193,10 @@ HARM_CATEGORIES = tuple(
         "DANGEROUS_CONTENT",
         "CIVIC_INTEGRITY",
         "JAILBREAK",
+        "IMAGE_HATE",
+        "IMAGE_DANGEROUS_CONTENT",
+        "IMAGE_HARASSMENT",
+        "IMAGE_SEXUALLY_EXPLICIT",
     )
 )
 """Both APIs' names together, the Gemini API's older ones with them."""
@@ -221,14 +225,12 @@ def _safety_setting(vertex: bool) -> Node:
 def _tool(vertex: bool) -> Node:
     """A `Tool`: what the model may call. A function declaration takes a name at least."""
     declared = ["description", "parameters", "parametersJsonSchema", "response"]
-    declared += ["responseJsonSchema"] if vertex else ["responseJsonSchema", "behavior"]
+    declared += ["responseJsonSchema", "behavior"]
     declarations = _list(_record(*declared, name=string(), required=("name",)))
     kinds = ["googleSearch", "googleSearchRetrieval", "codeExecution", "urlContext"]
-    kinds += ["computerUse", "googleMaps"]
+    kinds += ["computerUse", "googleMaps", "fileSearch", "mcpServers"]
     if vertex:
         kinds += ["retrieval", "enterpriseWebSearch", "parallelAiSearch", "exaAiSearch"]
-    else:
-        kinds += ["fileSearch", "mcpServers"]
     return _record(*kinds, functionDeclarations=declarations)
 
 
@@ -240,10 +242,9 @@ def _tool_config(vertex: bool) -> Node:
         mode=_enum("MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED"),
         allowedFunctionNames=_list(string()),
     )
-    others = (
-        ["retrievalConfig"] if vertex else ["retrievalConfig", "includeServerSideToolInvocations"]
+    return _record(
+        "retrievalConfig", "includeServerSideToolInvocations", functionCallingConfig=picked
     )
-    return _record(*others, functionCallingConfig=picked)
 
 
 def _request(vertex: bool) -> Node:
@@ -251,20 +252,18 @@ def _request(vertex: bool) -> Node:
     is."""
     either_api = {
         "model": string(),
-        "contents": _list(_content(vertex)),
+        "contents": _list(_content()),
         "generationConfig": _generation_config(vertex),
         "safetySettings": _list(_safety_setting(vertex)),
-        "systemInstruction": _content(vertex),
+        "systemInstruction": _content(),
         "tools": _list(_tool(vertex)),
         "toolConfig": _tool_config(vertex),
         "cachedContent": string(),
         "labels": mapping({}, additional=string()),
     }
-    others = (
-        ["modelArmorConfig"]
-        if vertex
-        else ["serviceTier", "store", "continuationToken", "cacheControl"]
-    )
+    others = ["serviceTier", "store", "continuationToken", "cacheControl"]
+    if vertex:
+        others.append("modelArmorConfig")
     return _of(either_api, *others, required=("contents",))
 
 

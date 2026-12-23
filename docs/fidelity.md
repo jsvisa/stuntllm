@@ -88,7 +88,7 @@ site. It runs for no pull request.
 | OpenAI | its OpenAPI file | Chat Completions, Responses and Embeddings requests, samples, the streams of Responses, images and audio |
 | Azure OpenAI | Azure's OpenAPI file of the v1 API | the same three requests and the samples; the file gives a stream no schema |
 | Amazon Bedrock | the newest `botocore`'s service models | Converse and ConverseStream requests, samples, the ConverseStream events. InvokeModel's body is a blob to them |
-| Gemini API, Vertex AI | Google's protos | `generateContent` requests and samples. The protos lag the Gemini API's reference |
+| Gemini API, Vertex AI | Google's protos, for Vertex AI `v1` and `v1beta1` together | `generateContent` requests and samples. The protos lag the Gemini API's reference |
 | Anthropic | the `anthropic` SDK's types | Messages and `count_tokens` requests, samples, stream events |
 
 The diff with Anthropic sees less than the others: types say nothing of what is required or

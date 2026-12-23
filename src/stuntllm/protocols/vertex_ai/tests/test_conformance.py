@@ -41,6 +41,26 @@ def test_text_and_the_path_it_took(vertex_client: Any, http: httpx.Client) -> No
     assert (entry["protocol"], entry["model"]) == ("vertex_ai", MODEL)
 
 
+def test_the_settings_the_sdk_sends_in_vertex_mode(vertex_client: Any) -> None:
+    response = vertex_client.models.generate_content(
+        model=MODEL,
+        contents=ask(),
+        config=types.GenerateContentConfig(
+            service_tier=types.ServiceTier.FLEX,
+            model_selection_config=types.ModelSelectionConfig(),
+            audio_transcription_config=types.AudioTranscriptionConfig(),
+            tool_config=types.ToolConfig(include_server_side_tool_invocations=True),
+            safety_settings=[
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_IMAGE_HATE,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                )
+            ],
+        ),
+    )
+    assert response.text == "ok"
+
+
 def test_every_usage_field(vertex_client: Any) -> None:
     response = generate(
         vertex_client, input=1000, output=200, cache_read=300, reasoning=40, image_tokens=100

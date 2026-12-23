@@ -815,6 +815,9 @@ class Google:
     files: tuple[str, ...]
     request: Node
     folder: str
+    also: tuple[str, ...] = ()
+    """Further versions of the package, whose request fields the API takes too: the SDK asks
+    Vertex AI for `v1beta1` by default."""
 
 
 GOOGLE = {
@@ -837,15 +840,16 @@ GOOGLE = {
         ),
         gemini_generate.VERTEX_REQUEST,
         "vertex_ai",
+        also=("google.cloud.aiplatform.v1beta1",),
     ),
 }
 
 OPAQUE = ("google.protobuf.Struct", "google.protobuf.Value", "google.protobuf.ListValue")
 
 
-def fetch_protos(api: Google, base: str) -> tuple[protos.Schema, str]:
+def fetch_protos(api: Google, base: str, package: str) -> tuple[protos.Schema, str]:
     """The API's protos read, and the revision: a digest of the files."""
-    folder = api.package.replace(".", "/")
+    folder = package.replace(".", "/")
     sources = []
     for name in api.files:
         where = f"{base}/{folder}/{name}.proto"
@@ -856,7 +860,7 @@ def fetch_protos(api: Google, base: str) -> tuple[protos.Schema, str]:
         else:
             sources.append(Path(where).read_text(encoding="utf-8"))
     digest = hashlib.sha256("".join(sources).encode()).hexdigest()[:12]
-    return protos.parse(sources), f"googleapis {api.package} sha256:{digest}"
+    return protos.parse(sources), f"googleapis {package} sha256:{digest}"
 
 
 def proto_fields(schema: protos.Schema, message: str, depth: int = DEPTH) -> Fields:
@@ -918,10 +922,16 @@ def proto_refusals(
 
 def google_report(vendor: str, base: str) -> tuple[list[Finding], dict[str, Any]]:
     api = GOOGLE[vendor]
-    schema, revision = fetch_protos(api, base)
+    schema, revision = fetch_protos(api, base, api.package)
     theirs = proto_fields(schema, f"{api.package}.GenerateContentRequest")
+    revisions = [revision]
+    for package in api.also:
+        further, revision = fetch_protos(api, base, package)
+        more = proto_fields(further, f"{package}.GenerateContentRequest")
+        theirs = Fields(theirs.paths | more.paths, theirs.open | more.open)
+        revisions.append(revision)
     inventory = {
-        "revision": revision,
+        "revision": "; ".join(revisions),
         "requests": {"GenerateContent": sorted(theirs.paths)},
         "events": {},
     }

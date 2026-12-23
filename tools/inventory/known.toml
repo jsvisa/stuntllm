@@ -482,20 +482,6 @@ reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, 
 vendor = "vertex"
 kind = "vendor-lacks"
 operation = "GenerateContent"
-name = "*.parts[].functionCall.id"
-reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
-
-[[finding]]
-vendor = "vertex"
-kind = "vendor-lacks"
-operation = "GenerateContent"
-name = "*.parts[].functionResponse.id"
-reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
-
-[[finding]]
-vendor = "vertex"
-kind = "vendor-lacks"
-operation = "GenerateContent"
 name = "*.parts[].functionResponse.scheduling"
 reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
 
@@ -603,3 +589,150 @@ kind = "event-mock-only"
 operation = "/v1/messages"
 name = "ping"
 reason = 'a keep-alive the SDK drops and does not type'
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].audioTranscription"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].imageMetadata"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].mediaProcessing"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].partMetadata"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].speechMetadata"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].toolCall"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "*.parts[].toolResponse"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "cacheControl"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "continuationToken"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "serviceTier"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "store"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig._responseJsonSchema"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.audioTranscriptionConfig"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.enableAffectiveDialog"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.enableEnhancedCivicAnswers"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.responseFormat"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "generationConfig.translationConfig"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "toolConfig.includeServerSideToolInvocations"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "tools[].fileSearch"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "tools[].functionDeclarations[].behavior"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "vertex"
+kind = "vendor-lacks"
+operation = "GenerateContent"
+name = "tools[].mcpServers"
+reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
