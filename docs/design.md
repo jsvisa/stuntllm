@@ -324,8 +324,10 @@ Added 2026-12-16 so that a router that calls a judge (Switchyard's `decision_cli
 
 ## Phase 6: a local stand-in for every provider, and a check of a provider's protocol
 
-Status: proposed, 2026-12-23. Nothing in this section is built. Facts taken from the web were
-fetched on 2026-12-23 and carry their URL; a fact from this repository names its file.
+Status: milestones 1 to 6 are built, 2026-12-23, as proposed except where the decisions below
+say otherwise; 7 to 10 are not started. "Where the project stands" below is the state before the
+phase. Facts taken from the web were fetched on 2026-12-23 and carry their URL; a fact from this
+repository names its file.
 
 LocalStack is what a team reaches for to test code that calls AWS: one image, one port, the
 real SDKs with only their endpoint changed, and a public table of what each service covers.
@@ -562,6 +564,37 @@ provider side, F the fidelity both rest on.
   extensions, as `presets/vendors.toml` lists models.
 - Hosting, still open from the first decisions: the documentation site would be the second
   thing on this repository's Pages.
+
+### Decisions taken in phase 6
+
+Milestones 1 to 6.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where "parsed by" and "tested by" come from | From a test run: a pytest plugin records which operation each SDK's conformance test and each target's test reached. A build that saw no run says so. | A declared list would be written by hand, which is what the table is to avoid. |
+| The table's rows | Each codec names its operations (`Codec.operations()`). Whether a row is held to a spec is asked of the codec; the count of pinned samples is per protocol, not per operation. | A sample file is a protocol's, and nothing in it says which operation a sample is of. |
+| The table in `/stuntllm/health` | Four counts, from the registry alone. | The server has no test run to read, and health is asked often. |
+| The Gemini request schema | Found: it is written and no request reaches it, because `GoogleCodec.spec_of` compares the route's operation with method names. Not fixed here; the table and the docs say it is not held to a spec. | Applying it failed 9 of the suite's tests and 2 LiteLLM tests: the schema refuses bodies the API takes, so it needs its own change. The table above, which says yes, was wrong. |
+| Where the nightly diff runs | A job of `results.yml`, on the nightly schedule and by hand, never for a push or a pull request. The site keeps the last report it has. | The site is built there. |
+| What the diff covers | OpenAI (Chat Completions and Responses requests, samples, four streams) and Bedrock (Converse and ConverseStream). `required` is not checked against samples, which are partial, nor InvokeModel, whose body is a blob. The inventory holds request fields and event names of the compared operations only. | Gemini, Azure and Anthropic are milestone 8. |
+| The first diff run | 58 differences left, each listed with its reason in `tools/inventory/known.toml`; the request fields that `specs/` lacked or misnamed were fixed first. | Most of what is left is Responses events of built-in tools the mock does not serve. Two entries are not verified against the live API and say so. |
+| How far the Responses spec goes | Top-level names are all OpenAI's; below them only message items, function tools and a JSON schema format are strict. No field is required at the top, and `max_output_tokens` is at least 16. | The other item and tool types are many and change often, so a strict tree would refuse bodies OpenAI takes. The diff is as shallow there. |
+| The documentation | Markdown pages under `docs/`, rendered by GitHub, not a site on Pages. The README links to them by their GitHub address. | No site generator is added, and PyPI shows the README, where a relative link is broken. |
+| Variables and flags | A flag beats its variable, a variable beats the file. The image sets host and port as variables, not as flags. | A flag in `CMD` would beat any `docker run -e`. |
+| The client pages | Two cases need more than a base URL, and the pages say so: the JavaScript Bedrock runtime client needs an HTTP/1.1 handler, and `google-genai` for Python ignores `GOOGLE_VERTEX_BASE_URL` when only the environment turns Vertex mode on. The Java Testcontainers recipe was not run. | Found by running the snippets. |
+| Where the probes are | `stuntllm.probes` (the probes, the shape comparison, the sample loading) and `stuntllm.check` (the runner, the sanitizer, the command). | The wheel leaves `tests/` out. The runners that send directives stay in the tests. |
+| The assertion on unpinned samples | It is in a codec's `test_samples.py` and in the runners, not in `test_sample_shapes.py`. A shipped sample is still unpinned; a runner accepts a pinned one only with what recorded it. The test that refuses a pinned file under `src/` is in `test_sample_shapes.py`, and leaves out `.py` files. | Recordings exist, elsewhere. Code and tests have to name the mark. |
+| Pinned samples in the coverage table | The count of a private directory given with `--samples`. | The package's own are never pinned. |
+| A sample against an answer, in a check | A difference from a documented sample is a note; from a recorded one, a failure. | A documented sample holds optional fields a compatible server may leave out. |
+| The probes of a feature a server lacks | A 400, 404, 405, 422 or 501 to tool calls, `count_tokens` or `stream_options` is `unsupported`. | A server says no in any of these. |
+| `looser` in a run | A new outcome of the results format, with a column on the site. A check with `looser` and `unsupported` cases and no failure exits with `0`. | Written as `passed` it would be lost, and `failed` it is not. |
+| Known extensions of a provider | No list. A probe reads only what an answer must have, so extra response fields pass; a documented request extension shows as `looser`. | None of the probes sends a provider's own field. |
+| Forcing a tool call, a refusal | `tool_choice` names the tool; refusals are of requests no vendor takes, and of a wrong key. Against a stuntllm server, `--directives` sends each probe's directive. | Nothing depends on the model's choice of words. A server that ignores `tool_choice` fails, which is the protocol's fault and not the model's. |
+| The key of a check | `STUNTLLM_CHECK_API_KEY` unless `--api-key-env` names another; headers the SDKs take from the environment are removed, and no redirect is followed. | A vendor's key or organisation id must not reach the server being checked by default. |
+| What `--save` keeps | Structure, and the strings that name it. Error messages only with `--keep-messages`, redacted by pattern. | An account or organisation name in free text cannot be found by a pattern. |
+| A recorded stream | Events of one shape in a row are written once, marked `repeats`, and a stream of unnamed events is then matched whole. | How many deltas a model sends is not the protocol's. |
+| The extra's versions | `openai>=3.66,<4`, `anthropic>=2.19,<3`, the versions it was run with. The Docker image does not install it. | Older ones were not tried. |
+| Where CI runs the check | In the suite, and in `results.yml` against a started mock, whose runs the site shows. | Done when its run shows on the site. |
 
 ## Protocols
 
@@ -900,7 +933,8 @@ described above in full.
 
 6. A local stand-in for every provider, and a check of a provider's protocol: first use, a
    generated coverage table, more targets, `stuntllm check`, and fidelity from the vendors'
-   machine-readable specs and from samples kept outside the repository. Proposed; see above.
+   machine-readable specs and from samples kept outside the repository. Milestones 1 to 6 are
+   built; see above.
 
 The first five are built. The decisions taken while building each are recorded above.
 
