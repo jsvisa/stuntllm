@@ -55,6 +55,7 @@ RESPONSE_FIELDS = (
     "instructions",
     "max_output_tokens",
     "metadata",
+    "parallel_tool_calls",
     "reasoning",
     "temperature",
     "text",
@@ -136,6 +137,8 @@ def embeddings_description(
     raw = body.get("input")
     inputs = 1 if isinstance(raw, str) else len(raw) if isinstance(raw, list) and raw else 1
     dimensions = body.get("dimensions")
+    if isinstance(dimensions, float) and dimensions.is_integer():
+        dimensions = int(dimensions)
     encoding_format = body.get("encoding_format")
     return EmbeddingsRequest(
         protocol=protocol,

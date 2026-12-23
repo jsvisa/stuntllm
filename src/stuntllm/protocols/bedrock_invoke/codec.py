@@ -12,7 +12,7 @@ Those families answer in one body and never as a stream.
 from __future__ import annotations
 
 import base64
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar
 
 from stuntllm.core import jsonio
@@ -23,6 +23,7 @@ from stuntllm.protocols.anthropic_compat import message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
 from stuntllm.protocols.bedrock_runtime import families, http
+from stuntllm.specs import anthropic_messages as messages_spec
 
 
 def chunk(data: dict[str, Any]) -> bytes:
@@ -41,6 +42,18 @@ class BedrockInvokeCodec(Codec):
             Route("POST", "/model/{modelId}/invoke", "invoke"),
             Route("POST", "/model/{modelId}/invoke-with-response-stream", "invoke_stream"),
         )
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        """The Messages body's schema, for Claude: another family's body has none here."""
+        if families.family_of(request.params.get("modelId", "")) is not None:
+            return None
+
+        def validate(body: object) -> list[str]:
+            # A signature is asked for before the body is read, as AWS does.
+            http.require_sigv4(request)
+            return messages_spec.validate_invoke(body)
+
+        return validate
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         http.require_sigv4(request)

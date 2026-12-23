@@ -101,6 +101,10 @@ def response_object(
         "model": plan.request.model,
         "output": items if items is not None else items_of(plan) if finished else [],
         "usage": usage_of(plan) if finished else None,
+        # A response always says what tools it had, asked for or not.
+        "tools": [],
+        "tool_choice": "auto",
+        "parallel_tool_calls": True,
         **{key: value for key, value in _echo(plan).items() if key != "instructions"},
     }
 
@@ -153,9 +157,11 @@ def _item_events(index: int, item: dict[str, Any], plan: ResponsePlan) -> list[d
         at = {**where, "content_index": 0}
         stream.append({"type": "response.content_part.added", **at, "part": part})
         stream.extend(
-            {"type": "response.output_text.delta", **at, "delta": piece} for piece in pieces(text)
+            {"type": "response.output_text.delta", **at, "delta": piece, "logprobs": []}
+            for piece in pieces(text)
         )
-        stream.append({"type": "response.output_text.done", **at, "text": text})
+        done = {"type": "response.output_text.done", **at, "text": text, "logprobs": []}
+        stream.append(done)
         stream.append({"type": "response.content_part.done", **at, "part": {**part, "text": text}})
     elif kind == "reasoning":
         stream.append(

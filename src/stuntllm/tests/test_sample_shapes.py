@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -33,3 +35,17 @@ def test_a_string_under_a_named_key_is_not_a_placeholder() -> None:
     samples.assert_shape({"finishReason": "STOP"}, {"finishReason": "STOP"})
     # Anywhere else a string stands for whatever text the provider sends.
     samples.assert_shape({"text": "anything"}, {"text": "placeholder"})
+
+
+def test_no_file_of_the_package_is_a_recording() -> None:
+    """A recorded sample is kept outside this repository, so nothing under `src/` is pinned."""
+    source = Path(__file__).parents[2]
+    marked = re.compile(rb'"pinned"\s*:\s*true')
+    found = [
+        str(path.relative_to(source))
+        for path in source.rglob("*")
+        if path.is_file()
+        and path.suffix not in {".py", ".pyc"}
+        and marked.search(path.read_bytes())
+    ]
+    assert found == []

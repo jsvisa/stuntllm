@@ -158,6 +158,7 @@
         "fault": "429"
       },
       "request": {
+        "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": 64,
         "messages": [
           {
@@ -183,6 +184,7 @@
         "fault": "500"
       },
       "request": {
+        "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": 64,
         "messages": [
           {

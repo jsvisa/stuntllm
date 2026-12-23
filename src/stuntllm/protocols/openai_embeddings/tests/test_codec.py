@@ -110,6 +110,10 @@ def test_the_default_vector_has_1536_dimensions() -> None:
     assert len(body_of({})["data"][0]["embedding"]) == 1536
 
 
+def test_dimensions_written_as_a_whole_float_are_the_dimensions() -> None:
+    assert len(body_of({}, dimensions=4.0)["data"][0]["embedding"]) == 4
+
+
 def test_base64_encoding_is_float32_little_endian() -> None:
     data = body_of({}, dimensions=3, encoding_format="base64")["data"][0]["embedding"]
     floats = embeddings.vector(0, 3)

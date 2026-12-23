@@ -17,7 +17,7 @@ is what the path carries, `claude-sonnet-4-5@default` as a client writes it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar
 
 from stuntllm.core.faults import ErrorKind
@@ -27,6 +27,7 @@ from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import (
     IncomingRequest,
+    Operation,
     RefusedError,
     Route,
     json_response,
@@ -34,6 +35,7 @@ from stuntllm.protocols.base import (
 from stuntllm.protocols.gemini_compat.codec import GoogleCodec
 from stuntllm.protocols.gemini_compat.request import METHODS
 from stuntllm.specs import anthropic_messages as messages_spec
+from stuntllm.specs import gemini_generate as generate_spec
 from stuntllm.transports import sse
 
 VERSIONS = ("v1", "v1beta1", "v1beta")
@@ -74,12 +76,27 @@ class VertexAICodec(GoogleCodec):
     name: ClassVar[str] = "vertex_ai"
     methods: ClassVar[tuple[str, ...]] = METHODS
 
+    def request_spec(self) -> Callable[[object], list[str]]:
+        return generate_spec.validate_vertex
+
     def routes(self) -> tuple[Route, ...]:
         return tuple(
             Route("POST", f"/{version}{path}", "vertex")
             for version in VERSIONS
             for path in (PUBLISHERS, ENDPOINT_PUBLISHERS)
         )
+
+    def operations(self) -> tuple[Operation, ...]:
+        """Google's methods, and Claude's two."""
+        claude = tuple(
+            Operation(name, self.routes(), {"publisher": CLAUDE, "resource": f"model:{method}"})
+            for method, name in CLAUDE_OPERATIONS.items()
+        )
+        return (*super().operations(), *claude)
+
+    def operation_of(self, request: IncomingRequest) -> str:
+        method = claude_method(request)
+        return CLAUDE_OPERATIONS[method] if method is not None else super().operation_of(request)
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         method = claude_method(request)

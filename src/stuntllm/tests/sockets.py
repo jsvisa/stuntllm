@@ -25,8 +25,8 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as socket_connect
 
+from stuntllm.probes.shapes import assert_exact
 from stuntllm.tests import samples
-from stuntllm.tests.steps import assert_exact
 
 TIMEOUT = 5.0
 """Seconds a step waits for one event before it fails instead of hanging."""
@@ -53,12 +53,9 @@ def run(
 ) -> None:
     """Open one socket for the sample, with the directives its connect names, and check what
     each step is answered."""
-    source = samples.load(package, document)["source"]
-    assert source["kind"] == "documentation", source
-    assert source["pinned"] is False, source
-    sample = next(
-        item for item in samples.load(package, document)["samples"] if item["name"] == name
-    )
+    loaded = samples.load(package, document)
+    sample = next(item for item in loaded["samples"] if item["name"] == name)
+    samples.check_source(samples.source_of(loaded, sample))
     opening = sample.get("connect", {})
     address = urlsplit(server_url)
     url = f"ws://{address.hostname}:{address.port}{opening.get('path', path)}"

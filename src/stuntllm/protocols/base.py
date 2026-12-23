@@ -9,7 +9,7 @@ another codec; what several protocols share lives in a library module (see `open
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from stuntllm.core import bodies, jsonio
@@ -131,6 +131,31 @@ def _match_all(pattern: Sequence[str], segments: Sequence[str]) -> dict[str, str
 
 
 @dataclass(frozen=True)
+class Operation:
+    """One thing a protocol does, as the coverage table lists it (`stuntllm.coverage`)."""
+
+    name: str
+    routes: tuple[Route, ...]
+    """The paths and methods that reach it."""
+    params: Mapping[str, str] = field(default_factory=dict)
+    """Path parameters a request for it carries, where they and not the route say which
+    operation it is, as a Gemini model's `:method` does."""
+
+    def example(self) -> IncomingRequest:
+        """A request for this operation with nothing in it, to ask a codec about it."""
+        route = self.routes[0]
+        return IncomingRequest(
+            method=route.method,
+            path=route.path,
+            operation=route.operation,
+            params=dict(self.params),
+            query=(),
+            headers=(),
+            body=b"",
+        )
+
+
+@dataclass(frozen=True)
 class IncomingRequest:
     """One request as the server hands it to the codec: its route is matched, its body read.
 
@@ -238,6 +263,18 @@ class Codec:
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
         raise NotImplementedError
+
+    def operations(self) -> tuple[Operation, ...]:
+        """What the codec does, each with the routes that reach it: by default one operation
+        for each name its routes carry."""
+        named: dict[str, list[Route]] = {}
+        for route in self.routes():
+            named.setdefault(route.operation, []).append(route)
+        return tuple(Operation(name, tuple(routes)) for name, routes in named.items())
+
+    def operation_of(self, request: IncomingRequest) -> str:
+        """Which of `operations()` a request is for."""
+        return request.operation
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         """Read a request into the common request description."""

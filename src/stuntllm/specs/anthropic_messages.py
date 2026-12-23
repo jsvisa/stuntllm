@@ -12,6 +12,7 @@ field in front.
 from __future__ import annotations
 
 from stuntllm.specs import (
+    Node,
     anything,
     array,
     boolean,
@@ -23,19 +24,56 @@ from stuntllm.specs import (
     string,
 )
 
-CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",))})
-"""The prompt-caching mark a block may carry."""
+CACHE_CONTROL = nullable(mapping({"type": string(enum=("ephemeral",)), "ttl": string()}))
+"""The prompt-caching mark a block may carry. The SDK types it as optional: `null` too."""
 
 UNKNOWN = "{where}: Extra inputs are not permitted"
 MISSING = "{where}: Field required"
 """Anthropic's wordings, pydantic v2's own: the dotted place (`messages.1.content.0.text`),
 then what is wrong there. Current api.anthropic.com answers in exactly these words."""
 
+OTHER_BLOCKS = (
+    "advisor_tool_result",
+    "bash_code_execution_tool_result",
+    "code_execution_tool_result",
+    "compaction",
+    "fallback",
+    "mcp_tool_listing",
+    "mcp_tool_result",
+    "mcp_tool_use",
+    "server_tool_use",
+    "text_editor_code_execution_tool_result",
+    "tool_addition",
+    "tool_removal",
+    "tool_search_tool_result",
+    "web_fetch_tool_result",
+    "web_search_tool_result",
+)
+"""Block types the SDK's types name whose fields are not held here: mostly what a server tool
+answered, sent back in the next turn."""
+
 CONTENT_BLOCK = discriminated(
     "type",
     {
+        **{name: mapping({"type": string()}, additional=anything()) for name in OTHER_BLOCKS},
+        "search_result": mapping(
+            {
+                "type": string(enum=("search_result",)),
+                "source": string(),
+                "title": string(),
+                "content": array(anything()),
+                "citations": anything(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "source", "title", "content"),
+        ),
         "text": mapping(
-            {"type": string(enum=("text",)), "text": string(), "cache_control": CACHE_CONTROL},
+            {
+                "type": string(enum=("text",)),
+                "text": string(),
+                "cache_control": CACHE_CONTROL,
+                "citations": anything(),
+            },
             required=("type", "text"),
         ),
         "image": mapping(
@@ -43,14 +81,16 @@ CONTENT_BLOCK = discriminated(
                 "type": string(enum=("image",)),
                 "source": mapping(
                     {
-                        "type": string(enum=("base64", "url")),
+                        "type": string(enum=("base64", "url", "file")),
                         "media_type": string(),
                         "data": string(),
                         "url": string(),
+                        "file_id": string(),
                     },
                     required=("type",),
                 ),
                 "cache_control": CACHE_CONTROL,
+                "transformations": anything(),
             },
             required=("type", "source"),
         ),
@@ -60,6 +100,9 @@ CONTENT_BLOCK = discriminated(
                 "id": string(),
                 "name": string(),
                 "input": anything(),
+                "cache_control": anything(),
+                "caller": anything(),
+                "toolset_name": anything(),
             },
             required=("type", "id", "name", "input"),
         ),
@@ -70,6 +113,8 @@ CONTENT_BLOCK = discriminated(
                 "content": nullable(string(), array(anything())),
                 "is_error": boolean(),
                 "cache_control": CACHE_CONTROL,
+                "status": anything(),
+                "toolset_name": anything(),
             },
             required=("type", "tool_use_id"),
         ),
@@ -81,6 +126,14 @@ CONTENT_BLOCK = discriminated(
             },
             required=("type",),
         ),
+        "container_upload": mapping(
+            {
+                "type": string(enum=("container_upload",)),
+                "file_id": string(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "file_id"),
+        ),
         "redacted_thinking": mapping(
             {"type": string(enum=("redacted_thinking",)), "data": string()},
             required=("type", "data"),
@@ -88,9 +141,22 @@ CONTENT_BLOCK = discriminated(
         "document": mapping(
             {
                 "type": string(enum=("document",)),
-                "source": mapping({"type": string()}, required=("type",)),
-                "title": string(),
+                "source": mapping(
+                    {
+                        "type": string(),
+                        "media_type": string(),
+                        "data": string(),
+                        "url": string(),
+                        "file_id": string(),
+                        "content": anything(),
+                    },
+                    required=("type",),
+                ),
+                "title": nullable(string()),
                 "cache_control": CACHE_CONTROL,
+                "citations": anything(),
+                "context": anything(),
+                "transformations": anything(),
             },
             required=("type", "source"),
         ),
@@ -108,18 +174,102 @@ MESSAGE = mapping(
     missing=MISSING,
 )
 
-TOOL = mapping(
-    {
-        "name": string(),
-        "description": string(),
-        "input_schema": anything(),
-        "type": string(),
-        "cache_control": CACHE_CONTROL,
-    },
-    required=("name", "input_schema"),
+SERVER_TOOL_TYPES = (
+    "advisor_20260301",
+    "bash_20241022",
+    "bash_20250124",
+    "code_execution_20250522",
+    "code_execution_20250825",
+    "code_execution_20260120",
+    "code_execution_20260521",
+    "browser_toolset_20260801",
+    "memory_20250818",
+    "computer_20241022",
+    "computer_20250124",
+    "computer_20251124",
+    "computer_toolset_20260801",
+    "mcp_toolset",
+    "text_editor_20241022",
+    "text_editor_20250124",
+    "text_editor_20250429",
+    "text_editor_20250728",
+    "web_search_20250305",
+    "web_fetch_20250910",
+    "web_search_20260209",
+    "web_fetch_20260209",
+    "web_fetch_20260309",
+    "web_search_20260318",
+    "web_fetch_20260318",
+    "tool_search_tool_bm25_20251119",
+    "tool_search_tool_bm25",
+    "tool_search_tool_regex_20251119",
+    "tool_search_tool_regex",
+    "wait_20261101",
+)
+"""The tool families of Anthropic's own, as the SDK's types name them."""
+
+SERVER_TOOL_FIELDS = (
+    "allowed_callers",
+    "allowed_domains",
+    "blocked_domains",
+    "citations",
+    "configs",
+    "defer_loading",
+    "eager_input_streaming",
+    "input_examples",
+    "max_characters",
+    "max_content_tokens",
+    "max_uses",
+    "max_wait_seconds",
+    "response_inclusion",
+    "strict",
+    "url_sources",
+    "use_cache",
+    "user_location",
+    "display_height_px",
+    "display_number",
+    "display_width_px",
+)
+"""What a tool is configured with beside its name and schema; not constrained here."""
+
+OWN_TOOL_FIELDS = (
+    "caching",
+    "default_config",
+    "enable_zoom",
+    "max_tokens",
+    "mcp_server_name",
+    "model",
+    "tools",
+)
+"""What only a tool of Anthropic's own is configured with."""
+
+_TOOL_FIELDS = {
+    "name": string(),
+    "description": string(),
+    "input_schema": anything(),
+    "type": nullable(string()),
+    "cache_control": CACHE_CONTROL,
+    **{name: anything() for name in SERVER_TOOL_FIELDS},
+}
+
+TOOL = Node(
+    either=(
+        mapping(_TOOL_FIELDS, required=("name", "input_schema"), unknown=UNKNOWN, missing=MISSING),
+        # A tool of Anthropic's own says its family, and brings no schema.
+        mapping(
+            {
+                **_TOOL_FIELDS,
+                **{name: anything() for name in OWN_TOOL_FIELDS},
+                "type": string(enum=SERVER_TOOL_TYPES),
+            },
+            required=("type",),
+            unknown=UNKNOWN,
+            missing=MISSING,
+        ),
+    )
 )
 """A tool definition: the name, and the JSON schema of what it takes. Anthropic's own
-`type` is `custom`; other types name tool families."""
+`type` is `custom`; the other types name tool families."""
 
 TOOL_CHOICE = mapping(
     {
@@ -130,12 +280,13 @@ TOOL_CHOICE = mapping(
     required=("type",),
 )
 
-METADATA = mapping({"user_id": string()})
+METADATA = mapping({"user_id": nullable(string())})
 
 THINKING = mapping(
     {
         "type": string(enum=("enabled", "disabled", "adaptive")),
         "budget_tokens": integer(),
+        "display": nullable(string()),
         # Behind a beta: the vendor rules refuse it where the request does not name the beta.
         "block_binding": anything(),
     },
@@ -159,8 +310,9 @@ not OpenAI's nested `json_schema: {name, schema}` wrapper a gateway might carry 
 
 OUTPUT_CONFIG = mapping(
     {
-        "effort": string(enum=("low", "medium", "high", "xhigh", "max")),
-        "format": OUTPUT_FORMAT,
+        "effort": nullable(string(enum=("low", "medium", "high", "xhigh", "max"))),
+        "format": nullable(OUTPUT_FORMAT),
+        "task_budget": anything(),
     },
     unknown=UNKNOWN,
     missing=MISSING,
@@ -188,6 +340,13 @@ REQUEST = (
             "tool_choice": TOOL_CHOICE,
             "output_format": OUTPUT_FORMAT,
             "output_config": OUTPUT_CONFIG,
+            "cache_control": CACHE_CONTROL,
+            "container": anything(),
+            "diagnostics": anything(),
+            "inference_geo": nullable(string()),
+            "speed": nullable(string()),
+            "user_profile_id": nullable(string()),
+            "workspace_id": nullable(string()),
         },
         required=("model", "max_tokens", "messages"),
         unknown=UNKNOWN,
@@ -217,6 +376,11 @@ COUNT_REQUEST = (
             "tool_choice": TOOL_CHOICE,
             "thinking": THINKING,
             "metadata": METADATA,
+            "cache_control": CACHE_CONTROL,
+            "output_config": OUTPUT_CONFIG,
+            "speed": nullable(string()),
+            "user_profile_id": nullable(string()),
+            "workspace_id": nullable(string()),
         },
         required=("model", "messages"),
         unknown=UNKNOWN,
@@ -235,17 +399,47 @@ def validate_count(body: object) -> list[str]:
     return COUNT_REQUEST.check(body)
 
 
+INVOKE_BETA_FIELDS = (
+    "billing_policy",
+    "compaction",
+    "context_management",
+    "fallback_credit_token",
+    "fallbacks",
+    "mcp_servers",
+    "thread",
+)
+"""What the SDK's beta request has beside the Messages request; not constrained here."""
+
+INVOKE_MESSAGE = mapping(
+    {"role": string(enum=("user", "assistant", "system")), "content": CONTENT},
+    required=("role", "content"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""A message on InvokeModel, with the `system` turn of the SDK's beta types."""
+
 INVOKE_REQUEST = (
     mapping(
-        {**REQUEST.fields, "anthropic_version": string()},
-        required=("anthropic_version", *REQUEST.required),
+        {
+            **{n: node for n, node in REQUEST.fields.items() if n not in ("model", "stream")},
+            "messages": array(INVOKE_MESSAGE),
+            "anthropic_version": string(enum=("bedrock-2023-05-31",)),
+            "anthropic_beta": array(string()),
+            **{name: anything() for name in INVOKE_BETA_FIELDS},
+        },
+        required=("anthropic_version", "max_tokens", "messages"),
         unknown=UNKNOWN,
         missing=MISSING,
     )
     .styled(True)
     .at("")
 )
-"""The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
+"""The body of Claude on Bedrock's InvokeModel
+(https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.md):
+the Messages request with an `anthropic_version` in front. The model is in the path and a
+stream is asked for by the route, so neither `model` nor `stream` is a field: the SDK takes
+both out before it sends. Every other Messages field is taken, since no refusal of one by
+Bedrock is verified, whether or not Bedrock's table lists it."""
 
 
 def validate_invoke(body: object) -> list[str]:

@@ -15,7 +15,13 @@ from stuntllm.core import jsonio
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.response import Response
-from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, json_response
+from stuntllm.protocols.base import (
+    Codec,
+    IncomingRequest,
+    Operation,
+    RefusedError,
+    json_response,
+)
 from stuntllm.protocols.gemini_compat import embeddings, http, response
 from stuntllm.protocols.gemini_compat.embeddings import (
     batch_description,
@@ -58,10 +64,29 @@ class GoogleCodec(Codec):
     parameter: ClassVar[str] = "resource"
     """The path parameter that holds a model's name and the method called on it."""
 
+    def operations(self) -> tuple[Operation, ...]:
+        """One for each method on a model: the routes all take every method."""
+        routes = self.routes()
+        return tuple(
+            Operation(OPERATIONS[method], routes, {self.parameter: f"model:{method}"})
+            for method in self.methods
+        )
+
+    def operation_of(self, request: IncomingRequest) -> str:
+        target = target_of(request.params.get(self.parameter, ""))
+        if target is None or target.method not in self.methods:
+            return request.operation
+        return OPERATIONS[target.method]
+
+    def request_spec(self) -> Callable[[object], list[str]]:
+        """The schema a `generateContent` body is held to: the Gemini API's here."""
+        return generate_spec.validate
+
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
         """The GenerateContentRequest schema, on the two methods that carry one."""
-        if request.operation in (OPERATIONS[GENERATE], OPERATIONS[STREAM]):
-            return generate_spec.validate
+        target = target_of(request.params.get(self.parameter, ""))
+        if target is not None and target.method in (GENERATE, STREAM):
+            return self.request_spec()
         return None
 
     def parse(self, request: IncomingRequest) -> RequestDescription:

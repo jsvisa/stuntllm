@@ -102,6 +102,7 @@ def test_bedrock_reports_no_rate_limits_so_nothing_is_set(
     http: httpx.Client, signed: dict[str, str]
 ) -> None:
     body = {
+        "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": 16,
         "messages": [{"role": "user", "content": f"hello {marker(**LIMITS)}"}],
     }
@@ -166,11 +167,11 @@ def test_azure_sets_the_same_headers_as_openai(http: httpx.Client) -> None:
 REPORT_NONE = [
     (
         "/v1beta/models/gemini-test:generateContent",
-        lambda extra: {"contents": f"hello {marker(**extra)}"},
+        lambda extra: {"contents": [{"parts": [{"text": f"hello {marker(**extra)}"}]}]},
     ),
     (
         "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-test:generateContent",
-        lambda extra: {"contents": f"hello {marker(**extra)}"},
+        lambda extra: {"contents": [{"parts": [{"text": f"hello {marker(**extra)}"}]}]},
     ),
     (
         "/deepseek/chat/completions",

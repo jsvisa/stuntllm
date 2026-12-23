@@ -2,7 +2,7 @@
 #
 # Every push to main, every night, and every pull request runs the suite with the results
 # plugin, and runs the LiteLLM compatibility suite once per version of the LTS line and
-# of the support window. A pull request gets its site as an artifact to download, and
+# of the support window, and each other target of the runner once. A pull request gets its site as an artifact to download, and
 # publishes nothing. main, and the nightly, publish the site to Pages, built on the runs
 # the site already has, so that its history grows one run at a time.
 
@@ -27,13 +27,46 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Run the suite with the results plugin
-        run: uv run --frozen pytest -q -p stuntllm.results.pytest_plugin --stuntllm-results results
+        run: >-
+          uv run --frozen pytest -q
+          -p stuntllm.results.pytest_plugin --stuntllm-results results
+          -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
+      - name: Check the mock as a provider
+        # The mock and `stuntllm check` agree, and the site shows a column for each protocol.
+        # The key is a placeholder: the mock looks at no credential.
+        env:
+          STUNTLLM_CHECK_API_KEY: stuntllm
+        run: |
+          uv run --frozen stuntllm --port 8931 -q &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:8931/stuntllm/health >/dev/null
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_chat --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol anthropic_messages --base-url http://127.0.0.1:8931 --model claude-sonnet-4-5
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_responses --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_embeddings --base-url http://127.0.0.1:8931/v1 \
+            --model text-embedding-3-small
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_models --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol anthropic_models --base-url http://127.0.0.1:8931 --model claude-sonnet-4-5
+          kill %1
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: results
           path: results
+          retention-days: 14
+          if-no-files-found: error
+      - name: Keep what the tests saw of each operation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: observed
+          path: observed
           retention-days: 14
           if-no-files-found: error
 
@@ -47,7 +80,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Run the suite once per LiteLLM version
-        run: uv run python tools/litellm_matrix.py run --out results-matrix
+        run: >-
+          uv run python tools/litellm_matrix.py run --out results-matrix
+          --coverage observed-matrix
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -56,9 +91,115 @@ jobs:
           path: results-matrix
           retention-days: 14
           if-no-files-found: error
+      - name: Keep what each version reached
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: observed-matrix
+          path: observed-matrix
+          retention-days: 14
+          if-no-files-found: error
+
+  targets:
+    # Every other client, one job each, at the version its lockfile holds (targets/, uv.lock).
+    # A client is run where it can reach the mock and nothing else: the program targets in a
+    # network namespace (tools/confine.sh), so everything they need is installed before.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: openai-node, language: node }
+          - { target: anthropic-node, language: node }
+          - { target: ai-sdk, language: node }
+          - { target: openai-go, language: go }
+          - { target: anthropic-go, language: go }
+          - { target: claude-code, language: node }
+          - { target: codex, language: node }
+          - { target: langchain, language: python }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --frozen
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.language == 'node'
+        with:
+          node-version: "24"
+      - name: Install the client
+        if: matrix.language == 'node'
+        working-directory: targets/${{ matrix.target }}
+        run: npm ci --no-audit --no-fund
+      - name: Put Claude Code's binary in place
+        # Its postinstall script, which npm does not run unless allowed to.
+        if: matrix.target == 'claude-code'
+        working-directory: targets/claude-code
+        run: node node_modules/@anthropic-ai/claude-code/install.cjs
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: targets/${{ matrix.target }}/go.mod
+          cache-dependency-path: targets/${{ matrix.target }}/go.sum
+      - name: Fetch and build the client
+        # The runner builds again inside the namespace, from what this leaves in the caches.
+        if: matrix.language == 'go'
+        working-directory: targets/${{ matrix.target }}
+        run: go build -o target.bin .
+      - name: Run the target, confined to the mock
+        if: matrix.language != 'python'
+        run: >-
+          tools/confine.sh .venv/bin/python tools/litellm_matrix.py run
+          --target ${{ matrix.target }} --out results-target --coverage observed-target
+      - name: Run the target's suite
+        if: matrix.language == 'python'
+        run: >-
+          uv run python tools/litellm_matrix.py run
+          --target ${{ matrix.target }} --out results-target --coverage observed-target
+      - name: Keep the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-target-${{ matrix.target }}
+          path: results-target
+          retention-days: 14
+          if-no-files-found: error
+      - name: Keep what the client reached
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: observed-target-${{ matrix.target }}
+          path: observed-target
+          retention-days: 14
+          if-no-files-found: error
+
+  drift:
+    # The vendors' machine-readable specs against `specs/` and the samples. It fetches from
+    # the network, needs no key, and never runs for a pull request: a vendor changing its API
+    # must not block an unrelated change. It fails on a difference nobody has listed; the site
+    # is built and published all the same, and shows it.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install the newest SDKs compared with, and what reads the specs
+        run: |
+          uv sync --frozen
+          uv pip install --upgrade anthropic boto3 botocore pyyaml jsonschema
+      - name: Compare
+        run: .venv/bin/python tools/spec_drift.py --out drift/spec-drift.json
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: drift
+          path: drift
+          retention-days: 14
+          if-no-files-found: warn
 
   site:
-    needs: [test, matrix]
+    needs: [test, matrix, targets, drift]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -73,9 +214,40 @@ jobs:
         with:
           name: results-matrix
           path: results-matrix
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: observed
+          path: observed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: observed-matrix
+          path: observed-matrix
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-target-*
+          path: results-targets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: observed-target-*
+          path: observed-targets
+          merge-multiple: true
+      - name: Make a folder for targets that left nothing
+        run: mkdir -p results-targets observed-targets
+      - name: Generate the coverage table
+        run: >-
+          uv run python -m stuntllm.coverage
+          --observed observed observed-matrix observed-targets --out coverage.json
+      - name: Take the spec diff of this run
+        if: needs.drift.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drift
+          path: drift
       - name: Build the site from this run
         if: github.event_name == 'pull_request'
-        run: uv run python -m stuntllm.results site results results-matrix --out site/results
+        run: uv run python -m stuntllm.results site results results-matrix results-targets --coverage coverage.json --out site/results
       - name: Keep the site as an artifact
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -100,9 +272,26 @@ jobs:
             *) echo "fetching the previous runs failed: HTTP $status" >&2
                exit 1 ;;
           esac
+      - name: Fetch the spec diff the site shows, when this run made none
+        if: github.event_name != 'pull_request'
+        run: |
+          [ -f drift/spec-drift.json ] && exit 0
+          mkdir -p drift
+          status=$(curl -sS -o drift/spec-drift.json -w '%{http_code}' \
+            "${{ steps.pages.outputs.base_url }}/results/data/spec-drift.json") || status=000
+          case $status in
+            200) echo "showing the last spec diff the site has" ;;
+            404) rm -f drift/spec-drift.json ;;
+            *) echo "fetching the last spec diff failed: HTTP $status" >&2
+               exit 1 ;;
+          esac
       - name: Build the site with its history
         if: github.event_name != 'pull_request'
-        run: uv run python -m stuntllm.results site results results-matrix previous --out site/results
+        run: >-
+          uv run python -m stuntllm.results site results results-matrix results-targets previous
+          --coverage coverage.json
+          $([ -f drift/spec-drift.json ] && echo --drift drift/spec-drift.json)
+          --out site/results
       - name: Ready the site for Pages
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -110,8 +299,13 @@ jobs:
           path: site
 
   deploy:
-    needs: [test, site]
-    if: github.event_name != 'pull_request'
+    needs: [test, matrix, targets, site]
+    # `drift` is skipped on a push and fails on a difference; neither may keep the site back,
+    # which is why the results this does depend on are named here.
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
+      && needs.matrix.result == 'success' && needs.targets.result == 'success'
+      && needs.site.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

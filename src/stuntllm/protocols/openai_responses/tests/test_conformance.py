@@ -184,3 +184,8 @@ def test_midstream_fails_the_response(openai_client: OpenAI) -> None:
 
     read()
     assert seen[-1] == "response.failed"
+
+
+def test_a_body_the_api_refuses_is_refused_in_its_words(openai_client: OpenAI) -> None:
+    with pytest.raises(openai.BadRequestError, match=r"Unknown parameter: 'bogus'\."):
+        openai_client.responses.create(model=MODEL, input=ask(), extra_body={"bogus": 1})

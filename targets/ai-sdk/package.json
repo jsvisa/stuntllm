@@ -1,0 +1,11 @@
+{
+  "name": "stuntllm-target-ai-sdk",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/openai": "4.0.143",
+    "ai": "7.1.18",
+    "zod": "4.6.7"
+  }
+}

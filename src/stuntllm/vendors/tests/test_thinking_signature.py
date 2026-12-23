@@ -438,6 +438,7 @@ def test_the_envelope_of_each_surface(standing: Running) -> None:
             "type": "error",
             "error": {"type": "invalid_request_error", "message": FORGED},
         }
-        sent = http.post(f"/bedrock/model/{MODEL}/invoke", json=body, headers=signed)
+        versioned = {"anthropic_version": "bedrock-2023-05-31", **body}
+        sent = http.post(f"/bedrock/model/{MODEL}/invoke", json=versioned, headers=signed)
         assert sent.status_code == 400
         assert sent.json() == {"message": WRAP + FORGED}

@@ -48,7 +48,11 @@ def converse(mark: str) -> dict[str, Any]:
 
 
 def invoke(mark: str) -> dict[str, Any]:
-    return {"max_tokens": 16, "messages": [{"role": "user", "content": f"hi {mark}"}]}
+    return {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": 16,
+        "messages": [{"role": "user", "content": f"hi {mark}"}],
+    }
 
 
 WITHOUT_A_PLACE: list[tuple[str, Body, dict[str, str]]] = [

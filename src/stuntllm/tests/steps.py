@@ -18,10 +18,8 @@ from typing import Any
 
 import httpx
 
+from stuntllm.probes.shapes import assert_exact
 from stuntllm.tests import samples
-
-EXACT = ("status", "processing_status", "done", "type", "deleted")
-"""Keys whose value in a sample is the value the mock must send, wherever it is in the body."""
 
 FIELDS = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\}")
 
@@ -40,12 +38,9 @@ def run(
 ) -> None:
     """Send each step of one sample, with its directive in the `x-stuntllm` header, and check
     what each step is answered."""
-    source = samples.load(package, document)["source"]
-    assert source["kind"] == "documentation", source
-    assert source["pinned"] is False, source
-    sample = next(
-        item for item in samples.load(package, document)["samples"] if item["name"] == name
-    )
+    loaded = samples.load(package, document)
+    sample = next(item for item in loaded["samples"] if item["name"] == name)
+    samples.check_source(samples.source_of(loaded, sample))
     known: dict[str, Any] = {}
     for step in sample["steps"]:
         known = _step(http, step, known, dict(headers or {}))
@@ -94,20 +89,6 @@ def _step(http: httpx.Client, step: dict[str, Any], known: dict[str, Any], heade
             samples.assert_shape(line, shape)
             assert_exact(line, shape)
     return known
-
-
-def assert_exact(mock: object, shape: object, path: str = "$") -> None:
-    """The keys in `EXACT_KEYS` hold in the mock exactly what the sample says."""
-    if isinstance(shape, dict) and isinstance(mock, dict):
-        for key, value in shape.items():
-            if key in EXACT:
-                assert mock.get(key) == value, (
-                    f"{path}.{key}: {value!r} was expected, got {mock.get(key)!r}"
-                )
-            assert_exact(mock.get(key), value, f"{path}.{key}")
-    elif isinstance(shape, list) and isinstance(mock, list):
-        for index, (item, expected) in enumerate(zip(mock, shape, strict=True)):
-            assert_exact(item, expected, f"{path}[{index}]")
 
 
 def _fill(value: Any, known: Mapping[str, Any]) -> Any:

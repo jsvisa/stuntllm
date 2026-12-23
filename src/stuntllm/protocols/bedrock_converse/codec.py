@@ -28,7 +28,11 @@ class BedrockConverseCodec(Codec):
 
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
         """The ConverseRequest schema; CountTokens wraps its API's input and is not checked."""
-        return None if request.operation == "count_tokens" else converse_spec.validate
+        if request.operation == "count_tokens":
+            return None
+        if request.operation == "converse_stream":
+            return converse_spec.validate_stream
+        return converse_spec.validate
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         http.require_sigv4(request)

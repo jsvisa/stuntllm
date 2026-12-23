@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import ClassVar
 
 from stuntllm.core.faults import ErrorKind
@@ -13,6 +13,7 @@ from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route
 from stuntllm.protocols.openai_compat import embeddings, errors
 from stuntllm.protocols.openai_compat.http import RATE_LIMIT_NAMES, response_headers, stream_headers
 from stuntllm.protocols.openai_compat.request import embeddings_description
+from stuntllm.specs import openai_embeddings as embeddings_spec
 
 
 class OpenAIEmbeddingsCodec(Codec):
@@ -26,6 +27,9 @@ class OpenAIEmbeddingsCodec(Codec):
             Route("POST", "/v1/embeddings", "embeddings"),
             Route("POST", "/embeddings", "embeddings"),
         )
+
+    def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        return embeddings_spec.validate
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         body = request.json

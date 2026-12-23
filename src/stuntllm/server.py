@@ -16,7 +16,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import cached_property, partial
 from typing import Any
 from urllib.parse import parse_qsl, unquote
 
@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 from uvicorn.protocols.utils import ClientDisconnected
 
-from stuntllm import __version__
+from stuntllm import __version__, coverage
 from stuntllm.core import jsonio
 from stuntllm.core.directives import (
     URL_NAME,
@@ -868,6 +868,8 @@ class Stuntllm:
                 "ok": True,
                 "version": __version__,
                 "protocols": [codec.name for codec in self.codecs],
+                # The full table, with what tested it, is `python -m stuntllm.coverage`.
+                "coverage": self._coverage,
             }
         elif method == "GET" and remainder == "requests":
             params = request.query_params
@@ -885,6 +887,10 @@ class Stuntllm:
             await _reject(send, 404, f"No control endpoint for {method} {request.url.path}.")
             return
         await _send_bytes(send, 200, jsonio.dumps(body).encode())
+
+    @cached_property
+    def _coverage(self) -> dict[str, int]:
+        return coverage.build(self.codecs).summary()
 
     def request_log(
         self, *, tag: str | None = None, label: str | None = None, limit: int | None = None

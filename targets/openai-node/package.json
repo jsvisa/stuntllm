@@ -1,0 +1,8 @@
+{
+  "name": "stuntllm-target-openai-node",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "openai": "7.82.1"
+  }
+}

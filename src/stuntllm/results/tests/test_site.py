@@ -9,14 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from stuntllm.results import model, site
+from stuntllm import coverage
+from stuntllm.results import drift, model, site
 from stuntllm.results.model import Outcome, ResultsError, Run
 from stuntllm.results.tests import pages, samples
 
 COLUMNS = ["litellm@1.75.5", "litellm@1.77.4", "stuntllm@0.1.0"]
 """The targets of the cast, in the order the site shows them."""
 
-COUNTS = ["Passed", "Failed", "Errored", "Skipped", "Unsupported", "Not run"]
+COUNTS = ["Passed", "Failed", "Errored", "Skipped", "Unsupported", "Looser", "Not run"]
 """How the tables count a run: a column for each way a case can come out."""
 
 OLD_AT, OWN_AT, NEW_AT = ("2026-12-08 06:06 UTC", "2026-12-11 06:06 UTC", "2026-12-13 12:06 UTC")
@@ -38,8 +39,9 @@ Element = pages.Element
 
 LEGEND = (
     "A case comes out passed when its check held, failed when its check did not hold, errored "
-    "when it could not reach its check, skipped when the suite chose not to run it, or "
-    "unsupported when the target has no way to run it. A case is not run when the session "
+    "when it could not reach its check, skipped when the suite chose not to run it, "
+    "unsupported when the target has no way to run it, or looser when the target took what the "
+    "vendor refuses. A case is not run when the session "
     "ended before it ran to its end. A cell that reads — is a case the target\u2019s run did not "
     "have."
 )
@@ -310,15 +312,15 @@ def test_the_targets_table_counts_how_each_latest_run_came_out(built: Path) -> N
     assert [pages.said(row[0][1]) for row in rows] == ["the LiteLLM proxy"] * 2 + [
         "the mock's own test suite"
     ]
-    assert [said(row)[3:9] for row in rows] == [
-        ["2", "1", "0", "0", "0", "3"],
-        ["1", "1", "0", "0", "1", "0"],
-        ["4", "0", "0", "0", "0", "0"],
+    assert [said(row)[3:10] for row in rows] == [
+        ["2", "1", "0", "0", "0", "0", "3"],
+        ["1", "1", "0", "0", "1", "0", "0"],
+        ["4", "0", "0", "0", "0", "0", "0"],
     ]
-    assert [[cell.get("class") for cell in row[3:9]] for row in rows] == [
-        ["n", "n", "n z", "n z", "n z", "n"],
-        ["n", "n", "n z", "n z", "n", "n z"],
-        ["n", "n z", "n z", "n z", "n z", "n z"],
+    assert [[cell.get("class") for cell in row[3:10]] for row in rows] == [
+        ["n", "n", "n z", "n z", "n z", "n z", "n"],
+        ["n", "n", "n z", "n z", "n", "n z", "n z"],
+        ["n", "n z", "n z", "n z", "n z", "n z", "n z"],
     ]
     assert [pages.said(row[1][0]) for row in rows] == [OLD_AT, NEW_AT, OWN_AT]
     assert [pages.said(flag) for row in rows for flag in flags(row[1])] == ["incomplete"]
@@ -374,10 +376,10 @@ def test_the_history_lists_every_run_kept_the_newest_first(built: Path) -> None:
         f"runs/{samples.OLD}.html",
     ]
     assert [said(row)[1] for row in rows] == ["litellm@1.77.4", "stuntllm@0.1.0", "litellm@1.75.5"]
-    assert [said(row)[3:9] for row in rows] == [
-        ["1", "1", "0", "0", "1", "0"],
-        ["4", "0", "0", "0", "0", "0"],
-        ["2", "1", "0", "0", "0", "3"],
+    assert [said(row)[3:10] for row in rows] == [
+        ["1", "1", "0", "0", "1", "0", "0"],
+        ["4", "0", "0", "0", "0", "0", "0"],
+        ["2", "1", "0", "0", "0", "0", "3"],
     ]
     assert [pages.said(flag) for row in rows for flag in flags(row[0])] == ["incomplete"]
     assert [said(row)[-1] for row in rows] == ["7.2 s", "42.0 s", "9.0 s"]
@@ -712,7 +714,7 @@ def test_a_run_with_no_case_is_a_column_that_says_it_had_none(tmp_path: Path) ->
     ]
     [_, *columns] = table(tmp_path / "with" / "index.html", "targets")
     [column] = [row for row in columns if named(row[0]) == "stuntllm@0.1.0"]
-    assert said(column)[3:9] == ["0"] * 6
+    assert said(column)[3:10] == ["0"] * 7
     assert pages.said(column[1][0]) == "2026-12-12 06:06 UTC"
     [flag] = flags(column[1])
     assert flag.get("title") == "the run did not finish whole: exit status 5"
@@ -807,3 +809,47 @@ def test_a_time_is_written_to_the_minute_in_utc() -> None:
 def test_a_number_of_things_is_written_with_its_noun() -> None:
     assert site._many(1, "target") == "1 target"
     assert site._many(3, "target") == "3 targets"
+
+
+def test_a_coverage_table_gets_a_page_of_its_own(tmp_path: Path) -> None:
+    table = coverage.build(
+        observations=[coverage.Observation(protocol="openai_chat", operation="chat", sdk="openai")]
+    )
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, table=table)
+    assert (out / "coverage.html").exists()
+    assert 'href="coverage.html"' in (out / "index.html").read_text(encoding="utf-8")
+    assert coverage.read(out / "data" / "coverage.json") == table
+    text = (out / "coverage.html").read_text(encoding="utf-8")
+    assert "openai_chat" in text
+    assert "not measured" not in text
+    for page in pages.pages(out):
+        pages.read(page)
+
+
+def test_a_table_that_saw_no_run_does_not_say_nothing_tested_it(tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, table=coverage.build())
+    assert "not measured" in (out / "coverage.html").read_text(encoding="utf-8")
+
+
+def test_a_spec_diff_gets_a_page_and_is_kept_for_the_next_build(tmp_path: Path) -> None:
+    diff = drift.Report(
+        checked_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
+        revisions={"openai": "1.0"},
+        findings=[
+            drift.Finding(vendor="openai", kind="spec-lacks", operation="/v1/x", name="new_one"),
+            drift.Finding(
+                vendor="openai", kind="spec-lacks", operation="/v1/x", name="old", known="why"
+            ),
+        ],
+    )
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, diff=diff)
+    text = (out / "drift.html").read_text(encoding="utf-8")
+    assert "1 new difference, 1 known" in text
+    assert "new_one" in text
+    assert drift.read(out / "data" / "spec-drift.json") == diff
+    assert 'href="drift.html"' in (out / "index.html").read_text(encoding="utf-8")
+    for page in pages.pages(out):
+        pages.read(page)

@@ -21,5 +21,5 @@ def test_sample(http: httpx.Client, name: str) -> None:
 def test_the_samples_say_where_they_come_from() -> None:
     source = samples.load(PACKAGE, DOCUMENT)["source"]
     assert source["kind"] == "documentation"
-    assert source["pinned"] is False, "a sample is pinned only once it was recorded"
+    assert source["pinned"] is False, "a recorded sample is kept outside the repository"
     assert source["url"].startswith("https://docs.")

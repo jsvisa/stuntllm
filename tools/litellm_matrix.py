@@ -1,4 +1,15 @@
-"""The LiteLLM version matrix: one run of the compatibility suite per LiteLLM release.
+"""The target runner: the compatibility matrix's columns, one run per target and version.
+
+`--target` names what is run: `litellm` (the default), `langchain`, or one of the programs in
+`targets/` (see `targets.py`). `targets` lists them all.
+
+    python tools/litellm_matrix.py targets
+    python tools/litellm_matrix.py run --out runs --target openai-node
+
+A client is run only where it can reach the mock and nothing else: see `guard.py`. LangChain
+and LiteLLM are pytest suites, which the suite's own socket guard keeps on loopback.
+
+LiteLLM is the target with a matrix of versions.
 
 The suite under `src/stuntllm/tests/test_litellm_*.py` pins, per provider, what the
 gateway sends upstream and what the client gets back. Run once per version, each run is
@@ -29,6 +40,8 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+import targets
 
 PYPI = "https://pypi.org/pypi/litellm/json"
 """LiteLLM's release list: every published version with its files."""
@@ -128,7 +141,39 @@ def select(
     return Selection(versions=list(dict.fromkeys(versions)))
 
 
-def run_one(version: str, results: Path) -> bool:
+LANGCHAIN_VERSION = "from importlib.metadata import version; print(version('langchain-core'))"
+
+
+def run_langchain(results: Path, coverage: Path | None = None) -> bool:
+    """The LangChain suite at the locked versions, its group synced for the run."""
+    uv = ["uv", "run", "--group", "langchain"]
+    version = subprocess.run(
+        [*uv, "python", "-c", LANGCHAIN_VERSION],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    command = [
+        *uv,
+        "pytest",
+        "-q",
+        "-p",
+        "stuntllm.results.pytest_plugin",
+        f"--stuntllm-results={results}",
+        f"--stuntllm-target=langchain@{version}",
+        "--stuntllm-target-about=LangChain's chat models; the version is langchain-core's",
+        "src/stuntllm/tests/test_langchain.py",
+    ]
+    if coverage is not None:
+        command += [
+            "-p",
+            "stuntllm.coverage.pytest_plugin",
+            f"--stuntllm-coverage={coverage / f'langchain-{version}.json'}",
+        ]
+    return subprocess.run(command, timeout=PER_VERSION_SECONDS, check=False).returncode == 0
+
+
+def run_one(version: str, results: Path, coverage: Path | None = None) -> bool:
     """The suite against one LiteLLM version, its run written beside the others."""
     command = [
         "uv",
@@ -143,15 +188,49 @@ def run_one(version: str, results: Path) -> bool:
         f"--stuntllm-target=litellm@{version}",
         *SUITE,
     ]
+    if coverage is not None:
+        # What this version reached of each operation, for the site's coverage table.
+        command += [
+            "-p",
+            "stuntllm.coverage.pytest_plugin",
+            f"--stuntllm-coverage={coverage / f'litellm-{version}.json'}",
+        ]
     print(f"== litellm {version} ==")
     finished = subprocess.run(command, timeout=PER_VERSION_SECONDS, check=False)
     return finished.returncode == 0
 
 
+ALL_TARGETS = ("litellm", "langchain", *targets.PROGRAMS)
+
+
+def run_other(given: argparse.Namespace) -> int:
+    """A target that has no matrix of versions: what is locked or installed is what runs."""
+    results: Path = given.out
+    results.mkdir(parents=True, exist_ok=True)
+    if given.coverage is not None:
+        given.coverage.mkdir(parents=True, exist_ok=True)
+    if given.target == "langchain":
+        passed = run_langchain(results, given.coverage)
+    else:
+        passed = targets.run_program(given.target, results, given.coverage)
+    if given.site:
+        build_site(results, given.site)
+    return 0 if passed else 1
+
+
+def build_site(results: Path, site: Path) -> None:
+    if site.exists():
+        # the site is a derived artifact, wholly determined by the runs: a rebuild starts
+        # from nothing
+        shutil.rmtree(site)
+    command = ["uv", "run", "python", "-m", "stuntllm.results", "site", str(results)]
+    subprocess.run([*command, "--out", str(site)], check=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python tools/litellm_matrix.py",
-        description="Run the LiteLLM compatibility suite once per LiteLLM version.",
+        description="Run a target of the compatibility matrix against the mock.",
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
@@ -160,15 +239,24 @@ def main(argv: list[str] | None = None) -> int:
     listed.add_argument("--lts-line", default=LTS_LINE, help="the LTS line, or empty for none")
     listed.add_argument("--extra", action="append", default=[], help="a version added as is")
 
-    matrix = commands.add_parser("run", help="run the suite once per selected version")
+    commands.add_parser("targets", help="print the targets and exit")
+
+    matrix = commands.add_parser("run", help="run a target; LiteLLM once per selected version")
+    matrix.add_argument("--target", default="litellm", choices=ALL_TARGETS)
     matrix.add_argument("--out", type=Path, required=True, help="folder the runs are written to")
     matrix.add_argument("--site", type=Path, help="also build the results site here")
+    matrix.add_argument("--coverage", type=Path, help="folder for what each version reached")
     matrix.add_argument("--lines", type=int, default=SUPPORT_WINDOW, help="stable lines kept")
     matrix.add_argument("--lts-line", default=LTS_LINE, help="the LTS line, or empty for none")
     matrix.add_argument("--extra", action="append", default=[], help="a version added as is")
     matrix.add_argument("--versions", help="the whole selection, comma-separated")
 
     given = parser.parse_args(argv)
+    if given.command == "targets":
+        print("\n".join(ALL_TARGETS))
+        return 0
+    if given.command == "run" and given.target != "litellm":
+        return run_other(given)
     selection = select(
         lines=given.lines,
         lts_line=given.lts_line or None,
@@ -181,27 +269,12 @@ def main(argv: list[str] | None = None) -> int:
 
     results: Path = given.out
     results.mkdir(parents=True, exist_ok=True)
-    failed = [version for version in selection.versions if not run_one(version, results)]
+    failed = [
+        version for version in selection.versions if not run_one(version, results, given.coverage)
+    ]
 
     if given.site:
-        if given.site.exists():
-            # the site is a derived artifact, wholly determined by the runs: a rebuild
-            # starts from nothing
-            shutil.rmtree(given.site)
-        subprocess.run(
-            [
-                "uv",
-                "run",
-                "python",
-                "-m",
-                "stuntllm.results",
-                "site",
-                str(results),
-                "--out",
-                str(given.site),
-            ],
-            check=True,
-        )
+        build_site(results, given.site)
 
     if failed:
         print(f"failed on: {', '.join(failed)}")

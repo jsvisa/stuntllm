@@ -30,7 +30,8 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
-from stuntllm.results import model
+from stuntllm import coverage
+from stuntllm.results import drift, model
 from stuntllm.results.model import ID_PATTERN, Case, Mock, Outcome, ResultsError, Run, Target
 
 KEEP = 30
@@ -42,6 +43,7 @@ SLOWEST = 10
 ORDER = (
     Outcome.FAILED,
     Outcome.ERRORED,
+    Outcome.LOOSER,
     Outcome.UNSUPPORTED,
     Outcome.SKIPPED,
     Outcome.NOT_RUN,
@@ -57,6 +59,7 @@ COUNTED = (
     Outcome.ERRORED,
     Outcome.SKIPPED,
     Outcome.UNSUPPORTED,
+    Outcome.LOOSER,
     Outcome.NOT_RUN,
 )
 """The outcomes as the tables count them, a column each."""
@@ -67,6 +70,7 @@ SAID = {
     Outcome.ERRORED: "errored",
     Outcome.SKIPPED: "skipped",
     Outcome.UNSUPPORTED: "unsupported",
+    Outcome.LOOSER: "looser",
     Outcome.NOT_RUN: "not run",
 }
 """How an outcome is said on a page."""
@@ -77,6 +81,7 @@ MEANS = {
     Outcome.ERRORED: "when it could not reach its check",
     Outcome.SKIPPED: "when the suite chose not to run it",
     Outcome.UNSUPPORTED: "when the target has no way to run it",
+    Outcome.LOOSER: "when the target took what the vendor refuses",
     Outcome.NOT_RUN: "when the session ended before it ran to its end",
 }
 """What an outcome says of a case, for a reader who has none of the format in mind."""
@@ -85,9 +90,10 @@ SITE = "stuntllm test results"
 """What every page is titled after, and what its top line says: the site's own name."""
 
 INTRO = (
-    "<p>Each column is a <strong>target</strong>: an LLM gateway tested against the mock, at one "
-    "version, or the mock itself, whose cases say how it behaves and nothing about a gateway. A "
-    "cell is how the target\u2019s <em>latest run</em> came out; the runs before it are in the "
+    "<p>Each column is a <strong>target</strong> at one version: an LLM gateway, a client SDK "
+    "or a coding agent tested against the mock, a <code>stuntllm check</code> of one of its "
+    "protocols, or the mock itself, whose cases say how it behaves and nothing about a gateway. "
+    "A cell is how the target\u2019s <em>latest run</em> came out; the runs before it are in the "
     "history at the bottom of the page.</p>"
     "<p>A <strong>pass</strong> means that, against the mock\u2019s scripted answers, the target "
     "did what its case asked. No case talks to a real provider, so a pass is a statement about "
@@ -173,6 +179,37 @@ HEAD_SLOW = (_head("Case"), _head("Took", "n"))
 """The columns of the table of a run's slowest cases."""
 
 
+COVERAGE_LINK = '<p><a href="coverage.html">Coverage by protocol and operation</a></p>'
+"""The first page's way to the coverage table, when the site has one."""
+
+COVERAGE_INTRO = (
+    "<p>What the mock serves, and how far each answer can be trusted. <strong>Spec</strong>: the "
+    "mock refuses a request the vendor would refuse. <strong>Parsed by</strong>: an official "
+    "SDK\u2019s conformance test got an answer of the operation. <strong>Tested by</strong>: a "
+    "target\u2019s compatibility test reached it.</p>"
+)
+
+UNOBSERVED = "This build saw no test run, so what parsed and tested each operation is not said."
+
+HEAD_COVERAGE = (_head("Operation"), _head("Spec"), _head("Parsed by"), _head("Tested by"))
+
+
+DRIFT_LINK = '<p><a href="drift.html">The mock against the vendors\u2019 specs</a></p>'
+"""The first page's way to the spec diff, when the site has one."""
+
+DRIFT_INTRO = (
+    "<p>Every night the vendors\u2019 machine-readable specs are compared with the request "
+    "specs, the samples and the streams of the mock. <strong>spec-lacks</strong> is a request "
+    "field the vendor has and the mock does not name, <strong>vendor-lacks</strong> the "
+    "reverse, <strong>sample-refused</strong> a sample answer the vendor\u2019s schema refuses, "
+    "<strong>event-</strong> a stream event on one side only, <strong>upstream-</strong> a "
+    "change at the vendor since the repository\u2019s inventory.</p>"
+)
+
+HEAD_DRIFT_NEW = (_head("Name"), _head("Kind"), _head("Detail"))
+HEAD_DRIFT_KNOWN = (_head("Name"), _head("Kind"), _head("Why it is accepted"))
+
+
 @dataclass(frozen=True)
 class Built:
     """What a build made, in numbers."""
@@ -226,13 +263,21 @@ class Column:
         return _version(self.target.name), _version(self.target.version)
 
 
-def build(runs: Iterable[Run], out: Path, *, keep: int = KEEP) -> Built:
+def build(
+    runs: Iterable[Run],
+    out: Path,
+    *,
+    keep: int = KEEP,
+    table: coverage.Table | None = None,
+    diff: drift.Report | None = None,
+) -> Built:
     """Write the site of these runs to `out`, which is a new folder or an empty one.
 
     The folder has to be empty because the site is published as it is: a page left in it by an
     earlier build would be published with the new pages. Two runs of one id that differ raise
     `ResultsError`, and so does an empty list of runs: a site of nothing would read as a suite
-    that has no case.
+    that has no case. `table` is the coverage table and `diff` the report of the spec diff;
+    each gets a page of its own.
     """
     held = model.merge(runs)
     columns, dropped = _columns(held, keep)
@@ -241,7 +286,14 @@ def build(runs: Iterable[Run], out: Path, *, keep: int = KEEP) -> Built:
     _apart(names)
     _empty(out)
     built = datetime.now(UTC)
-    pages = [("index.html", _index(columns, groups, names, built))]
+    linked = [] if table is None else [COVERAGE_LINK]
+    if diff is not None:
+        linked.append(DRIFT_LINK)
+    pages = [("index.html", _index(columns, groups, names, built, linked))]
+    if table is not None:
+        pages.append(("coverage.html", _coverage(table, built)))
+    if diff is not None:
+        pages.append(("drift.html", _drift(diff, built)))
     pages += [
         (f"groups/{names[group]}.html", _group(group, ids, columns, names, built))
         for group, ids in groups.items()
@@ -253,6 +305,11 @@ def build(runs: Iterable[Run], out: Path, *, keep: int = KEEP) -> Built:
         _write(out, relative, text)
     _write(out, "style.css", css)
     model.save_bundle(kept, out / "data" / "runs.json")
+    if table is not None:
+        coverage.save(table, out / "data" / "coverage.json")
+    if diff is not None:
+        # Kept with the site, so that a build with no diff of its own shows the last one.
+        _write(out, "data/spec-drift.json", diff.model_dump_json(indent=1) + "\n")
     return Built(
         targets=len(columns),
         runs=len(kept),
@@ -335,6 +392,7 @@ def _index(
     groups: dict[str, list[str]],
     names: dict[str, str],
     built: datetime,
+    linked: Sequence[str] = (),
 ) -> str:
     """The first page: the targets, the matrix of groups by target, and the history."""
     matrix = _matrix(columns, groups, names) if groups else NO_CASE
@@ -342,6 +400,7 @@ def _index(
         [
             "<h1>Test results</h1>",
             INTRO,
+            *linked,
             LEGEND,
             '<section id="targets"><h2>Targets</h2>',
             _table(HEAD_TARGETS, [_target(column) for column in columns], "targets", "Targets"),
@@ -356,6 +415,79 @@ def _index(
         ]
     )
     return page(SITE, body, 0, built)
+
+
+def _coverage(table: coverage.Table, built: datetime) -> str:
+    """The coverage table's page: a table per protocol, a row per operation."""
+    counts = table.summary()
+    told = [
+        "<h1>Coverage</h1>",
+        '<p><a href="index.html">Test results</a></p>',
+        (
+            f'<p class="lead">{_many(counts["protocols"], "protocol")}, '
+            f"{_many(counts['operations'], 'operation')}, {counts['held_to_a_spec']} held to "
+            f"the vendor's request schema, {_many(counts['pinned_samples'], 'pinned sample')}. "
+            f"Generated from stuntllm {esc(table.version)}. "
+            'The same as <a href="data/coverage.json">JSON</a>.</p>'
+        ),
+        COVERAGE_INTRO,
+    ]
+    if not table.observed:
+        told.append(f"<p>{UNOBSERVED}</p>")
+    for protocol in table.protocols:
+        rows = []
+        for row in protocol.operations:
+            routes = "".join(f'<span class="where">{esc(route)}</span>' for route in row.routes)
+            seen = [
+                esc(", ".join(found)) or DASH if table.observed else "not measured"
+                for found in (row.sdks, row.targets)
+            ]
+            rows.append(
+                f'<th scope="row" class="case">{esc(row.operation)}{routes}</th>'
+                f"<td>{'yes' if row.request_spec else 'no'}</td>"
+                + "".join(f"<td>{one}</td>" for one in seen)
+            )
+        told += [
+            f"<h2>{esc(protocol.name)}</h2>",
+            f"<p>Pinned samples: {protocol.pinned_samples}</p>",
+            _table(HEAD_COVERAGE, rows, "cases", protocol.name),
+        ]
+    return page(f"Coverage \u00b7 {SITE}", "".join(told), 0, built)
+
+
+def _drift(diff: drift.Report, built: datetime) -> str:
+    """The spec diff's page: what is new first, then what is known and why."""
+    new = [finding for finding in diff.findings if finding.known is None]
+    known = [finding for finding in diff.findings if finding.known is not None]
+    revisions = " \u00b7 ".join(f"{vendor}: {told}" for vendor, told in diff.revisions.items())
+    told = [
+        "<h1>Spec differences</h1>",
+        '<p><a href="index.html">Test results</a></p>',
+        (
+            f'<p class="lead">Checked {esc(when(diff.checked_at))} against {esc(revisions)}. '
+            f"{_many(len(new), 'new difference')}, {len(known)} known, "
+            f"{_many(len(diff.stale), 'stale entry')}. "
+            'The same as <a href="data/spec-drift.json">JSON</a>.</p>'
+        ),
+        DRIFT_INTRO,
+    ]
+    for title, findings in (("New", new), ("Known", known)):
+        told.append(f"<h2>{title}</h2>")
+        if not findings:
+            told.append("<p>None.</p>")
+            continue
+        rows = [
+            f'<th scope="row" class="case">{esc(f.name)}'
+            f'<span class="where">{esc(f.vendor)} {esc(f.operation)}</span></th>'
+            f'<td class="kind">{esc(f.kind)}</td><td>{esc(f.known or f.detail)}</td>'
+            for f in findings
+        ]
+        head = HEAD_DRIFT_KNOWN if title == "Known" else HEAD_DRIFT_NEW
+        told.append(_table(head, rows, "cases", title))
+    if diff.stale:
+        told.append("<h2>Stale entries of the known list</h2>")
+        told.extend(f"<p>{esc(json.dumps(entry))}</p>" for entry in diff.stale)
+    return page(f"Spec differences \u00b7 {SITE}", "".join(told), 0, built)
 
 
 def _group(
@@ -773,7 +905,9 @@ def duration(seconds: float) -> str:
 
 
 def _many(count: int, noun: str) -> str:
-    return f"{count} {noun}" + ("" if count == 1 else "s")
+    if count != 1:
+        noun = f"{noun[:-1]}ies" if noun.endswith("y") else f"{noun}s"
+    return f"{count} {noun}"
 
 
 def _newest(run: Run) -> tuple[datetime, str]:
