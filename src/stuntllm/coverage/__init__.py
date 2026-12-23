@@ -15,12 +15,8 @@ from the table.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
-from functools import cache
-from importlib.resources import files
-from importlib.resources.abc import Traversable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -28,6 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from stuntllm import __version__
 from stuntllm.core import models
+from stuntllm.probes import corpus
 from stuntllm.protocols.base import Codec
 from stuntllm.protocols.registry import default_codecs
 
@@ -100,11 +97,16 @@ class Table(_Model):
         }
 
 
-def build(codecs: Sequence[Codec] | None = None, observations: Iterable[Observation] = ()) -> Table:
-    """The table of `codecs`, by default every registered protocol, with what was observed."""
+def build(
+    codecs: Sequence[Codec] | None = None,
+    observations: Iterable[Observation] = (),
+    samples: Path | None = None,
+) -> Table:
+    """The table of `codecs`, by default every registered protocol, with what was observed, and
+    the count of the recorded samples in the private directory `samples`."""
     served = default_codecs() if codecs is None else codecs
     seen = list(observations)
-    pinned = pinned_samples()
+    pinned = pinned_samples(samples)
     protocols = []
     for codec in served:
         rows = []
@@ -131,22 +133,12 @@ def build(codecs: Sequence[Codec] | None = None, observations: Iterable[Observat
     return Table(version=__version__, observed=bool(seen), protocols=protocols)
 
 
-def _sample_files(folder: Traversable) -> Iterator[Traversable]:
-    for entry in folder.iterdir():
-        samples = entry.joinpath("samples")
-        if entry.is_dir() and samples.is_dir():
-            yield from (file for file in samples.iterdir() if file.name.endswith(".json"))
-
-
-@cache
-def pinned_samples() -> Counter[str]:
-    """How many samples the package ships that are marked pinned, by protocol."""
-    count: Counter[str] = Counter()
-    for file in _sample_files(files("stuntllm.protocols")):
-        document = json.loads(file.read_text(encoding="utf-8"))
-        if document["source"]["pinned"]:
-            count[document["protocol"]] += len(document["samples"])
-    return count
+def pinned_samples(directory: Path | None) -> Counter[str]:
+    """How many recorded samples a private directory holds, by protocol. The package's own are
+    never pinned."""
+    if directory is None:
+        return Counter()
+    return Counter(protocol for protocol, _ in corpus.private(directory))
 
 
 def read_observations(path: Path) -> list[Observation]:

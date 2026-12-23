@@ -78,6 +78,7 @@ and `data/coverage.json` beside the page is the same as JSON:
 ```sh
 uv run pytest -p stuntllm.coverage.pytest_plugin --stuntllm-coverage observed/suite.json
 uv run python -m stuntllm.coverage --observed observed --out coverage.json
+# add --samples DIR to count recorded samples kept outside the repository
 uv run python -m stuntllm.results site runs/ --coverage coverage.json --out site/results
 ```
 

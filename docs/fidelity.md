@@ -1,5 +1,34 @@
 # Fidelity
 
+## Recorded samples, kept outside the repository
+
+The package ships documentation-written samples only, and a test refuses any file under `src/`
+marked `"pinned": true`. Whoever records answers from a real provider keeps them in a
+directory of their own and names it with `STUNTLLM_SAMPLES=DIR`, or with `--samples DIR` where
+a command takes it. A file there has the samples' own format:
+
+```json
+{
+  "protocol": "openai_chat",
+  "source": {
+    "kind": "recording",
+    "pinned": true,
+    "recorded": {
+      "date": "2026-12-23",
+      "model": "the model's id",
+      "sdk": "openai 3.66.0",
+      "probe_set": "1",
+      "sanitizer": "1"
+    }
+  },
+  "samples": [{"name": "completion", "directive": {}, "request": {}, "response": {}}]
+}
+```
+
+A sample there is used in place of the shipped one of the same protocol and name, by the shape
+tests and by the coverage table, which shows how many there are and nothing of them. Every
+JSON file under the directory is read; one that does not say what recorded it is an error.
+
 ## The vendor's spec, on the wire
 
 A mock that answers any body cannot catch the failure a gateway exists to prevent: a

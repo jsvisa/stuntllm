@@ -1,80 +1,50 @@
-"""Comparing a mock's answer with a sample of the provider's documented shape.
+"""Running a codec's sample against the mock and checking the answer's shape.
 
-No sample is recorded from a real provider yet: each codec's `samples/` holds the shape its
-documentation shows. A shape test runs the sample's request against the mock and checks that
-the answer has every key of the sample, with the same kind of value, in the same order.
+The samples are read by `stuntllm.probes.corpus`, so `STUNTLLM_SAMPLES` lays recorded ones
+over them, and compared by `stuntllm.probes.shapes`: a shape test runs the sample's request
+against the mock and checks that the answer has every key of the sample, with the same kind of
+value, in the same order.
 """
 
 from __future__ import annotations
 
-import base64
 import copy
 import json
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
 import httpx
 
-EXACT_KEYS = {
-    "type",
-    "role",
-    "object",
-    "stop_reason",
-    "finish_reason",
-    "stopReason",
-    "finishReason",
-    "blockReason",
-}
-"""String values under these keys are not placeholders: the mock must send the same."""
+from stuntllm.probes.corpus import check_source, load, source_of
+from stuntllm.probes.shapes import (
+    ANY_LENGTH,
+    assert_shape,
+    assert_stream_shape,
+    aws_events_of,
+    skeleton,
+    sse_of,
+)
 
-ANY_LENGTH: Final = ["<any length>"]
-"""How a sample writes a list whose length the model decides, such as a vector's."""
-
-
-def skeleton(value: object) -> object:
-    """The shape of a JSON value: its keys, the kinds of its values, a list by its items."""
-    if isinstance(value, dict):
-        return {key: skeleton(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [skeleton(item) for item in value]
-    return type(value).__name__
-
-
-def assert_shape(mock: object, sample: object, path: str = "$", *, exact: bool = False) -> None:
-    """`mock` has every key of `sample` with the same kind of value; lists pair up in order.
-
-    Keys the mock has beyond the sample's are fine: a provider sends more or fewer optional
-    fields depending on the model. Other strings in the sample are placeholders. A list written
-    as `ANY_LENGTH` is only checked to be a list: its length is the model's to decide.
-    """
-    if isinstance(sample, dict):
-        assert isinstance(mock, dict), f"{path}: an object was expected, got {type(mock).__name__}"
-        for key, item in sample.items():
-            assert key in mock, f"{path}.{key} is missing"
-            assert_shape(mock[key], item, f"{path}.{key}", exact=key in EXACT_KEYS)
-    elif isinstance(sample, list):
-        assert isinstance(mock, list), f"{path}: a list was expected"
-        if sample == ANY_LENGTH:
-            return
-        expected = f"{path}: {len(sample)} items were expected, got {len(mock)}"
-        assert len(mock) == len(sample), expected
-        for index, (mock_item, sample_item) in enumerate(zip(mock, sample, strict=True)):
-            assert_shape(mock_item, sample_item, f"{path}[{index}]")
-    else:
-        kind = f"{path}: {skeleton(sample)} was expected, got {skeleton(mock)}"
-        assert type(mock) is type(sample), kind
-        if isinstance(sample, str) and exact:
-            assert mock == sample, f"{path}: {sample!r} was expected, got {mock!r}"
+__all__ = [
+    "ANY_LENGTH",
+    "assert_shape",
+    "assert_stream_shape",
+    "aws_events_of",
+    "check_source",
+    "json_marker",
+    "load",
+    "run_sample",
+    "sample_names",
+    "skeleton",
+    "source_of",
+    "sse_of",
+    "with_marker",
+]
 
 
 def json_marker(directive: dict[str, Any]) -> str:
     """The directive as a body marker."""
     return "[[stuntllm:" + json.dumps(directive) + "]]"
-
-
-def load(package: Path, name: str) -> dict[str, Any]:
-    """A codec's sample file: where it comes from, and its scenarios."""
-    return json.loads((package / "samples" / f"{name}.json").read_text())
 
 
 def sample_names(package: Path, name: str) -> list[str]:
@@ -95,10 +65,8 @@ def run_sample(
     A sample may name its own `path`; by default the codec's main route is used.
     """
     document = load(package, name)
-    source = document["source"]
-    assert source["kind"] == "documentation", source
-    assert source["pinned"] is False, source
     sample = next(item for item in document["samples"] if item["name"] == sample_name)
+    check_source(source_of(document, sample))
     body = with_marker(sample["request"], sample["directive"])
     files = body.pop("files", None)
     if files is None:
@@ -250,74 +218,3 @@ def _add_text_part(owner: dict[str, Any], marker: str) -> None:
     parts = owner.setdefault("parts", [])
     if isinstance(parts, list):
         parts.append({"text": marker})
-
-
-EVENT_STREAM_TYPE = "application/vnd.amazon.eventstream"
-
-
-def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
-    """`(event, data)` of a stream, in order: server-sent events, or the events of an AWS event
-    stream with each `chunk`'s bytes decoded, as Bedrock's InvokeModel sends them."""
-    if response.headers.get("content-type", "").startswith(EVENT_STREAM_TYPE):
-        return aws_events_of(response.content)
-    events: list[tuple[str | None, Any]] = []
-    for block in response.text.split("\n\n"):
-        event: str | None = None
-        data: list[str] = []
-        for line in block.splitlines():
-            if line.startswith("event: "):
-                event = line[len("event: ") :]
-            elif line.startswith("data: "):
-                data.append(line[len("data: ") :])
-        if data:
-            joined = "\n".join(data)
-            events.append((event, json.loads(joined) if joined != "[DONE]" else "[DONE]"))
-    return events
-
-
-def aws_events_of(data: bytes) -> list[tuple[str, Any]]:
-    """`(event, payload)` of an AWS event stream, decoded with `botocore`'s decoder.
-
-    InvokeModel's chunks each hold one Messages event in `bytes`; there the event is what is
-    named, so a sample reads like Anthropic's.
-    """
-    from botocore.eventstream import EventStreamBuffer
-
-    buffer = EventStreamBuffer()
-    buffer.add_data(data)
-    events: list[tuple[str, Any]] = []
-    for message in buffer:
-        payload: Any = json.loads(message.payload) if message.payload else {}
-        name = str(message.headers.get(":event-type") or message.headers.get(":exception-type"))
-        if name == "chunk" and isinstance(payload.get("bytes"), str):
-            payload = json.loads(base64.b64decode(payload["bytes"]))
-            name = str(payload.get("type", "chunk"))
-        events.append((name, payload))
-    return events
-
-
-def assert_stream_shape(response: httpx.Response, sample_stream: list[dict[str, Any]]) -> None:
-    """A stream sends the sample's events, each with the sample's keys.
-
-    When the sample's events are named, they have to appear in the stream in the sample's
-    order, and whatever the stream sends between them or around them is free. When they are
-    not named (OpenAI's Chat Completions sends `data:` lines only), the sample is the end of
-    the stream, event for event.
-    """
-    events = sse_of(response)
-    if any(item["event"] is not None for item in sample_stream):
-        remaining = list(events)
-        for item in sample_stream:
-            index = next(
-                (at for at, (event, _) in enumerate(remaining) if event == item["event"]),
-                -1,
-            )
-            names = [event for event, _ in remaining]
-            assert index >= 0, f"no {item['event']!r} event is left in {names}"
-            assert_shape(remaining[index][1], item["data"], f"event {item['event']}")
-            remaining = remaining[index + 1 :]
-        return
-    tail = events[len(events) - len(sample_stream) :] if len(events) >= len(sample_stream) else []
-    assert len(tail) == len(sample_stream), f"the stream ended with {[e for e, _ in events]}"
-    for (_, data), item in zip(tail, sample_stream, strict=True):
-        assert_shape(data, item["data"], "the stream's end")
