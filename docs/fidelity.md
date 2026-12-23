@@ -93,6 +93,18 @@ site. It runs for no pull request.
 
 The diff with Anthropic sees less than the others: types say nothing of what is required or
 of a value's range, they follow the API at the SDK's pace, and beta fields are not in them.
+
+For every vendor, a request is compared by the names of its fields and nothing else. Not
+compared:
+
+- the values an enum takes, such as a harm category or a `role`;
+- the `type` variants of a union, such as the tool types and content block types of Messages:
+  the variants' fields are pooled, so a missing variant is reported only if it has a field no
+  other has;
+- a value's type or range, and whether a field is required.
+
+So a schema can refuse a request the vendor takes and the job stays green. Only a
+`generateContent` sample answer is also held to the enum values of Google's protos.
 To run it:
 
 ```sh
