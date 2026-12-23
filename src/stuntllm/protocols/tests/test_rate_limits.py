@@ -166,11 +166,11 @@ def test_azure_sets_the_same_headers_as_openai(http: httpx.Client) -> None:
 REPORT_NONE = [
     (
         "/v1beta/models/gemini-test:generateContent",
-        lambda extra: {"contents": f"hello {marker(**extra)}"},
+        lambda extra: {"contents": [{"parts": [{"text": f"hello {marker(**extra)}"}]}]},
     ),
     (
         "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-test:generateContent",
-        lambda extra: {"contents": f"hello {marker(**extra)}"},
+        lambda extra: {"contents": [{"parts": [{"text": f"hello {marker(**extra)}"}]}]},
     ),
     (
         "/deepseek/chat/completions",

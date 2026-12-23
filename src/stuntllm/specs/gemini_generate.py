@@ -1,11 +1,18 @@
-"""The Gemini `generateContent` request, as the API reference defines it.
+"""The `generateContent` request of the Gemini API and of Vertex AI.
 
-The anchor is the `GenerateContentRequest` of Google's Generative Language API. Gemini's
+The anchors are the `GenerateContentRequest` of each API: Google's protos, which
+`tools/spec_drift.py` compares this with, and the Gemini API's reference, which is ahead of
+its proto. The two APIs take different fields, so there is a tree for each. Gemini's
 JSON is proto3 JSON: the parser takes either spelling of a field it knows — `top_k` and
 `topK` are the same field — and refuses a name it does not know with `Invalid JSON payload
 received. Unknown name "x": Cannot find field`, a 400 `INVALID_ARGUMENT`. So this schema
 accepts both spellings of every known field and refuses every other name, which is
-exactly the net a gateway inventing a field falls through.
+exactly the net a gateway inventing a field falls through. A `null` is an unset field to
+the parser, wherever it stands.
+
+The trees are strict about the request, its contents and parts, the generation and safety
+settings and the tools' own names; what a tool or a media setting is configured with takes
+any value.
 """
 
 from __future__ import annotations
@@ -51,140 +58,206 @@ def _message(
     return mapping(fields, required=required, aliases=aliases, unknown=UNKNOWN, missing=MISSING)
 
 
-def _part() -> Node:
+def _record(*names: str, required: tuple[str, ...] = (), **typed: Node) -> Node:
+    """A message of fields that take any value (`names`) and fields that are typed."""
+    fields, aliases = _fields(**{name: anything() for name in names}, **typed)
+    return _message(fields, aliases, required)
+
+
+def _part(vertex: bool) -> Node:
     """A `Part`: one piece of a `Content`, told apart by which field is set."""
-    fields, aliases = _fields(
-        text=string(),
-        inlineData=mapping({"mimeType": string(), "data": string()}),
-        functionCall=mapping({"name": string(), "args": anything()}),
-        functionResponse=mapping({"name": string(), "response": anything()}),
-        fileData=mapping({"fileUri": string(), "mimeType": string()}),
-        executableCode=mapping({"language": string(), "code": string()}),
-        codeExecutionResult=mapping({"outcome": string(), "output": string()}),
-        thought=boolean(),
-    )
-    return _message(fields, aliases)
+    fields = {
+        "text": string(),
+        "inlineData": _record(mimeType=string(), data=string(), displayName=string()),
+        "functionCall": _record("id", "args", "partialArgs", "willContinue", name=string()),
+        "functionResponse": _record(
+            "id", "response", "parts", "willContinue", "scheduling", name=string()
+        ),
+        "fileData": _record(fileUri=string(), mimeType=string(), displayName=string()),
+        "executableCode": _record("id", language=string(), code=string()),
+        "codeExecutionResult": _record("id", outcome=string(), output=string()),
+        "thought": boolean(),
+        "thoughtSignature": string(),
+        "videoMetadata": anything(),
+        "mediaResolution": anything(),
+    }
+    if not vertex:
+        for name in (
+            "partMetadata",
+            "mediaProcessing",
+            "audioTranscription",
+            "speechMetadata",
+            "imageMetadata",
+            "toolCall",
+            "toolResponse",
+        ):
+            fields[name] = anything()
+    return _record(**fields)
 
 
-def _content() -> Node:
+def _content(vertex: bool) -> Node:
     """A `Content`: a speaker and the parts it said. The role is a plain proto string —
     the parser binds any name, `tool` and `function` included — not an enum to police."""
-    fields, aliases = _fields(role=string(), parts=array(_part()))
-    return _message(fields, aliases)
+    return _record(role=string(), parts=array(_part(vertex)))
 
 
 def _thinking_config() -> Node:
     """`thinkingConfig`: how much a thinking model may think, and whether to show it."""
-    fields, aliases = _fields(
+    return _record(
         thinkingBudget=integer(minimum=-1),
         includeThoughts=boolean(),
+        thinkingLevel=string(),
     )
-    return _message(fields, aliases)
 
 
-def _generation_config() -> Node:
+def _generation_config(vertex: bool) -> Node:
     """`generationConfig`: how the answer is sampled and shaped."""
-    fields, aliases = _fields(
-        temperature=number(minimum=0, maximum=2),
-        topP=number(minimum=0, maximum=1),
-        topK=integer(),
-        candidateCount=integer(minimum=1),
-        maxOutputTokens=integer(),
-        stopSequences=array(string()),
-        responseMimeType=string(),
-        responseSchema=anything(),
-        seed=integer(),
-        responseLogprobs=boolean(),
-        logprobs=integer(),
-        presencePenalty=number(minimum=-2, maximum=2),
-        frequencyPenalty=number(minimum=-2, maximum=2),
-        thinkingConfig=_thinking_config(),
+    either_api = {
+        "temperature": number(minimum=0, maximum=2),
+        "topP": number(minimum=0, maximum=1),
+        # An integer to the Gemini API, a float to Vertex AI.
+        "topK": number() if vertex else integer(),
+        "candidateCount": integer(minimum=1),
+        "maxOutputTokens": integer(),
+        "stopSequences": array(string()),
+        "responseMimeType": string(),
+        "responseSchema": anything(),
+        "responseJsonSchema": anything(),
+        "seed": integer(),
+        "responseLogprobs": boolean(),
+        "logprobs": integer(),
+        "presencePenalty": number(minimum=-2, maximum=2),
+        "frequencyPenalty": number(minimum=-2, maximum=2),
+        "thinkingConfig": _thinking_config(),
+        "responseModalities": array(string()),
+        "speechConfig": anything(),
+        "imageConfig": anything(),
+        "mediaResolution": string(),
+    }
+    if vertex:
+        return _record("routingConfig", "audioTimestamp", **either_api)
+    return _record(
+        # The proto spells the JSON schema a second time, with a leading underscore.
+        "_responseJsonSchema",
+        "enableEnhancedCivicAnswers",
+        "enableAffectiveDialog",
+        "responseFormat",
+        "translationConfig",
+        "audioTranscriptionConfig",
+        **either_api,
     )
-    return _message(fields, aliases)
 
 
-def _safety_setting() -> Node:
+HARM_CATEGORIES = tuple(
+    f"HARM_CATEGORY_{name}"
+    for name in (
+        "UNSPECIFIED",
+        "DEROGATORY",
+        "TOXICITY",
+        "VIOLENCE",
+        "SEXUAL",
+        "MEDICAL",
+        "DANGEROUS",
+        "HARASSMENT",
+        "HATE_SPEECH",
+        "SEXUALLY_EXPLICIT",
+        "DANGEROUS_CONTENT",
+        "CIVIC_INTEGRITY",
+        "JAILBREAK",
+    )
+)
+"""Both APIs' names together, the Gemini API's older ones with them."""
+
+THRESHOLDS = (
+    "BLOCK_NONE",
+    "BLOCK_ONLY_HIGH",
+    "BLOCK_MEDIUM_AND_ABOVE",
+    "BLOCK_LOW_AND_ABOVE",
+    "HARM_BLOCK_THRESHOLD_UNSPECIFIED",
+    "OFF",
+)
+
+
+def _safety_setting(vertex: bool) -> Node:
     """One `safetySettings` entry: what to judge, and how hard to block it."""
-    fields, aliases = _fields(
-        category=string(
-            enum=(
-                "HARM_CATEGORY_UNSPECIFIED",
-                "HARM_CATEGORY_HARASSMENT",
-                "HARM_CATEGORY_HATE_SPEECH",
-                "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "HARM_CATEGORY_CIVIC_INTEGRITY",
-            )
-        ),
-        threshold=string(
-            enum=(
-                "BLOCK_NONE",
-                "BLOCK_ONLY_HIGH",
-                "BLOCK_MEDIUM_AND_ABOVE",
-                "BLOCK_LOW_AND_ABOVE",
-                "BLOCK_UNSPECIFIED",
-                "OFF",
-            )
-        ),
-        method=string(enum=("SEVERITY", "PROBABILITY", "METHOD_UNSPECIFIED")),
-    )
-    return _message(fields, aliases, required=("category", "threshold"))
+    fields = {
+        "category": string(enum=HARM_CATEGORIES),
+        "threshold": string(enum=THRESHOLDS),
+    }
+    if vertex:
+        fields["method"] = string(enum=("SEVERITY", "PROBABILITY", "HARM_BLOCK_METHOD_UNSPECIFIED"))
+    return _record(**fields, required=("category", "threshold"))
 
 
-def _tool() -> Node:
+def _tool(vertex: bool) -> Node:
     """A `Tool`: what the model may call. A function declaration takes a name at least."""
-    fields, aliases = _fields(
-        functionDeclarations=array(
-            mapping(
-                {
-                    "name": string(),
-                    "description": string(),
-                    "parameters": anything(),
-                    "parametersJsonSchema": anything(),
-                },
-                required=("name",),
-                unknown=UNKNOWN,
-                missing=MISSING,
-            )
-        ),
-        googleSearch=mapping({}),
-        codeExecution=mapping({}),
-    )
-    return _message(fields, aliases)
+    declared = ["description", "parameters", "parametersJsonSchema", "response"]
+    declared += ["responseJsonSchema"] if vertex else ["responseJsonSchema", "behavior"]
+    declarations = array(_record(*declared, name=string(), required=("name",)))
+    kinds = ["googleSearch", "googleSearchRetrieval", "codeExecution", "urlContext"]
+    kinds += ["computerUse", "googleMaps"]
+    if vertex:
+        kinds += ["retrieval", "enterpriseWebSearch", "parallelAiSearch", "exaAiSearch"]
+    else:
+        kinds += ["fileSearch", "mcpServers"]
+    return _record(*kinds, functionDeclarations=declarations)
 
 
-def _tool_config() -> Node:
+def _tool_config(vertex: bool) -> Node:
     """`toolConfig`: which of the tools a call may pick."""
-    fields, aliases = _fields(
-        functionCallingConfig=mapping(
-            {
-                "mode": string(enum=("MODE_UNSPECIFIED", "AUTO", "ANY", "NONE")),
-                "allowedFunctionNames": array(string()),
-            },
-            unknown=UNKNOWN,
-            missing=MISSING,
-        )
+    calling = ["streamFunctionCallArguments"] if vertex else []
+    picked = _record(
+        *calling,
+        mode=string(enum=("MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED")),
+        allowedFunctionNames=array(string()),
     )
-    return _message(fields, aliases)
+    others = (
+        ["retrievalConfig"] if vertex else ["retrievalConfig", "includeServerSideToolInvocations"]
+    )
+    return _record(*others, functionCallingConfig=picked)
 
 
-REQUEST: Node = _message(
-    {
-        "contents": array(_content()),
-        "generationConfig": _generation_config(),
-        "safetySettings": array(_safety_setting()),
-        "systemInstruction": _content(),
-        "tools": array(_tool()),
-        "toolConfig": _tool_config(),
+def _request(vertex: bool) -> Node:
+    """The `GenerateContentRequest`, whole. One field is required: what the conversation
+    is."""
+    either_api = {
+        "model": string(),
+        "contents": array(_content(vertex)),
+        "generationConfig": _generation_config(vertex),
+        "safetySettings": array(_safety_setting(vertex)),
+        "systemInstruction": _content(vertex),
+        "tools": array(_tool(vertex)),
+        "toolConfig": _tool_config(vertex),
         "cachedContent": string(),
         "labels": mapping({}, additional=string()),
-    },
-    {},
-    required=("contents",),
-)
-"""The `GenerateContentRequest`, whole. One field is required: what the conversation is."""
+    }
+    others = (
+        ["modelArmorConfig"]
+        if vertex
+        else ["serviceTier", "store", "continuationToken", "cacheControl"]
+    )
+    return _record(*others, **either_api, required=("contents",))
+
+
+REQUEST: Node = _request(vertex=False)
+VERTEX_REQUEST: Node = _request(vertex=True)
+
+
+def _without_nulls(value: object) -> object:
+    """The value without the object members that are `null`: unset, to a proto parser."""
+    if isinstance(value, dict):
+        return {name: _without_nulls(item) for name, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_without_nulls(item) for item in value]
+    return value
 
 
 def validate(body: object) -> list[str]:
-    """Every way the request fails the reference: an empty list is a request Gemini takes."""
-    return REQUEST.check(body)
+    """Every way the request fails the reference: an empty list is a request the Gemini API
+    takes."""
+    return REQUEST.check(_without_nulls(body))
+
+
+def validate_vertex(body: object) -> list[str]:
+    """`validate`, for Vertex AI."""
+    return VERTEX_REQUEST.check(_without_nulls(body))

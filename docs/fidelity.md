@@ -33,7 +33,7 @@ JSON file under the directory is read; one that does not say what recorded it is
 
 A mock that answers any body cannot catch the failure a gateway exists to prevent: a
 request translated into a body the real vendor would refuse. So Chat Completions, Responses,
-Anthropic Messages and Bedrock Converse, with their Azure and Vertex AI (Claude) forms, carry the vendor's request schema — `stuntllm.specs`, one module per API, read
+Anthropic Messages, Bedrock Converse and `generateContent`, with their Azure and Vertex AI forms, carry the vendor's request schema — `stuntllm.specs`, one module per API, read
 from the provider's published reference and, where a wire question remained, from
 `botocore`'s own service models — and the server checks every request against it before
 the codec parses. A body the vendor would refuse, the mock refuses too, in the vendor's
@@ -52,10 +52,10 @@ own words:
   maxTokens, temperature, topP, stopSequences.` — the message that matters, because the
   model-generic `inferenceConfig` takes exactly four parameters and `top_k` is not one of
   them (it belongs in `additionalModelRequestFields`).
-
-A Gemini `generateContent` schema is also written (`specs/gemini_generate.py`), but **no
-request reaches it**: the Gemini and Vertex AI codecs do not apply it at the wire, and a body
-with an invented field is answered. The coverage table says so.
+- Gemini and Vertex AI `generateContent`: `Invalid JSON payload received. Unknown name "x":
+  Cannot find field`. Either spelling of a known field is taken and a `null` is unset. The two
+  APIs take different fields, so each has its own tree; `contents` has to be a list. What a
+  tool or a media setting is configured with takes any value.
 
 This is what turns the compatibility suite green for the right reason: a gateway pass-through
 that invents, mis-spells or misplaces a field now fails loudly at the mock, where before it

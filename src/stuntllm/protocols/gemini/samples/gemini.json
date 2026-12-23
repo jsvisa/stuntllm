@@ -680,7 +680,16 @@
       },
       "path": "/v1beta/models/gemini-2.5-flash:generateContent",
       "request": {
-        "contents": "Why is the sky blue?"
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
       },
       "response": {
         "status": 500,
@@ -700,7 +709,16 @@
       },
       "path": "/v1beta/models/gemini-2.5-flash:generateContent",
       "request": {
-        "contents": "Why is the sky blue?"
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          }
+        ]
       },
       "response": {
         "status": 400,

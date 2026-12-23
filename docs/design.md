@@ -357,8 +357,8 @@ methods, each codec's `tests/` and `samples/`, and `src/stuntllm/tests/test_lite
 | OpenAI Responses | none | `openai` | LiteLLM | second, beside OpenResponses' own suite |
 | Bedrock Converse | yes (`count-tokens` unchecked) | `boto3` | LiteLLM | later: few servers claim it |
 | Bedrock InvokeModel | none | `boto3` | LiteLLM | later |
-| Gemini API `generateContent` | yes | `google-genai` | LiteLLM | later |
-| Vertex AI, Gemini and Claude | yes, both bodies | `google-genai` | LiteLLM | no: a server claims the Gemini API, not Vertex's paths |
+| Gemini API `generateContent` | written, not applied until milestone 8 | `google-genai` | LiteLLM | later |
+| Vertex AI, Gemini and Claude | Claude's; Gemini's written, not applied until milestone 8 | `google-genai` | LiteLLM | no: a server claims the Gemini API, not Vertex's paths |
 | Azure OpenAI | chat only | `openai` | LiteLLM | later, as OpenAI Chat on other paths |
 | OpenAI-compatible (DeepSeek) | looser than OpenAI's, on purpose | none (plain HTTP) | LiteLLM | this is what direction B measures |
 | OpenAI Embeddings | none | none (shape tests only) | none | second |

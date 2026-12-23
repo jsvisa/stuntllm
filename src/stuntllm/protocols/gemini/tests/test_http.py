@@ -197,7 +197,7 @@ def test_a_bad_directive_says_what_is_wrong(http: httpx.Client) -> None:
     assert (error["code"], error["status"]) == (400, "INVALID_ARGUMENT")
     assert "input" in error["message"]
     assert "body channel" in error["message"]
-    on_url = http.post(f"{GENERATE}?stuntllm=no_such_key%3D1", json={"contents": "hello"})
+    on_url = http.post(f"{GENERATE}?stuntllm=no_such_key%3D1", json={"contents": [{"parts": [{"text": "hello"}]}]})
     assert "no_such_key" in on_url.json()["error"]["message"]
     assert "url channel" in on_url.json()["error"]["message"]
 

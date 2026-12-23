@@ -35,6 +35,7 @@ from stuntllm.protocols.base import (
 from stuntllm.protocols.gemini_compat.codec import GoogleCodec
 from stuntllm.protocols.gemini_compat.request import METHODS
 from stuntllm.specs import anthropic_messages as messages_spec
+from stuntllm.specs import gemini_generate as generate_spec
 from stuntllm.transports import sse
 
 VERSIONS = ("v1", "v1beta1", "v1beta")
@@ -74,6 +75,8 @@ class VertexAICodec(GoogleCodec):
 
     name: ClassVar[str] = "vertex_ai"
     methods: ClassVar[tuple[str, ...]] = METHODS
+
+    request_spec = staticmethod(generate_spec.validate_vertex)
 
     def routes(self) -> tuple[Route, ...]:
         return tuple(

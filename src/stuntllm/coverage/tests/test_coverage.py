@@ -54,11 +54,11 @@ def test_the_table_says_which_operations_are_held_to_a_spec() -> None:
         ("vertex_ai", "raw_predict"),
         ("bedrock_converse", "converse"),
         ("azure_openai", "chat"),
+        ("gemini", "generate"),
+        ("gemini", "stream"),
+        ("vertex_ai", "generate"),
     } <= held
     assert ("bedrock_converse", "count_tokens") not in held
-    # `specs/gemini_generate.py` exists, but no request reaches it: `spec_of` compares the
-    # route's operation with the method's name. The table says what the wire does.
-    assert not {("gemini", "generate"), ("vertex_ai", "generate")} & held
 
 
 def test_observations_are_added_to_their_row_and_no_other() -> None:
