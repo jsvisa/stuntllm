@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
@@ -99,18 +100,32 @@ def sse_of(response: httpx.Response) -> list[tuple[str | None, Any]]:
     stream with each `chunk`'s bytes decoded, as Bedrock's InvokeModel sends them."""
     if response.headers.get("content-type", "").startswith(EVENT_STREAM_TYPE):
         return list(aws_events_of(response.content))
+    return server_sent_events(response.text)
+
+
+def server_sent_events(text: str) -> list[tuple[str | None, Any]]:
+    """The events of a `text/event-stream`, read as the HTML standard reads it: a line ends in
+    CR, LF or CRLF, one space may follow a field's colon, an event's `data` lines are joined,
+    and a blank line ends the event, so what follows the last one is no event.
+
+    Raises `ValueError` for an event whose data is neither JSON nor `[DONE]`.
+    """
     events: list[tuple[str | None, Any]] = []
-    for block in response.text.split("\n\n"):
-        event: str | None = None
-        data: list[str] = []
-        for line in block.splitlines():
-            if line.startswith("event: "):
-                event = line[len("event: ") :]
-            elif line.startswith("data: "):
-                data.append(line[len("data: ") :])
+    event: str | None = None
+    data: list[str] = []
+    for line in re.split("\r\n|\r|\n", text.removeprefix("\ufeff")):
+        if line:
+            name, _, value = line.partition(":")
+            value = value.removeprefix(" ")
+            if name == "event":
+                event = value
+            elif name == "data":
+                data.append(value)
+            continue
         if data:
             joined = "\n".join(data)
             events.append((event, json.loads(joined) if joined != "[DONE]" else "[DONE]"))
+        event, data = None, []
     return events
 
 

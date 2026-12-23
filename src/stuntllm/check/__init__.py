@@ -202,10 +202,16 @@ def judge(
     documented: dict[str, Any] | None,
     recorded: dict[str, Any] | None,
 ) -> tuple[Verdict, tuple[str, ...], tuple[str, ...], Answer]:
-    answer = answer_of(response)
     refused = probe.refused_by_vendor or probe.wrong_key
+    try:
+        answer, unread = answer_of(response), False
+    except ValueError:
+        headers = {name.lower(): value for name, value in response.headers.items()}
+        answer, unread = Answer(response.status_code, headers), True
     if refused and 200 <= answer.status < 300:
         return Verdict.LOOSER, ("takes a request the vendor refuses",), (), answer
+    if unread:
+        return Verdict.FAIL, ("an event of the stream is not JSON",), (), answer
     if probe.optional and answer.status in UNSUPPORTED:
         return Verdict.UNSUPPORTED, (f"answers {answer.status}",), (), answer
     problems = [one.says for one in probe.must if not _holds(one.holds, answer)]

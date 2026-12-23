@@ -9,7 +9,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ import pytest
 from stuntllm import check, cli
 from stuntllm.check import command
 from stuntllm.probes import corpus
+from stuntllm.probes.shapes import server_sent_events
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
 from stuntllm.protocols.anthropic_models.codec import AnthropicModelsCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
@@ -307,3 +308,66 @@ def test_a_cut_short_stream_fails_the_responses_check(tmp_path: Path) -> None:
     with mock(defaults={"fault": "truncate"}) as server:
         assert checked(server, "openai_responses", "--out", str(tmp_path)) == 1
     assert verdicts(tmp_path)["stream"] == "failed"
+
+
+def rewritten(
+    codec: type[Any], change: Callable[[bytes], bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make `codec` send its stream with every chunk passed through `change`."""
+    stream = codec.stream
+
+    async def changed(self: Any, plan: Any) -> AsyncIterator[bytes]:
+        async for chunk in stream(self, plan):
+            yield change(chunk)
+
+    monkeypatch.setattr(codec, "stream", changed)
+
+
+@pytest.mark.parametrize(
+    ("codec", "protocol"),
+    [
+        (OpenAIChatCodec, "openai_chat"),
+        (AnthropicMessagesCodec, "anthropic_messages"),
+        (OpenAIResponsesCodec, "openai_responses"),
+    ],
+)
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda chunk: chunk.replace(b"\n", b"\r\n"),
+        lambda chunk: chunk.replace(b"\n", b"\r"),
+        lambda chunk: chunk.replace(b"data: ", b"data:").replace(b"event: ", b"event:"),
+        lambda chunk: b": keep-alive\n\n" + chunk,
+    ],
+    ids=["crlf", "cr", "no-space", "comment"],
+)
+def test_a_stream_framed_another_way_passes(
+    codec: type[Any],
+    protocol: str,
+    change: Callable[[bytes], bytes],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rewritten(codec, change, monkeypatch)
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 0
+    assert but(tmp_path) == set()
+
+
+def test_a_malformed_event_fails_its_probe_and_the_check_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rewritten(OpenAIChatCodec, lambda chunk: chunk.replace(b"data: {", b"data: {,"), monkeypatch)
+    with mock() as server:
+        assert checked(server, "openai_chat", "--out", str(tmp_path)) == 1
+    came = verdicts(tmp_path)
+    assert came["stream"] == "failed"
+    assert came["wrong_key"] == "passed"
+    (run,) = model.read(tmp_path)
+    stream = next(case for case in run.cases if case.name == "stream")
+    assert stream.message == "an event of the stream is not JSON"
+
+
+def test_data_lines_join_and_an_unfinished_event_is_dropped() -> None:
+    text = 'event: a\ndata: [1,\ndata: 2]\n\ndata: "left\u2028over"\n\ndata: {"cut'
+    assert server_sent_events(text) == [("a", [1, 2]), (None, "left\u2028over")]
