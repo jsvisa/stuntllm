@@ -377,6 +377,22 @@ def test_cut_closes_the_socket_in_the_middle_of_an_answer(chat: tuple[Running, C
     assert log_of(running)[1]["status"] == 200
 
 
+def test_truncate_leaves_the_answer_unended_and_the_socket_open(
+    chat: tuple[Running, ChatCodec],
+) -> None:
+    running, _ = chat
+    with connect(running) as socket:
+        read(socket, 2)
+        say(socket, marker(text="abcdefgh", fault="truncate"))
+        assert read(socket, 2) == [
+            {"type": "echo.created", "event": "say"},
+            {"type": "echo.delta", "delta": "abcd"},
+        ]
+        # The next answer comes on the same socket, and nothing ended the first.
+        say(socket, marker(text="ijkl"))
+        assert read(socket, 1) == [{"type": "echo.created", "event": "say"}]
+
+
 def test_hang_never_answers_and_reset_goes_before_anything(
     chat: tuple[Running, ChatCodec],
 ) -> None:

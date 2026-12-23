@@ -19,6 +19,7 @@ from stuntllm.core.faults import (
         (None, None),
         ("slow", Failure(kind=FaultKind.SLOW)),
         ("CUT", Failure(kind=FaultKind.CUT)),
+        ("truncate", Failure(kind=FaultKind.TRUNCATE)),
         ("rate_limit", Failure(kind=ErrorKind.RATE_LIMIT)),
         ("429", Failure(kind=ErrorKind.RATE_LIMIT, status=429)),
         (429, Failure(kind=ErrorKind.RATE_LIMIT, status=429)),

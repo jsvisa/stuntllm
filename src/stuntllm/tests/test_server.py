@@ -275,6 +275,29 @@ def test_cut_stops_a_stream_after_a_few_events(client: httpx.Client) -> None:
     ]
 
 
+def test_truncate_declares_the_half_of_the_body_it_sends(client: httpx.Client) -> None:
+    whole = client.post("/v1/echo", json=echo_body(marker(text="abcdefgh")))
+    response = client.post("/v1/echo", json=echo_body(marker(fault="truncate", text="abcdefgh")))
+    assert response.status_code == 200
+    assert len(response.content) == len(whole.content) // 2
+    assert response.headers["content-length"] == str(len(response.content))
+    with pytest.raises(json.JSONDecodeError):
+        response.json()
+
+
+def test_truncate_ends_a_stream_early_and_in_order(client: httpx.Client) -> None:
+    body = echo_body(marker(fault="truncate", text="abcdefghijkl"), stream=True)
+    with client.stream("POST", "/v1/echo", json=body) as response:
+        assert response.status_code == 200
+        # A cut raises here: this body has its last chunk.
+        lines = [line for line in response.iter_lines() if line]
+    assert lines[0].startswith('data: {"type":"start"')
+    assert lines[1:] == [
+        'data: {"type":"delta","text":"abcd"}',
+        'data: {"type":"delta","text":"efgh"}',
+    ]
+
+
 def test_midstream_ends_a_stream_with_the_codecs_error_event(client: httpx.Client) -> None:
     lines = data_lines(
         client, echo_body(marker(fault="midstream", text="abcdefghijkl"), stream=True)

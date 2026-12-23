@@ -184,6 +184,19 @@ def test_cut_stops_a_stream_after_a_few_events_with_no_end_event() -> None:
     assert calls == [("start", 200), *[("write", event) for event in kept], ("drop", None)]
 
 
+def test_truncate_sends_half_a_body_as_a_whole_response() -> None:
+    status, calls, _ = send("truncate")
+    assert status == 201
+    assert calls == [("start", 201), ("write", BODY[: len(BODY) // 2]), ("finish", None)]
+
+
+def test_truncate_ends_a_stream_normally_after_the_events_a_cut_delivers() -> None:
+    status, calls, _ = send("truncate", stream=True)
+    kept = [event.encode() for event in EVENTS[: max(2, len(EVENTS) // 2)]]
+    assert status == 200
+    assert calls == [("start", 200), *[("write", event) for event in kept], ("finish", None)]
+
+
 def test_midstream_turns_a_stream_into_the_in_stream_error() -> None:
     status, calls, _ = send("midstream", stream=True)
     kept = [event.encode() for event in EVENTS[: max(2, len(EVENTS) // 2)]]
