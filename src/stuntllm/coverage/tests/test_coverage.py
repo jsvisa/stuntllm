@@ -57,6 +57,10 @@ def test_the_table_says_which_operations_are_held_to_a_spec() -> None:
         ("gemini", "generate"),
         ("gemini", "stream"),
         ("vertex_ai", "generate"),
+        ("openai_embeddings", "embeddings"),
+        ("azure_openai", "embeddings"),
+        ("bedrock_invoke", "invoke"),
+        ("bedrock_invoke", "invoke_stream"),
     } <= held
     assert ("bedrock_converse", "count_tokens") not in held
 

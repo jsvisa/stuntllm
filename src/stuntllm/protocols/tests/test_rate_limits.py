@@ -102,6 +102,7 @@ def test_bedrock_reports_no_rate_limits_so_nothing_is_set(
     http: httpx.Client, signed: dict[str, str]
 ) -> None:
     body = {
+        "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": 16,
         "messages": [{"role": "user", "content": f"hello {marker(**LIMITS)}"}],
     }

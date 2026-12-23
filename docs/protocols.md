@@ -42,7 +42,8 @@ answers at the path of its endpoint, which is the path its SDK sends.
 A body marker may sit in the last user turn of each: the last user message for Anthropic and
 Converse, the last user or `tool` message for Chat Completions, the last user message or
 function call output for Responses, the last input string for Embeddings. Each protocol also
-looks in its own metadata field (`metadata`, or `requestMetadata` for Converse).
+looks in its own metadata field (`metadata`, or `requestMetadata` for Converse), except OpenAI
+Embeddings, whose request has none.
 
 Chat Completions sends its usage chunk only when the request asks for it with
 `stream_options.include_usage`. The other protocols always report their usage.

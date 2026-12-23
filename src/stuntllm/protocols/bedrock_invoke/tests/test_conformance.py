@@ -76,6 +76,7 @@ def test_thinking_only_when_the_request_enabled_it(bedrock: Any) -> None:
     assert [block["type"] for block in plain["content"]] == ["text"]
     enabled = json.dumps(
         {
+            "anthropic_version": "bedrock-2023-05-31",
             "max_tokens": 2048,
             "thinking": {"type": "enabled", "budget_tokens": 1024},
             "messages": [{"role": "user", "content": f"hello {marker(**asked)}"}],

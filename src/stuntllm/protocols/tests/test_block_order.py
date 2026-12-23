@@ -62,7 +62,7 @@ def converse(mark: str) -> dict[str, Any]:
 def invoke(mark: str) -> dict[str, Any]:
     body = anthropic(mark)
     body.pop("model")
-    return body
+    return {"anthropic_version": "bedrock-2023-05-31", **body}
 
 
 def google(mark: str) -> dict[str, Any]:

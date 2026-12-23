@@ -977,6 +977,13 @@
    "top_p",
    "truncation",
    "user"
+  ],
+  "/v1/embeddings": [
+   "dimensions",
+   "encoding_format",
+   "input",
+   "model",
+   "user"
   ]
  },
  "events": {

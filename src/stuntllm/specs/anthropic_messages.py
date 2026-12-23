@@ -235,17 +235,42 @@ def validate_count(body: object) -> list[str]:
     return COUNT_REQUEST.check(body)
 
 
+_INVOKE_SHARED = (
+    "messages",
+    "max_tokens",
+    "metadata",
+    "stop_sequences",
+    "system",
+    "temperature",
+    "thinking",
+    "top_k",
+    "top_p",
+    "tools",
+    "tool_choice",
+    "output_config",
+)
+"""The Messages fields InvokeModel's body takes. The model is in the path and a stream is
+asked for by the route, so neither `model` nor `stream` is one."""
+
 INVOKE_REQUEST = (
     mapping(
-        {**REQUEST.fields, "anthropic_version": string()},
-        required=("anthropic_version", *REQUEST.required),
+        {
+            **{name: REQUEST.fields[name] for name in _INVOKE_SHARED},
+            "anthropic_version": string(enum=("bedrock-2023-05-31",)),
+            "anthropic_beta": array(string()),
+            # A beta's own field, named in Bedrock's table of betas; not constrained here.
+            "context_management": anything(),
+        },
+        required=("anthropic_version", "max_tokens", "messages"),
         unknown=UNKNOWN,
         missing=MISSING,
     )
     .styled(True)
     .at("")
 )
-"""The same request on Bedrock's InvokeModel route: an `anthropic_version` in front."""
+"""The body of Claude on Bedrock's InvokeModel
+(https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.md):
+the Messages request with an `anthropic_version` in front."""
 
 
 def validate_invoke(body: object) -> list[str]:

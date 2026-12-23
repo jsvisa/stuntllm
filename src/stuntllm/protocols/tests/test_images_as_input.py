@@ -99,6 +99,12 @@ def converse(mark: str) -> dict[str, Any]:
     }
 
 
+def invoke(mark: str) -> dict[str, Any]:
+    body = anthropic(mark)
+    body.pop("model")
+    return {"anthropic_version": "bedrock-2023-05-31", **body}
+
+
 def google(mark: str) -> dict[str, Any]:
     return {
         "contents": [
@@ -120,7 +126,7 @@ SHAPES: list[tuple[str, str, Body, dict[str, str]]] = [
     ("chat", "/v1/chat/completions", chat, {}),
     ("responses", "/v1/responses", responses, {}),
     ("converse", "/model/test/converse", converse, SIGNED),
-    ("invoke", "/model/test/invoke", anthropic, SIGNED),
+    ("invoke", "/model/test/invoke", invoke, SIGNED),
     ("azure", "/openai/deployments/dep/chat/completions?api-version=2024-10-21", chat, {}),
     ("compatible", "/deepseek/chat/completions", chat, {}),
     ("gemini", "/v1beta/models/gemini-test:generateContent", google, {}),
@@ -265,9 +271,7 @@ def test_through_boto3(bedrock: Any, http: httpx.Client) -> None:
     }
 
     http.post("/stuntllm/reset")
-    body = anthropic(mark)
-    body.pop("model")
-    bedrock.invoke_model(modelId="test", body=json.dumps(body).encode())
+    bedrock.invoke_model(modelId="test", body=json.dumps(invoke(mark)).encode())
     assert logged(http, "boto3")["messages"][0]["content"][0]["type"] == "image"
 
 

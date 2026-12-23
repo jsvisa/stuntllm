@@ -32,8 +32,9 @@ JSON file under the directory is read; one that does not say what recorded it is
 ## The vendor's spec, on the wire
 
 A mock that answers any body cannot catch the failure a gateway exists to prevent: a
-request translated into a body the real vendor would refuse. So Chat Completions, Responses,
-Anthropic Messages, Bedrock Converse and `generateContent`, with their Azure and Vertex AI forms, carry the vendor's request schema — `stuntllm.specs`, one module per API, read
+request translated into a body the real vendor would refuse. So Chat Completions, Responses, Embeddings,
+Anthropic Messages, Bedrock Converse and InvokeModel (Claude) and `generateContent`, with their
+Azure and Vertex AI forms, carry the vendor's request schema — `stuntllm.specs`, one module per API, read
 from the provider's published reference and, where a wire question remained, from
 `botocore`'s own service models — and the server checks every request against it before
 the codec parses. A body the vendor would refuse, the mock refuses too, in the vendor's
@@ -44,6 +45,10 @@ own words:
 - OpenAI Responses: `Unknown parameter: 'input[0].x'.`, `Missing required parameter:
   'tools[0].name'.` The names at the top of the body are all OpenAI's; below them only
   messages, function tools and a named JSON schema are held to their shape.
+- OpenAI Embeddings: `Unrecognized request argument supplied: x`. No `metadata`, so a
+  directive for an embeddings request goes in the input or the URL.
+- InvokeModel, for Claude: the Messages body with `anthropic_version` required, and no `model`
+  or `stream`, which the path carries.
 - Anthropic: `context_management: Extra inputs are not permitted`, `max_tokens: Field
   required` — pydantic v2's own wordings, at the dotted place pydantic names
   (`messages.1.content.0.text`). `count_tokens` takes a Message request without an
