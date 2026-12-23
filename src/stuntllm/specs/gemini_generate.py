@@ -18,6 +18,7 @@ any value.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from stuntllm.specs import (
     Node,
@@ -44,6 +45,18 @@ def _number(*, minimum: float | None = None, maximum: float | None = None) -> No
 def _integer(*, minimum: float | None = None) -> Node:
     """A proto int: `40`, `40.0` and `"40"`."""
     return quoted(integer(minimum=minimum))
+
+
+def _list(items: Node) -> Node:
+    """A repeated field. Google's own examples write one `parts` or `contents` object with
+    no list around it, so one element is taken for a list of it."""
+    return replace(array(items), single=True)
+
+
+def _enum(*values: str) -> Node:
+    """A proto enum: its name, in any case (Google's examples write `"auto"`), or its number.
+    With no `values`, the names are not checked."""
+    return Node(kinds=(str, int), enum=values, any_case=True)
 
 
 def _both(camel: str) -> dict[str, str]:
@@ -87,11 +100,11 @@ def _part(vertex: bool) -> Node:
         "inlineData": _record(mimeType=string(), data=string(), displayName=string()),
         "functionCall": _record("id", "args", "partialArgs", "willContinue", name=string()),
         "functionResponse": _record(
-            "id", "response", "parts", "willContinue", "scheduling", name=string()
+            "id", "response", "parts", "willContinue", name=string(), scheduling=_enum()
         ),
         "fileData": _record(fileUri=string(), mimeType=string(), displayName=string()),
-        "executableCode": _record("id", language=string(), code=string()),
-        "codeExecutionResult": _record("id", outcome=string(), output=string()),
+        "executableCode": _record("id", language=_enum(), code=string()),
+        "codeExecutionResult": _record("id", outcome=_enum(), output=string()),
         "thought": boolean(),
         "thoughtSignature": string(),
         "videoMetadata": anything(),
@@ -114,7 +127,7 @@ def _part(vertex: bool) -> Node:
 def _content(vertex: bool) -> Node:
     """A `Content`: a speaker and the parts it said. The role is a plain proto string —
     the parser binds any name, `tool` and `function` included — not an enum to police."""
-    return _record(role=string(), parts=array(_part(vertex)))
+    return _record(role=string(), parts=_list(_part(vertex)))
 
 
 def _thinking_config() -> Node:
@@ -122,7 +135,7 @@ def _thinking_config() -> Node:
     return _record(
         thinkingBudget=_integer(minimum=-1),
         includeThoughts=boolean(),
-        thinkingLevel=string(),
+        thinkingLevel=_enum(),
     )
 
 
@@ -135,7 +148,7 @@ def _generation_config(vertex: bool) -> Node:
         "topK": _number() if vertex else _integer(),
         "candidateCount": _integer(minimum=1),
         "maxOutputTokens": _integer(),
-        "stopSequences": array(string()),
+        "stopSequences": _list(string()),
         "responseMimeType": string(),
         "responseSchema": anything(),
         "responseJsonSchema": anything(),
@@ -145,10 +158,10 @@ def _generation_config(vertex: bool) -> Node:
         "presencePenalty": _number(minimum=-2, maximum=2),
         "frequencyPenalty": _number(minimum=-2, maximum=2),
         "thinkingConfig": _thinking_config(),
-        "responseModalities": array(string()),
+        "responseModalities": _list(_enum()),
         "speechConfig": anything(),
         "imageConfig": anything(),
-        "mediaResolution": string(),
+        "mediaResolution": _enum(),
     }
     if vertex:
         return _of(either_api, "routingConfig", "audioTimestamp")
@@ -197,11 +210,11 @@ THRESHOLDS = (
 def _safety_setting(vertex: bool) -> Node:
     """One `safetySettings` entry: what to judge, and how hard to block it."""
     fields = {
-        "category": string(enum=HARM_CATEGORIES),
-        "threshold": string(enum=THRESHOLDS),
+        "category": _enum(*HARM_CATEGORIES),
+        "threshold": _enum(*THRESHOLDS),
     }
     if vertex:
-        fields["method"] = string(enum=("SEVERITY", "PROBABILITY", "HARM_BLOCK_METHOD_UNSPECIFIED"))
+        fields["method"] = _enum("SEVERITY", "PROBABILITY", "HARM_BLOCK_METHOD_UNSPECIFIED")
     return _of(fields, required=("category", "threshold"))
 
 
@@ -209,7 +222,7 @@ def _tool(vertex: bool) -> Node:
     """A `Tool`: what the model may call. A function declaration takes a name at least."""
     declared = ["description", "parameters", "parametersJsonSchema", "response"]
     declared += ["responseJsonSchema"] if vertex else ["responseJsonSchema", "behavior"]
-    declarations = array(_record(*declared, name=string(), required=("name",)))
+    declarations = _list(_record(*declared, name=string(), required=("name",)))
     kinds = ["googleSearch", "googleSearchRetrieval", "codeExecution", "urlContext"]
     kinds += ["computerUse", "googleMaps"]
     if vertex:
@@ -224,8 +237,8 @@ def _tool_config(vertex: bool) -> Node:
     calling = ["streamFunctionCallArguments"] if vertex else []
     picked = _record(
         *calling,
-        mode=string(enum=("MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED")),
-        allowedFunctionNames=array(string()),
+        mode=_enum("MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED"),
+        allowedFunctionNames=_list(string()),
     )
     others = (
         ["retrievalConfig"] if vertex else ["retrievalConfig", "includeServerSideToolInvocations"]
@@ -238,11 +251,11 @@ def _request(vertex: bool) -> Node:
     is."""
     either_api = {
         "model": string(),
-        "contents": array(_content(vertex)),
+        "contents": _list(_content(vertex)),
         "generationConfig": _generation_config(vertex),
-        "safetySettings": array(_safety_setting(vertex)),
+        "safetySettings": _list(_safety_setting(vertex)),
         "systemInstruction": _content(vertex),
-        "tools": array(_tool(vertex)),
+        "tools": _list(_tool(vertex)),
         "toolConfig": _tool_config(vertex),
         "cachedContent": string(),
         "labels": mapping({}, additional=string()),

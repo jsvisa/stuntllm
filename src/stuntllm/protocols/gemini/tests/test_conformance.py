@@ -59,6 +59,17 @@ def test_the_sampling_settings_as_the_sdk_writes_them(gemini_client: Any) -> Non
     assert response.text == "ok"
 
 
+def test_one_content_with_no_list_around_it_is_read(server_url: str) -> None:
+    """As Google's REST examples write it: the marker in the lone part is still obeyed."""
+    answer = httpx.post(
+        f"{server_url}/v1beta/models/{MODEL}:generateContent",
+        json={"contents": {"parts": {"text": ask(text="from a lone part")}}},
+        trust_env=False,
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["candidates"][0]["content"]["parts"] == [{"text": "from a lone part"}]
+
+
 def test_every_usage_field(gemini_client: Any) -> None:
     response = generate(
         gemini_client, input=1000, output=200, cache_read=300, reasoning=40, image_tokens=100

@@ -91,27 +91,15 @@ class Node:
     quoted: bool = False
     """For a number: a string holding it is taken too, as proto3 JSON takes `"100"`."""
 
+    single: bool = False
+    """For a list: one element on its own stands for a list of it."""
+
+    any_case: bool = False
+    """For an enum, whose values are written in upper case here: any case is taken."""
+
     def at(self, where: str) -> Node:
         """The same schema, standing at another path."""
-        return Node(
-            kinds=self.kinds,
-            enum=self.enum,
-            minimum=self.minimum,
-            maximum=self.maximum,
-            items=self.items,
-            fields=self.fields,
-            required=self.required,
-            either=self.either,
-            aliases=self.aliases,
-            additional=self.additional,
-            discriminator=self.discriminator,
-            branches=self.branches,
-            unknown=self.unknown,
-            missing=self.missing,
-            where=where,
-            loc=self.loc,
-            quoted=self.quoted,
-        )
+        return replace(self, where=where)
 
     def _dot(self, part: str) -> str:
         """`where.part`, or a bare `part` at the empty root of a loc-style path."""
@@ -127,24 +115,14 @@ class Node:
 
     def styled(self, loc: bool) -> Node:
         """This tree, every node reporting its paths in `loc`'s style from here down."""
-        return Node(
-            kinds=self.kinds,
-            enum=self.enum,
-            minimum=self.minimum,
-            maximum=self.maximum,
+        return replace(
+            self,
             items=self.items.styled(loc) if self.items is not None else None,
             fields={name: node.styled(loc) for name, node in self.fields.items()},
-            required=self.required,
             either=tuple(branch.styled(loc) for branch in self.either),
-            aliases=self.aliases,
             additional=self.additional.styled(loc) if self.additional is not None else None,
-            discriminator=self.discriminator,
             branches={name: branch.styled(loc) for name, branch in self.branches.items()},
-            unknown=self.unknown,
-            missing=self.missing,
-            where=self.where,
             loc=loc,
-            quoted=self.quoted,
         )
 
     def check(self, value: Any) -> list[str]:
@@ -160,9 +138,12 @@ class Node:
             isinstance(value, bool) and bool not in self.kinds
         )
         if wrong_kind:
+            if self.single and self.items is not None and isinstance(value, self.items.kinds):
+                return self.items.at(self.where).check(value)
             return [self._type_message(value)]
         problems: list[str] = []
-        if self.enum and isinstance(value, str) and value not in self.enum:
+        named = value.upper() if self.any_case and isinstance(value, str) else value
+        if self.enum and isinstance(value, str) and named not in self.enum:
             problems.append(
                 f"{self.where}: {value!r} is not one of {', '.join(repr(e) for e in self.enum)}"
             )

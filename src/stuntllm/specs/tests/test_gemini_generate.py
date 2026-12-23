@@ -83,3 +83,38 @@ def test_what_is_still_not_that_number(config: dict[str, Any]) -> None:
     body = {**HELLO, "generationConfig": config}
     assert validate(body)
     assert validate_vertex(body)
+
+
+ONE_OF_EACH: dict[str, Any] = {
+    "system_instruction": {"parts": {"text": "Be a cat."}},
+    "contents": {"parts": {"text": "Hello"}},
+    "safetySettings": {"category": "harm_category_harassment", "threshold": "block_none"},
+    "tools": {"functionDeclarations": {"name": "f"}},
+    "toolConfig": {"functionCallingConfig": {"mode": "auto", "allowedFunctionNames": "f"}},
+    "generationConfig": {"stopSequences": "x", "responseModalities": "text"},
+}
+"""The shapes of Google's `rest/system_instruction.sh` and `rest/function_calling.sh`
+(github.com/google-gemini/api-examples), in every list and enum of the request."""
+
+
+def test_one_object_stands_for_a_list_and_an_enum_takes_any_case() -> None:
+    assert validate(ONE_OF_EACH) == []
+    assert validate_vertex(ONE_OF_EACH) == []
+
+
+def test_an_enum_takes_its_number() -> None:
+    body = {**HELLO, "toolConfig": {"functionCallingConfig": {"mode": 1}}}
+    assert validate({**body, "generationConfig": {"responseModalities": [1]}}) == []
+    assert validate_vertex(body) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ({"contents": {"text": "hi"}}, 'Unknown name "text"'),
+        ({**HELLO, "toolConfig": {"functionCallingConfig": {"mode": "sometimes"}}}, "'sometimes'"),
+    ],
+)
+def test_a_lone_object_and_an_enum_are_still_checked(body: dict[str, Any], said: str) -> None:
+    for check in (validate, validate_vertex):
+        assert said in check(body)[0]

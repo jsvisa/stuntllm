@@ -120,7 +120,9 @@ def prompt_of(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
 
 
 def contents_of(body: Mapping[str, Any]) -> Any:
-    return body.get("contents", [])
+    """The conversation. One content with no list around it is a conversation of one."""
+    contents = body.get("contents", [])
+    return [contents] if isinstance(contents, Mapping) else contents
 
 
 THOUGHT_SWITCHES: Final[tuple[str, ...]] = ("includeThoughts", "include_thoughts")
@@ -139,7 +141,7 @@ def include_thoughts(body: Mapping[str, Any]) -> bool:
 
 def last_turn(contents: object) -> object | None:
     """Where a body marker may sit: the last turn on the user's side of `contents`."""
-    if isinstance(contents, (str, Mapping)):
+    if isinstance(contents, str):
         contents = [contents]
     if not isinstance(contents, list):
         return None
