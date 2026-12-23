@@ -28,7 +28,14 @@ after 0.2.0 read them.
 | `STUNTLLM_LOG_LEVEL` | `--log-level` | `critical`, `error`, `warning`, `info`, `debug`, `trace` |
 
 An empty variable counts as unset. A value the variable does not take stops the command with a
-line that names it. The image sets `STUNTLLM_HOST=0.0.0.0` and `STUNTLLM_PORT=8000`:
+line that names it.
+
+In a Kubernetes namespace with a Service named `stuntllm`, every pod is given
+`STUNTLLM_PORT=tcp://<address>:<port>`, unless it sets `enableServiceLinks: false`. That form
+is no port anyone chose, so it is ignored with a line that says so, and the port is the
+configuration file's or 8000. The other variables a Service brings, `STUNTLLM_SERVICE_HOST`,
+`STUNTLLM_SERVICE_PORT` and `STUNTLLM_PORT_8000_TCP*`, are none of the names above and are not
+read. The image sets `STUNTLLM_HOST=0.0.0.0` and `STUNTLLM_PORT=8000`:
 
 ```sh
 docker run --rm -p 8000:8000 -e STUNTLLM_QUIET=1 jsvisa/stuntllm:latest

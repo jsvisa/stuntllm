@@ -147,3 +147,24 @@ def test_a_variable_the_flag_would_not_take_is_named(
     monkeypatch.setenv(name, value)
     assert main([]) == 2
     assert capsys.readouterr().err.startswith(f"stuntllm: {name}: expected ")
+
+
+def test_the_address_kubernetes_sets_for_a_service_is_not_a_port(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """In a namespace with a Service named `stuntllm`, these are all set."""
+    args = build_parser().parse_args([])
+    from_environment(
+        args,
+        {
+            "STUNTLLM_PORT": "tcp://10.0.0.1:8000",
+            "STUNTLLM_PORT_8000_TCP": "tcp://10.0.0.1:8000",
+            "STUNTLLM_PORT_8000_TCP_PORT": "8000",
+            "STUNTLLM_SERVICE_HOST": "10.0.0.1",
+            "STUNTLLM_SERVICE_PORT": "8000",
+        },
+    )
+    assert (args.port, args.host) == (None, None)
+    (line,) = capsys.readouterr().err.splitlines()
+    assert "STUNTLLM_PORT" in line
+    assert "ignored" in line

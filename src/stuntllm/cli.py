@@ -87,6 +87,13 @@ def from_environment(args: argparse.Namespace, env: Mapping[str, str] | None = N
         text = env.get(name, "").strip()
         if getattr(args, flag) is not None or not text:
             continue
+        if flag == "port" and text.startswith("tcp://"):
+            # Not a port anyone chose: Kubernetes sets it for every Service named `stuntllm`.
+            print(
+                f"stuntllm: {name} is {text}, a Service's address as Kubernetes sets it; ignored",
+                file=sys.stderr,
+            )
+            continue
         try:
             setattr(args, flag, read[flag](text))
         except ValueError as error:
