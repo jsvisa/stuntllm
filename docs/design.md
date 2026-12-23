@@ -324,8 +324,8 @@ Added 2026-12-16 so that a router that calls a judge (Switchyard's `decision_cli
 
 ## Phase 6: a local stand-in for every provider, and a check of a provider's protocol
 
-Status: milestones 1 to 6 are built, 2026-12-23, as proposed except where the decisions below
-say otherwise; 7 to 10 are not started. "Where the project stands" below is the state before the
+Status: milestones 1 to 10 are built, 2026-12-23, as proposed except where the decisions below
+say otherwise; no Testcontainers module was built. "Where the project stands" below is the state before the
 phase. Facts taken from the web were fetched on 2026-12-23 and carry their URL; a fact from this
 repository names its file.
 
@@ -567,7 +567,7 @@ provider side, F the fidelity both rest on.
 
 ### Decisions taken in phase 6
 
-Milestones 1 to 6.
+Milestones 1 to 10. A later row overrides an earlier one.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -595,6 +595,22 @@ Milestones 1 to 6.
 | A recorded stream | Events of one shape in a row are written once, marked `repeats`, and a stream of unnamed events is then matched whole. | How many deltas a model sends is not the protocol's. |
 | The extra's versions | `openai>=3.66,<4`, `anthropic>=2.19,<3`, the versions it was run with. The Docker image does not install it. | Older ones were not tried. |
 | Where CI runs the check | In the suite, and in `results.yml` against a started mock, whose runs the site shows. | Done when its run shows on the site. |
+| The runner's file | It stays `tools/litellm_matrix.py`; `targets` lists what it runs, and `run --target` picks one, LiteLLM by default. The programs' half is `tools/targets.py`. | The workflow and the docs name the file, and LiteLLM's columns are unchanged. |
+| What a target's program writes | A short file of its cases; the runner makes the run of it, and passes a case only when the mock's log holds a request with the case's tag. The programs run against a mock the runner starts, not the image. | One writer of the run format, and a client that answered from somewhere else does not pass. |
+| Keeping a client on the mock | `sandbox-exec` on macOS, a network namespace on Linux (`tools/confine.sh`), tried before any client starts. LangChain and LiteLLM stay under the suite's socket guard. | A client may hold a developer's login, and one variable it does not read is enough for a request to leave. |
+| Versions of the new targets | One each, the lockfile's. | A matrix of versions is LiteLLM's alone until someone asks. |
+| The agents | Claude Code with `--bare`, and Codex CLI with its own sandbox off inside the runner's, each with a fresh configuration directory and a placeholder key. | The runner's sandbox is around the whole process. |
+| `client_metadata` on Responses | Taken, though OpenAI's OpenAPI file does not name it. | Codex CLI sends it, and the strict spec refused Codex. |
+| The Gemini request schema, again | Applied, in two trees, the Gemini API's and Vertex AI's, corrected against the protos and the Gemini API's reference. `contents` must be a list. What a tool or a media setting is configured with takes any value. This overrides the earlier row. | The tests that had to change sent `contents` as a string, which neither reference defines. Whether Google's parser takes a single object for a list is not verified. |
+| InvokeModel's schema | The fields Bedrock's reference lists and a beta's `context_management`; `anthropic_version` required, `model` and `stream` refused. A signature is asked for before the body is read. | Tests and samples that left the version out were changed: Bedrock requires it. |
+| Embeddings' schema | No `metadata`: a directive travels in the input or the URL. | OpenAI's file closes the object. |
+| Gemini and Vertex AI in the diff | Against the protos. Fields the Gemini API's reference has ahead of them are listed, as are fields Vertex AI is given from the Gemini API whose refusal is not verified. | The discovery documents state no terms. |
+| Anthropic in the diff | Against the installed SDK's types. Its spec file was not opened, fetched or copied. | The types say nothing of what is required or of a value's range, do not show what the server validates, follow the API at the SDK's pace and leave beta fields out. |
+| Azure in the diff | Requests and samples; no stream events, since the file gives a stream no schema. | There is nothing to compare. |
+| What the probes changed in the mock | A Response carries `tools`, `tool_choice` and `parallel_tool_calls`, its text events `logprobs`, and an Anthropic model `lifecycle`. | The vendors' SDKs require them. |
+| A model list's check | `--model` is the model retrieved. There is no documented sample to note a difference from. The Anthropic probes hold a model to the SDK's `ModelInfo`, `lifecycle` with it, so a server that leaves that out fails. | The package has no sample of a model list. |
+| OpenResponses' suite | Named in the probes and in `docs/check.md`; not run, and no case-by-case list of where the two differ. | It was not tried. |
+| The new request schemas and the sweep | `tools/spec_sweep.py` was not extended to Embeddings or InvokeModel's body. | The task asked that they be checked at the wire; what LiteLLM sends them is checked by its suite alone. |
 
 ## Protocols
 
@@ -933,10 +949,9 @@ described above in full.
 
 6. A local stand-in for every provider, and a check of a provider's protocol: first use, a
    generated coverage table, more targets, `stuntllm check`, and fidelity from the vendors'
-   machine-readable specs and from samples kept outside the repository. Milestones 1 to 6 are
-   built; see above.
+   machine-readable specs and from samples kept outside the repository. Built; see above.
 
-The first five are built. The decisions taken while building each are recorded above.
+All six are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 
