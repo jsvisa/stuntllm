@@ -17,7 +17,7 @@ is what the path carries, `claude-sonnet-4-5@default` as a client writes it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, ClassVar
 
 from stuntllm.core.faults import ErrorKind
@@ -76,7 +76,8 @@ class VertexAICodec(GoogleCodec):
     name: ClassVar[str] = "vertex_ai"
     methods: ClassVar[tuple[str, ...]] = METHODS
 
-    request_spec = staticmethod(generate_spec.validate_vertex)
+    def request_spec(self) -> Callable[[object], list[str]]:
+        return generate_spec.validate_vertex
 
     def routes(self) -> tuple[Route, ...]:
         return tuple(

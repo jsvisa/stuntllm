@@ -78,14 +78,15 @@ class GoogleCodec(Codec):
             return request.operation
         return OPERATIONS[target.method]
 
-    request_spec: ClassVar[Callable[[object], list[str]]] = staticmethod(generate_spec.validate)
-    """The schema a `generateContent` body is held to: the Gemini API's, or Vertex AI's."""
+    def request_spec(self) -> Callable[[object], list[str]]:
+        """The schema a `generateContent` body is held to: the Gemini API's here."""
+        return generate_spec.validate
 
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
         """The GenerateContentRequest schema, on the two methods that carry one."""
         target = target_of(request.params.get(self.parameter, ""))
         if target is not None and target.method in (GENERATE, STREAM):
-            return self.request_spec
+            return self.request_spec()
         return None
 
     def parse(self, request: IncomingRequest) -> RequestDescription:

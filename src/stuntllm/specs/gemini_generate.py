@@ -58,10 +58,15 @@ def _message(
     return mapping(fields, required=required, aliases=aliases, unknown=UNKNOWN, missing=MISSING)
 
 
-def _record(*names: str, required: tuple[str, ...] = (), **typed: Node) -> Node:
-    """A message of fields that take any value (`names`) and fields that are typed."""
+def _of(typed: dict[str, Node], *names: str, required: tuple[str, ...] = ()) -> Node:
+    """A message of the typed fields and of fields that take any value (`names`)."""
     fields, aliases = _fields(**{name: anything() for name in names}, **typed)
     return _message(fields, aliases, required)
+
+
+def _record(*names: str, required: tuple[str, ...] = (), **typed: Node) -> Node:
+    """`_of`, the typed fields as keywords."""
+    return _of(typed, *names, required=required)
 
 
 def _part(vertex: bool) -> Node:
@@ -92,7 +97,7 @@ def _part(vertex: bool) -> Node:
             "toolResponse",
         ):
             fields[name] = anything()
-    return _record(**fields)
+    return _of(fields)
 
 
 def _content(vertex: bool) -> Node:
@@ -135,8 +140,9 @@ def _generation_config(vertex: bool) -> Node:
         "mediaResolution": string(),
     }
     if vertex:
-        return _record("routingConfig", "audioTimestamp", **either_api)
-    return _record(
+        return _of(either_api, "routingConfig", "audioTimestamp")
+    return _of(
+        either_api,
         # The proto spells the JSON schema a second time, with a leading underscore.
         "_responseJsonSchema",
         "enableEnhancedCivicAnswers",
@@ -144,7 +150,6 @@ def _generation_config(vertex: bool) -> Node:
         "responseFormat",
         "translationConfig",
         "audioTranscriptionConfig",
-        **either_api,
     )
 
 
@@ -186,7 +191,7 @@ def _safety_setting(vertex: bool) -> Node:
     }
     if vertex:
         fields["method"] = string(enum=("SEVERITY", "PROBABILITY", "HARM_BLOCK_METHOD_UNSPECIFIED"))
-    return _record(**fields, required=("category", "threshold"))
+    return _of(fields, required=("category", "threshold"))
 
 
 def _tool(vertex: bool) -> Node:
@@ -236,7 +241,7 @@ def _request(vertex: bool) -> Node:
         if vertex
         else ["serviceTier", "store", "continuationToken", "cacheControl"]
     )
-    return _record(*others, **either_api, required=("contents",))
+    return _of(either_api, *others, required=("contents",))
 
 
 REQUEST: Node = _request(vertex=False)
