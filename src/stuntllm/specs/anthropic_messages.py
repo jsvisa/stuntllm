@@ -24,17 +24,49 @@ from stuntllm.specs import (
     string,
 )
 
-CACHE_CONTROL = mapping({"type": string(enum=("ephemeral",)), "ttl": string()})
-"""The prompt-caching mark a block may carry."""
+CACHE_CONTROL = nullable(mapping({"type": string(enum=("ephemeral",)), "ttl": string()}))
+"""The prompt-caching mark a block may carry. The SDK types it as optional: `null` too."""
 
 UNKNOWN = "{where}: Extra inputs are not permitted"
 MISSING = "{where}: Field required"
 """Anthropic's wordings, pydantic v2's own: the dotted place (`messages.1.content.0.text`),
 then what is wrong there. Current api.anthropic.com answers in exactly these words."""
 
+OTHER_BLOCKS = (
+    "advisor_tool_result",
+    "bash_code_execution_tool_result",
+    "code_execution_tool_result",
+    "compaction",
+    "fallback",
+    "mcp_tool_listing",
+    "mcp_tool_result",
+    "mcp_tool_use",
+    "server_tool_use",
+    "text_editor_code_execution_tool_result",
+    "tool_addition",
+    "tool_removal",
+    "tool_search_tool_result",
+    "web_fetch_tool_result",
+    "web_search_tool_result",
+)
+"""Block types the SDK's types name whose fields are not held here: mostly what a server tool
+answered, sent back in the next turn."""
+
 CONTENT_BLOCK = discriminated(
     "type",
     {
+        **{name: mapping({"type": string()}, additional=anything()) for name in OTHER_BLOCKS},
+        "search_result": mapping(
+            {
+                "type": string(enum=("search_result",)),
+                "source": string(),
+                "title": string(),
+                "content": array(anything()),
+                "citations": anything(),
+                "cache_control": CACHE_CONTROL,
+            },
+            required=("type", "source", "title", "content"),
+        ),
         "text": mapping(
             {
                 "type": string(enum=("text",)),
@@ -49,7 +81,7 @@ CONTENT_BLOCK = discriminated(
                 "type": string(enum=("image",)),
                 "source": mapping(
                     {
-                        "type": string(enum=("base64", "url")),
+                        "type": string(enum=("base64", "url", "file")),
                         "media_type": string(),
                         "data": string(),
                         "url": string(),
@@ -120,7 +152,7 @@ CONTENT_BLOCK = discriminated(
                     },
                     required=("type",),
                 ),
-                "title": string(),
+                "title": nullable(string()),
                 "cache_control": CACHE_CONTROL,
                 "citations": anything(),
                 "context": anything(),
@@ -143,6 +175,8 @@ MESSAGE = mapping(
 )
 
 SERVER_TOOL_TYPES = (
+    "advisor_20260301",
+    "bash_20241022",
     "bash_20250124",
     "code_execution_20250522",
     "code_execution_20250825",
@@ -150,7 +184,12 @@ SERVER_TOOL_TYPES = (
     "code_execution_20260521",
     "browser_toolset_20260801",
     "memory_20250818",
+    "computer_20241022",
+    "computer_20250124",
+    "computer_20251124",
     "computer_toolset_20260801",
+    "mcp_toolset",
+    "text_editor_20241022",
     "text_editor_20250124",
     "text_editor_20250429",
     "text_editor_20250728",
@@ -193,11 +232,22 @@ SERVER_TOOL_FIELDS = (
 )
 """What a tool is configured with beside its name and schema; not constrained here."""
 
+OWN_TOOL_FIELDS = (
+    "caching",
+    "default_config",
+    "enable_zoom",
+    "max_tokens",
+    "mcp_server_name",
+    "model",
+    "tools",
+)
+"""What only a tool of Anthropic's own is configured with."""
+
 _TOOL_FIELDS = {
     "name": string(),
     "description": string(),
     "input_schema": anything(),
-    "type": string(),
+    "type": nullable(string()),
     "cache_control": CACHE_CONTROL,
     **{name: anything() for name in SERVER_TOOL_FIELDS},
 }
@@ -207,7 +257,11 @@ TOOL = Node(
         mapping(_TOOL_FIELDS, required=("name", "input_schema"), unknown=UNKNOWN, missing=MISSING),
         # A tool of Anthropic's own says its family, and brings no schema.
         mapping(
-            {**_TOOL_FIELDS, "type": string(enum=SERVER_TOOL_TYPES)},
+            {
+                **_TOOL_FIELDS,
+                **{name: anything() for name in OWN_TOOL_FIELDS},
+                "type": string(enum=SERVER_TOOL_TYPES),
+            },
             required=("type",),
             unknown=UNKNOWN,
             missing=MISSING,
@@ -226,7 +280,7 @@ TOOL_CHOICE = mapping(
     required=("type",),
 )
 
-METADATA = mapping({"user_id": string()})
+METADATA = mapping({"user_id": nullable(string())})
 
 THINKING = mapping(
     {
@@ -256,8 +310,9 @@ not OpenAI's nested `json_schema: {name, schema}` wrapper a gateway might carry 
 
 OUTPUT_CONFIG = mapping(
     {
-        "effort": string(enum=("low", "medium", "high", "xhigh", "max")),
-        "format": OUTPUT_FORMAT,
+        "effort": nullable(string(enum=("low", "medium", "high", "xhigh", "max"))),
+        "format": nullable(OUTPUT_FORMAT),
+        "task_budget": anything(),
     },
     unknown=UNKNOWN,
     missing=MISSING,
@@ -344,31 +399,33 @@ def validate_count(body: object) -> list[str]:
     return COUNT_REQUEST.check(body)
 
 
-_INVOKE_SHARED = (
-    "messages",
-    "max_tokens",
-    "metadata",
-    "stop_sequences",
-    "system",
-    "temperature",
-    "thinking",
-    "top_k",
-    "top_p",
-    "tools",
-    "tool_choice",
-    "output_config",
+INVOKE_BETA_FIELDS = (
+    "billing_policy",
+    "compaction",
+    "context_management",
+    "fallback_credit_token",
+    "fallbacks",
+    "mcp_servers",
+    "thread",
 )
-"""The Messages fields InvokeModel's body takes. The model is in the path and a stream is
-asked for by the route, so neither `model` nor `stream` is one."""
+"""What the SDK's beta request has beside the Messages request; not constrained here."""
+
+INVOKE_MESSAGE = mapping(
+    {"role": string(enum=("user", "assistant", "system")), "content": CONTENT},
+    required=("role", "content"),
+    unknown=UNKNOWN,
+    missing=MISSING,
+)
+"""A message on InvokeModel, with the `system` turn of the SDK's beta types."""
 
 INVOKE_REQUEST = (
     mapping(
         {
-            **{name: REQUEST.fields[name] for name in _INVOKE_SHARED},
+            **{n: node for n, node in REQUEST.fields.items() if n not in ("model", "stream")},
+            "messages": array(INVOKE_MESSAGE),
             "anthropic_version": string(enum=("bedrock-2023-05-31",)),
             "anthropic_beta": array(string()),
-            # A beta's own field, named in Bedrock's table of betas; not constrained here.
-            "context_management": anything(),
+            **{name: anything() for name in INVOKE_BETA_FIELDS},
         },
         required=("anthropic_version", "max_tokens", "messages"),
         unknown=UNKNOWN,
@@ -379,7 +436,10 @@ INVOKE_REQUEST = (
 )
 """The body of Claude on Bedrock's InvokeModel
 (https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.md):
-the Messages request with an `anthropic_version` in front."""
+the Messages request with an `anthropic_version` in front. The model is in the path and a
+stream is asked for by the route, so neither `model` nor `stream` is a field: the SDK takes
+both out before it sends. Every other Messages field is taken, since no refusal of one by
+Bedrock is verified, whether or not Bedrock's table lists it."""
 
 
 def validate_invoke(body: object) -> list[str]:

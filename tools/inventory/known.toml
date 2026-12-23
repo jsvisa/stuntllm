@@ -736,3 +736,115 @@ kind = "vendor-lacks"
 operation = "GenerateContent"
 name = "tools[].mcpServers"
 reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, so it is taken"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "output_config.task_budget"
+reason = "a beta field, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].caching"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].default_config"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].enable_zoom"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].max_tokens"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].mcp_server_name"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].model"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
+name = "tools[].tools"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "output_config.task_budget"
+reason = "a beta field, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].caching"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].default_config"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].enable_zoom"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].max_tokens"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].mcp_server_name"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].model"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "tools[].tools"
+reason = "a beta tool's setting, which the SDK's non-beta types lack"
