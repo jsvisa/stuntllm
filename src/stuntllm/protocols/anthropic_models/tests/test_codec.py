@@ -76,6 +76,6 @@ def test_an_error_is_anthropics_body_for_the_kind() -> None:
 
 def test_model_object_has_anthropics_fields() -> None:
     model = model_object("claude-sonnet-4-5", NOW)
-    assert set(model) == {"id", "type", "display_name", "created_at"}
+    assert set(model) == {"id", "type", "display_name", "created_at", "lifecycle"}
     assert model["type"] == "model"
     assert model["created_at"] == answers.rfc3339(NOW)

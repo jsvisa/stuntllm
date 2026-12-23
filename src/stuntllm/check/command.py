@@ -34,9 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--base-url",
         required=True,
-        help="as the vendor's SDK takes it: with /v1 for openai_chat, without for Anthropic",
+        help="as the vendor's SDK takes it: with /v1 for openai_*, without for anthropic_*",
     )
-    parser.add_argument("--model", required=True)
+    parser.add_argument(
+        "--model", required=True, help="the model asked, and the one a model list retrieves"
+    )
     parser.add_argument(
         "--api-key-env",
         metavar="NAME",
@@ -104,7 +106,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         against = f"and {used} recorded samples" if used else "no recorded sample"
         print(
             f"stuntllm check {args.protocol}: {report.summary(results)}; "
-            f"compared with the documented samples, {against}"
+            + (
+                f"compared with the documented samples, {against}"
+                if check.PROTOCOLS[args.protocol].document
+                else f"the package has no documented sample of it, and {against}"
+            )
         )
         if args.out:
             run = report.run_of(

@@ -68,7 +68,7 @@ def body(value: Any, *, messages: bool = False, names: Sequence[str] = ()) -> An
         if isinstance(value, list):
             return [walk(item, key, in_error) for item in value]
         if key in TIMES and isinstance(value, int | float):
-            return 0
+            return type(value)(0)  # Responses' `created_at` is a float, and stays one.
         if not isinstance(value, str):
             return value
         if key in IDS or key.endswith("_id"):

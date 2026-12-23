@@ -55,6 +55,7 @@ RESPONSE_FIELDS = (
     "instructions",
     "max_output_tokens",
     "metadata",
+    "parallel_tool_calls",
     "reasoning",
     "temperature",
     "text",

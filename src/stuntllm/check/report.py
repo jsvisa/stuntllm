@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from stuntllm import __version__
-from stuntllm.check import PROBE_SET, Result, Verdict, sanitize, sdk_of
+from stuntllm.check import PROBE_SET, PROTOCOLS, Result, Verdict, sanitize, sdk_of
 from stuntllm.probes import corpus
 from stuntllm.results import model
 from stuntllm.results.pytest_plugin import run_id
@@ -42,7 +42,8 @@ def run_of(
     file may be published: a case says in this package's words what did not hold."""
     name, at = target
     recorded = sum(result.recorded for result in results)
-    compared = f"documented samples and {recorded} recorded" if recorded else "documented samples"
+    documented = "documented samples" if PROTOCOLS[protocol].document else "the SDK's models"
+    compared = f"{documented} and {recorded} recorded" if recorded else documented
     cases = []
     for result in results:
         problems = [
@@ -97,6 +98,8 @@ def save_samples(
             "path": result.probe.route,
             "request": {"model": recorded, **result.probe.request},
         }
+        if result.probe.method == "GET":
+            sample["request"] = {"method": "GET"}
         if answer.events:
             sample["stream"] = sanitize.stream(answer.events, messages=messages, names=names)
         else:

@@ -133,6 +133,9 @@ def test_response_body() -> None:
             "output_tokens_details": {"reasoning_tokens": 0},
             "total_tokens": 14,
         },
+        "tools": [],
+        "tool_choice": "auto",
+        "parallel_tool_calls": True,
     }
 
 
@@ -244,8 +247,8 @@ def test_the_events_of_an_item() -> None:
         )
         for _, data in events[4:6]
     ] == [
-        ("Hi t", at),
-        ("here", at),
+        ("Hi t", {**at, "logprobs": []}),
+        ("here", {**at, "logprobs": []}),
     ]
     assert events[6][1]["text"] == "Hi there"
     assert events[7][1]["part"] == {"type": "output_text", "text": "Hi there", "annotations": []}

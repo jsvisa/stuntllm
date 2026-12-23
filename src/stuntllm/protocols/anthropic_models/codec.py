@@ -82,4 +82,5 @@ def model_object(model: str, created_at: int) -> dict[str, str]:
         "type": "model",
         "display_name": model,
         "created_at": answers.rfc3339(created_at),
+        "lifecycle": "active",
     }

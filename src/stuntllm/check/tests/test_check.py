@@ -20,7 +20,11 @@ from stuntllm import check, cli
 from stuntllm.check import command
 from stuntllm.probes import corpus
 from stuntllm.protocols.anthropic_messages.codec import AnthropicMessagesCodec
+from stuntllm.protocols.anthropic_models.codec import AnthropicModelsCodec
 from stuntllm.protocols.openai_chat.codec import OpenAIChatCodec
+from stuntllm.protocols.openai_embeddings.codec import OpenAIEmbeddingsCodec
+from stuntllm.protocols.openai_models.codec import OpenAIModelsCodec
+from stuntllm.protocols.openai_responses.codec import OpenAIResponsesCodec
 from stuntllm.results import model, site
 from stuntllm.testing import Running, running
 
@@ -29,6 +33,15 @@ PACKAGE = Path(corpus.__file__).parent.parent
 PROTOCOLS = {
     "openai_chat": ("/v1", "gpt-4o"),
     "anthropic_messages": ("", "claude-sonnet-4-5"),
+    "openai_responses": ("/v1", "gpt-4o"),
+    "openai_embeddings": ("/v1", "text-embedding-3-small"),
+    "openai_models": ("/v1", "gpt-4o"),
+    "anthropic_models": ("", "claude-sonnet-4-5"),
+}
+LEVELS = {
+    "openai_embeddings": {"reachable", "shape", "errors", "usage"},
+    "openai_models": {"reachable", "shape", "errors"},
+    "anthropic_models": {"reachable", "shape", "errors"},
 }
 
 
@@ -71,20 +84,15 @@ def test_the_mock_passes_whole(protocol: str, tmp_path: Path) -> None:
         assert checked(server, protocol, "--out", str(tmp_path)) == 0
     assert but(tmp_path) == set()
     (run,) = model.read(tmp_path)
-    assert {case.kind for case in run.cases} == {
-        "reachable",
-        "shape",
-        "stream",
-        "tool_calls",
-        "errors",
-        "usage",
-    }
+    assert {case.kind for case in run.cases} == LEVELS.get(
+        protocol, {"reachable", "shape", "stream", "tool_calls", "errors", "usage"}
+    )
     assert run.target.key == f"check-{protocol}@unversioned"
     assert KEY not in run.model_dump_json()
     assert server.url not in run.model_dump_json()
 
 
-@pytest.mark.parametrize("protocol", PROTOCOLS)
+@pytest.mark.parametrize("protocol", ["openai_chat", "anthropic_messages"])
 def test_an_injected_fault_fails_the_check(protocol: str, tmp_path: Path) -> None:
     # A default fills what a probe's directive leaves out, so every answer is cut short.
     with mock(defaults={"fault": "truncate"}) as server:
@@ -172,7 +180,7 @@ def test_nothing_the_sdk_reads_from_the_environment_is_sent(
         entries = server.requests()
     sent = {name for entry in entries for name in entry["headers"]}
     assert not sent & {"openai-organization", "openai-project", "x-private"}
-    credential = "authorization" if protocol == "openai_chat" else "x-api-key"
+    credential = "authorization" if protocol.startswith("openai") else "x-api-key"
     assert sent & {"authorization", "x-api-key"} == {credential}
     assert "of-the-environment" not in json.dumps(entries)
 
@@ -200,7 +208,11 @@ def test_saved_answers_are_recorded_samples_the_shape_tests_pass_on(tmp_path: Pa
     assert KEY not in written
     answers = [sample.get("response", sample.get("stream")) for sample in private.values()]
     assert "Paris" not in json.dumps(answers)
-    files = [str(PACKAGE / "protocols" / name / "tests" / "test_samples.py") for name in PROTOCOLS]
+    files = [
+        str(PACKAGE / "protocols" / name / "tests" / "test_samples.py")
+        for name in PROTOCOLS
+        if check.PROTOCOLS[name].document  # the others have no shape tests
+    ]
     run = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files],
         cwd=PACKAGE.parent.parent,
@@ -255,3 +267,43 @@ def test_without_the_extra_the_command_says_what_to_install(
     with mock() as server:
         assert checked(server, "openai_chat") == 2
     assert "pip install 'stuntllm[check]'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("codec", "protocol", "drop", "failed"),
+    [
+        (OpenAIResponsesCodec, "openai_responses", "id", {"response"}),
+        (OpenAIEmbeddingsCodec, "openai_embeddings", "usage", {"embeddings", "usage"}),
+        (OpenAIModelsCodec, "openai_models", "object", {"list", "retrieve"}),
+        (AnthropicModelsCodec, "anthropic_models", "type", {"retrieve"}),
+        (AnthropicModelsCodec, "anthropic_models", "has_more", {"list"}),
+    ],
+)
+def test_a_wrong_answer_fails_the_probes_of_the_newer_protocols(
+    codec: type[Any],
+    protocol: str,
+    drop: str,
+    failed: set[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encode = codec.encode
+
+    def without(self: Any, plan: Any) -> Any:
+        response = encode(self, plan)
+        body = json.loads(response.body)
+        body.pop(drop, None)
+        return dataclasses.replace(response, body=json.dumps(body).encode())
+
+    monkeypatch.setattr(codec, "encode", without)
+    with mock() as server:
+        assert checked(server, protocol, "--out", str(tmp_path)) == 1
+    came = verdicts(tmp_path)
+    assert failed <= {name for name, outcome in came.items() if outcome == "failed"}
+    assert came["wrong_key"] == "passed"
+
+
+def test_a_cut_short_stream_fails_the_responses_check(tmp_path: Path) -> None:
+    with mock(defaults={"fault": "truncate"}) as server:
+        assert checked(server, "openai_responses", "--out", str(tmp_path)) == 1
+    assert verdicts(tmp_path)["stream"] == "failed"

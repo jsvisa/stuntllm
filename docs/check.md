@@ -1,9 +1,9 @@
 # Checking a provider
 
 `stuntllm check` turns the mock around: it plays the client. It sends a set of probes to a
-server that says it speaks OpenAI's Chat Completions or Anthropic's Messages (a self-hosted
-inference server, a reseller, an aggregator, a gateway's own front door) and says how each
-answer holds to the protocol. It judges the protocol, never the model, its speed or its price.
+server that says it speaks OpenAI's or Anthropic's protocol (a self-hosted inference server, a
+reseller, an aggregator, a gateway's own front door) and says how each answer holds to the
+protocol. It judges the protocol, never the model, its speed or its price.
 
 It needs the vendors' SDKs, which the extra installs; the Docker image does not include them.
 Releases after 0.2.0 have the command.
@@ -15,8 +15,23 @@ stuntllm check --protocol openai_chat --base-url http://HOST/v1 --model MODEL
 stuntllm check --protocol anthropic_messages --base-url http://HOST --model MODEL
 ```
 
-The base URL is what the vendor's SDK would take: with `/v1` for OpenAI, without for
-Anthropic. A run is about a dozen small requests, one after the other, and **a real server
+| `--protocol` | What is asked | Base URL |
+| --- | --- | --- |
+| `openai_chat` | Chat Completions | with `/v1` |
+| `openai_responses` | Responses | with `/v1` |
+| `openai_embeddings` | Embeddings | with `/v1` |
+| `openai_models` | `GET /models` and one model of it, `--model` | with `/v1` |
+| `anthropic_messages` | Messages and `count_tokens` | without |
+| `anthropic_models` | `GET /v1/models` and one model of it, `--model` | without |
+
+The model lists and Embeddings have no `stream`, `tool_calls` or, for the lists, `usage`
+level. The package has no documented sample of a model list, so there is nothing to note a
+difference from. For Responses, OpenResponses publishes a [compliance
+suite](https://www.openresponses.org/compliance) for its own specification, worth running
+beside this one: it asks what that specification says, and these probes ask what OpenAI's SDK
+and reference say.
+
+The base URL is what the vendor's SDK would take. A run is about a dozen small requests, one after the other, and **a real server
 bills for them**.
 
 ## The report

@@ -16,8 +16,19 @@ from enum import StrEnum
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
-from stuntllm.probes import Answer, Probe, anthropic_messages, corpus, openai_chat
+from stuntllm.probes import (
+    Answer,
+    Probe,
+    anthropic_messages,
+    anthropic_models,
+    corpus,
+    openai_chat,
+    openai_embeddings,
+    openai_models,
+    openai_responses,
+)
 from stuntllm.probes.shapes import assert_shape, assert_stream_shape, sse_of
 
 if TYPE_CHECKING:
@@ -49,12 +60,16 @@ class Protocol:
     base_path: str
     """What the SDK's base URL already holds of a probe's route."""
     document: str
-    """The name of the protocol's sample file."""
+    """The name of the protocol's sample file, or empty where the package has none."""
 
 
 PROTOCOLS = {
     openai_chat.PROTOCOL: Protocol(openai_chat.PROBES, "openai", "/v1", "chat_completions"),
     anthropic_messages.PROTOCOL: Protocol(anthropic_messages.PROBES, "anthropic", "", "messages"),
+    openai_responses.PROTOCOL: Protocol(openai_responses.PROBES, "openai", "/v1", "responses"),
+    openai_embeddings.PROTOCOL: Protocol(openai_embeddings.PROBES, "openai", "/v1", "embeddings"),
+    openai_models.PROTOCOL: Protocol(openai_models.PROBES, "openai", "/v1", ""),
+    anthropic_models.PROTOCOL: Protocol(anthropic_models.PROBES, "anthropic", "", ""),
 }
 
 
@@ -132,11 +147,15 @@ def sender(
                 api_key=used, base_url=base_url, max_retries=0, timeout=timeout, http_client=http
             )
             try:
-                response: httpx2.Response = client.post(
-                    probe.route.removeprefix(spec.base_path),
-                    body={"model": model, **probe.request},
-                    cast_to=httpx2.Response,
-                )
+                path = probe.route.replace("{model}", quote(model, safe=""))
+                path = path.removeprefix(spec.base_path)
+                response: httpx2.Response
+                if probe.method == "GET":
+                    response = client.get(path, cast_to=httpx2.Response)
+                else:
+                    response = client.post(
+                        path, body={"model": model, **probe.request}, cast_to=httpx2.Response
+                    )
             except APIStatusError as error:
                 response = error.response
             response.read()
@@ -207,8 +226,10 @@ def run(protocol: str, send: Send, samples: Path | None = None) -> list[Result]:
     """Every probe of `protocol`, one after the other."""
     spec = PROTOCOLS[protocol]
     package = Path(corpus.__file__).parent.parent / "protocols" / protocol
-    shipped = json.loads((package / "samples" / f"{spec.document}.json").read_text())
-    documented = {sample["name"]: sample for sample in shipped["samples"]}
+    documented: dict[str, dict[str, Any]] = {}
+    if spec.document:
+        shipped = json.loads((package / "samples" / f"{spec.document}.json").read_text())
+        documented = {sample["name"]: sample for sample in shipped["samples"]}
     private = corpus.private(samples) if samples else {}
     results = []
     for probe in spec.probes:

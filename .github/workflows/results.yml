@@ -43,6 +43,15 @@ jobs:
             --protocol openai_chat --base-url http://127.0.0.1:8931/v1 --model gpt-4o
           uv run --frozen stuntllm check --directives --out results \
             --protocol anthropic_messages --base-url http://127.0.0.1:8931 --model claude-sonnet-4-5
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_responses --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_embeddings --base-url http://127.0.0.1:8931/v1 \
+            --model text-embedding-3-small
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol openai_models --base-url http://127.0.0.1:8931/v1 --model gpt-4o
+          uv run --frozen stuntllm check --directives --out results \
+            --protocol anthropic_models --base-url http://127.0.0.1:8931 --model claude-sonnet-4-5
           kill %1
       - name: Keep the runs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

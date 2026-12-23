@@ -65,5 +65,7 @@ class Probe:
     """The vendor refuses this request, so a server that takes it is `looser`."""
     wrong_key: bool = False
     """Sent with a key that is not the server's; the vendor refuses it."""
+    method: str = "POST"
+    """A `GET` has no body and no `model` in one; `{model}` in its route is the checked one."""
     optional: bool = False
     """A feature a server may not have: refusing the request reads as `unsupported`."""
