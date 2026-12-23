@@ -322,6 +322,247 @@ Added 2026-12-16 so that a router that calls a judge (Switchyard's `decision_cli
 - How the hand-checked model tables are kept honest over time: recorded samples per model,
   or a periodic run against the real vendors.
 
+## Phase 6: a local stand-in for every provider, and a check of a provider's protocol
+
+Status: proposed, 2026-12-23. Nothing in this section is built. Facts taken from the web were
+fetched on 2026-12-23 and carry their URL; a fact from this repository names its file.
+
+LocalStack is what a team reaches for to test code that calls AWS: one image, one port, the
+real SDKs with only their endpoint changed, and a public table of what each service covers.
+This phase makes stuntllm that for LLM providers, in two directions that share one account of
+what each protocol is.
+
+- **Direction A, the client side.** stuntllm plays the provider, as it does today, and what is
+  tested is an SDK, a framework, a gateway or an agent. The phase adds the first minutes of
+  use, a public coverage table, and more targets than the one gateway tested so far.
+- **Direction B, the provider side.** stuntllm plays the client. A set of probes is sent to a
+  server that says it speaks OpenAI's or Anthropic's protocol (a self-hosted inference
+  server, a reseller, an aggregator, a gateway's own front door), and each answer is checked
+  against the protocol.
+
+The first audience is a user who finds the project on GitHub: in use within minutes, and able
+to see how far each answer can be trusted.
+
+### Where the project stands
+
+One row per protocol, read from `src/stuntllm/protocols/registry.py`, the codecs' `schema`
+methods, each codec's `tests/` and `samples/`, and `src/stuntllm/tests/test_litellm_*.py`.
+
+| Protocol | Request spec (`specs/`) | SDK conformance, by | Target that tested it | Direction B |
+| --- | --- | --- | --- | --- |
+| OpenAI Chat Completions | yes | `openai` | LiteLLM | first: the protocol most servers claim |
+| Anthropic Messages, `count_tokens` | yes | `anthropic` | LiteLLM (not `count_tokens`) | first |
+| OpenAI Responses | none | `openai` | LiteLLM | second, beside OpenResponses' own suite |
+| Bedrock Converse | yes (`count-tokens` unchecked) | `boto3` | LiteLLM | later: few servers claim it |
+| Bedrock InvokeModel | none | `boto3` | LiteLLM | later |
+| Gemini API `generateContent` | yes | `google-genai` | LiteLLM | later |
+| Vertex AI, Gemini and Claude | yes, both bodies | `google-genai` | LiteLLM | no: a server claims the Gemini API, not Vertex's paths |
+| Azure OpenAI | chat only | `openai` | LiteLLM | later, as OpenAI Chat on other paths |
+| OpenAI-compatible (DeepSeek) | looser than OpenAI's, on purpose | none (plain HTTP) | LiteLLM | this is what direction B measures |
+| OpenAI Embeddings | none | none (shape tests only) | none | second |
+| Bedrock embeddings and images | none | none (shape tests only) | LiteLLM (embeddings) | no |
+| OpenAI Images, Audio | none | `openai` | none | later |
+| OpenAI and Anthropic Models | none | none (codec tests only) | none | second: clients probe it first |
+| Files, batches (OpenAI, Anthropic, Bedrock) | none | each vendor's SDK | none | no |
+| Video (OpenAI, Gemini, Vertex AI), asynchronous invocation | none | each vendor's SDK | none | no |
+| OpenAI Realtime | none (events checked in tests) | `openai` | none | no |
+| Rerank (Cohere's shape, Bedrock's) | none | `cohere`; none for Bedrock's | none | later |
+| System One | none | none (no SDK exists) | none | no |
+
+What the table says:
+
+- Every protocol has a codec, and no sample is pinned: all 26 sample files are written from
+  documentation (`"pinned": false`).
+- A request is held to the vendor's schema on four APIs only. A body the real Responses API,
+  InvokeModel or Embeddings API would refuse is answered.
+- One target has been tested, LiteLLM, by a Python suite. No SDK outside Python, no
+  framework and no agent has met the mock.
+- Nothing reads an answer the way direction B needs: `specs/` describes requests only, and
+  the code that compares an answer with a sample (`src/stuntllm/tests/samples.py`) is in the
+  tests, which the wheel leaves out (`pyproject.toml`, `exclude`).
+
+### What others do
+
+Web-sourced, read from each project's own pages on 2026-12-23 and not tried.
+
+- LocalStack shows, per service, "N of M operations implemented" and a table of operations,
+  and publishes the same as JSON; its unmodified-SDK use is an endpoint URL or one environment
+  variable (`AWS_ENDPOINT_URL`); `/_localstack/health` lists its services; it has
+  Testcontainers modules for four languages.
+  https://docs.localstack.cloud/aws/services/s3/
+  https://docs.localstack.cloud/api-coverage/v1/services/s3.json
+  https://docs.localstack.cloud/aws/connecting/aws-sdks/
+  https://docs.localstack.cloud/aws/capabilities/networking/internal-endpoints/
+  https://docs.localstack.cloud/aws/customization/integrations/testing/testcontainers/
+- Its coverage was generated, not written: a script walked the botocore service models, sent
+  a request per operation and recorded which were not implemented.
+  https://github.com/localstack/localstack/blob/main/scripts/capture_notimplemented_responses.py
+- A Testcontainers module is a pull request to a registry that points at code in one's own
+  repository, and `GenericContainer` (an image, a port, a wait strategy) already runs any
+  HTTP image.
+  https://github.com/testcontainers/community-module-registry
+  https://java.testcontainers.org/features/creating_container/
+- Other mocks of LLM providers exist, and one is widely used: CopilotKit's aimock (TypeScript,
+  about 1,000 stars and 640,000 npm downloads a week) speaks OpenAI's, Anthropic's, Gemini's
+  and Bedrock's protocols, scripts usage and faults, and runs a daily drift check against the
+  real APIs. VidaiMock (Rust) and mokksy (Rust, with Kotlin, Java, TypeScript and Python
+  clients) cover a similar set.
+  https://github.com/CopilotKit/aimock
+  https://aimock.copilotkit.dev/drift-detection
+  https://github.com/vidaiUK/VidaiMock
+  https://github.com/mokksy/mokksy
+- What their pages do not claim (an inference from reading them, not a test of them): refusing
+  every body the vendor would refuse, in the vendor's words; a coverage table per operation
+  and field built from the vendor's own spec; a matrix of a gateway's versions; a check of a
+  provider. Their request checks are a chosen list of required fields or headers.
+- For direction B, one protocol has a suite: OpenResponses publishes a compliance test for
+  its specification of the Responses API. No general suite for "OpenAI-compatible" was found
+  (five repository searches, which is weak evidence); vLLM, llama.cpp and Ollama each test
+  their own server.
+  https://www.openresponses.org/compliance
+  https://github.com/openresponses/openresponses
+
+So the phase does not compete on the number of protocols. What this project has that the
+others' pages do not show is the vendor's request schema at the wire, usage to the cent, and
+a matrix per version of a gateway; the phase makes those visible and adds the provider side.
+
+### Scope
+
+In scope:
+
+- **First use.** One image on one port with nothing to configure (already so: `Dockerfile`,
+  `GET /stuntllm/health`); a page per client that says which environment variable or
+  constructor argument points it at the mock; a documentation site beside the results site.
+- **A coverage table**, generated and public, per protocol and operation.
+- **More targets** in the compatibility matrix than LiteLLM, including ones not in Python.
+- **A provider check**, `stuntllm check`, with its results in the run format the site reads.
+- **Fidelity in two layers.** In public, the vendors' machine-readable specs are compared
+  with `specs/` and the samples every night. In private, samples recorded from real providers
+  are kept outside this repository by whoever records them, and read through a public
+  interface.
+
+Out of scope, as before and unchanged by this phase:
+
+- recorded samples in this repository or its CI; simulating a model; record and replay as the
+  way a test is driven; load generation;
+- model, price and usage sync for the vendor stand-in;
+- any CI step on GitHub that needs a provider's key or costs money: on GitHub the provider
+  check runs against the mock only;
+- judging a provider's model, speed or price: direction B checks the protocol.
+
+### One set of probes
+
+The piece both directions and both fidelity layers share. A probe is a request, what must be
+true of its answer, and what is only noted. Today the same knowledge is in three places: the
+`request` of each sample file, the SDK conformance tests, and the fields `tools/spec_sweep.py`
+walks. As probes, one set has three uses:
+
+1. Against the mock, in this repository's CI: every probe must pass. The mock and the check
+   agree, or one of them is wrong.
+2. Against a real vendor, by a maintainer with a key, with the answers saved: these are the
+   private samples.
+3. Against a server that claims the protocol, by its owner or its user: this is direction B.
+
+A real server takes no directive, so a probe cannot script its answer. A probe therefore asks
+for a kind of answer in the prompt (a short text, a forced tool call, a request the vendor
+refuses) and checks the shape and the order of events, never the words.
+
+### Decisions to take
+
+| Topic | Options | Proposal | Why |
+| --- | --- | --- | --- |
+| Where the probes live | (a) In the package, as data and a small runner, with the samples' comparison moved out of `tests/`. (b) A second package. | (a), with the vendors' SDKs as an optional extra (`stuntllm[check]`). | The probes, `specs/` and the samples change together, and a second package would pin them apart. The server's four dependencies stay as they are for a user who only runs the mock. |
+| What direction B reports | (a) Pass or fail. (b) Levels per protocol: reachable; an answer's shape; a stream's events and order; tool calls; errors and refusals; usage. Each probe is `pass`, `fail`, `looser` (the server took what the vendor refuses) or `unsupported`. | (b). | A "compatible" server is rarely all or nothing, and taking an unknown field is a difference its user should see, not a failure. The run format already has `unsupported` (`src/stuntllm/results/model.py`). |
+| What a provider is checked against | (a) The vendor's spec and the doc-written samples. (b) Also the private samples, when a directory of them is given. | Both, and the report says which. | A check against a recorded answer is worth more, and must not be needed. |
+| First protocols of direction B | OpenAI Chat Completions and Anthropic Messages; then Responses, Embeddings and the model lists. | As listed. | They are what servers claim, and the two with a request spec today. For Responses, run beside OpenResponses' suite and say where the two differ rather than repeat it. |
+| The interface to private samples | (a) `--samples DIR` and `STUNTLLM_SAMPLES`: a directory of files in the samples' own format, by protocol and name, each `"pinned": true` with what recorded it. A file there is used in place of the doc-written one of the same name; the shape tests and `stuntllm check` read both. (b) A plugin entry point. | (a). | A directory is the smallest thing that works, and with none given everything runs as today. |
+| Keeping recordings out of the repository | A test refuses any file under `src/` marked `"pinned": true`. | Add it. | The one existing assertion (`test_sample_shapes.py`, "a sample is pinned only once it was recorded") says the opposite of what is now decided: pinned samples exist, elsewhere. |
+| Where the private samples are kept | (a) A private git repository of their own. (b) Inside a private project that already tests against the vendors. (c) An unversioned directory on a maintainer's machine. | (a). **The maintainer's to decide.** | History shows when a vendor changed; (b) ties the samples to one project's release; (c) is lost with the machine. |
+| Their format, and who updates them | The sample format plus `recorded` (date, model, SDK and probe-set version) and a sanitizer's version. Updated by the maintainer who holds the keys, when the nightly diff or a failing probe says a vendor changed; not on a schedule. | As stated. **The maintainer's to decide.** | A recording costs money and a person's attention; the public diff says when one is worth making. |
+| The recorder | (a) Public: `stuntllm check --save DIR` writes sanitized answers; the tool is open, its output is not. (b) Kept private with the samples. | (a). | It is use 2 of the probes, already built for use 3. The sanitizer is the part that most needs many eyes: it removes credentials, ids and account names. |
+| The vendors' specs, as the public layer | A nightly job fetches each machine-readable spec and reports: a request field the vendor has and `specs/` lacks, or the reverse; a sample answer the vendor's response schema refuses; a stream event name on one side only. | Build it per vendor as the source allows (next table). | It needs no key and no money, and it is the answer to phase 5's open question of how hand-checked tables are kept honest. |
+| What a difference does | (a) Fails pull requests. (b) Fails the nightly run and shows on the site. | (b). | A vendor changing its API must not block an unrelated change. |
+| Fetched or vendored | (a) Fetch at run time and keep nothing. (b) Keep a small inventory in the repository (field names per operation, the source's revision). (c) Vendor the whole spec. | (b). | The diff of a pull request then shows what the vendor changed, the files stay small (OpenAI's spec is 4.7 MB), and the license question stays simple. |
+| More request specs | Responses; Embeddings (OpenAI); InvokeModel's Messages body; Bedrock's `count-tokens`; Azure's Responses and Embeddings follow from OpenAI's. | In that order. | Responses is the largest gap: clients and LiteLLM use it, and any body is answered today. |
+| Generated or written specs | (a) Generate `specs/` from the vendors' files. (b) Keep them written by hand, with the nightly diff as the check. | (b). | The refusals are the vendor's own words at the vendor's own places, which no generator gives; the diff gives what generation was wanted for. |
+| The coverage table | Generated from the registry, each codec's routes and `schema`, the probes' results and the samples: per operation, served; request held to the spec; parsed by which SDK; tested by which targets; pinned or not, as a count only. Published on the site and as JSON, and summarised by `GET /stuntllm/health`. | As stated. | LocalStack's table earns trust because a script wrote it. "Pinned" is a count, so the public table never says what was recorded. |
+| How a target not in Python is run | (a) Each target is a small program in its own language, in its own CI job, against the image; it writes a run in the results format, which is plain JSON. (b) Python only. | (a), with `tools/litellm_matrix.py` made the general runner. | The run format already names a target and a version (`--stuntllm-target`); only the writer is Python today. |
+| Which targets first | By users and by the cost of pointing each at the mock (table below). | The five listed. | |
+| First use | A page per client (the variable or argument, three lines of code); `docker run` first in the README; `GenericContainer` recipes before any Testcontainers module. | As stated; a module for Java, Go and Node.js after the recipes show demand. | `GenericContainer` is enough for an HTTP image, and a module is code to maintain in three languages. |
+| The documentation | (a) Split the README (1,266 lines) into a site on Pages, beside the results site. (b) Keep one file. | (a). | The first minute and the reference are different readers. |
+| Naming the port and the variables | Keep `8000` and add `STUNTLLM_*` variables for what the command line takes. | As stated. | A container is configured by its environment; LocalStack's one variable is half of its ease. |
+
+Where each vendor's spec can be had (web-sourced; each URL answered 200 on 2026-12-23):
+
+| Vendor | Source | License | Use |
+| --- | --- | --- | --- |
+| OpenAI | OpenAPI 3.1, updated daily. https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.yaml | MIT | Requests, answers and stream events. |
+| Azure OpenAI | OpenAPI, generated from TypeSpec. https://raw.githubusercontent.com/Azure/azure-rest-api-specs/main/specification/ai/data-plane/OpenAI.v1/azure-v1-v1-generated.json | MIT | As OpenAI's. |
+| Amazon Bedrock | botocore's service model, already a dependency of the tests; Smithy models as well. https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/bedrock-runtime/2023-09-30/service-2.json | Apache-2.0 | Requests and answers. InvokeModel's body is a blob to this model: no help there. |
+| Gemini API, Vertex AI | Discovery documents, fetched without a key; the protos. https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta https://github.com/googleapis/googleapis | The protos are Apache-2.0; the discovery document states none. | Requests and answers. Compare against the protos if the discovery document's terms stay unclear. |
+| Anthropic | No public spec URL was found. The SDK repository carries a spec for its own tests, and the SDK's types. https://github.com/anthropics/anthropic-sdk-python/blob/main/scripts/mock-spec.json.gz | The repository is Apache-2.0; the spec file's own terms are not stated. | **Not verified**: the file was not opened. Fall back to the SDK's types (`anthropic.types`), which the tests already install. |
+| OpenResponses | OpenAPI. https://www.openresponses.org/openapi/openapi.json | Apache-2.0 | A second reading of the Responses API. |
+
+The targets, ordered by users and by cost (downloads are for the week of 2026-12-15, from
+`api.npmjs.org` and `pypistats.org`; how each is pointed at the mock is from its source or
+documentation, not tried):
+
+| # | Target | Users | Pointed at the mock by | Cost |
+| --- | --- | --- | --- | --- |
+| 1 | OpenAI's and Anthropic's TypeScript SDKs | npm 66M and 82M a week | `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | Low: the first job in another language, and the pattern for the rest. |
+| 2 | Vercel AI SDK | npm 51M | The same variables; Google's provider by a constructor argument only | Low after 1: the same job. |
+| 3 | LangChain (Python) | PyPI 43M | `base_url` on the chat models | Lowest: runs in the suite that exists. |
+| 4 | Claude Code and Codex CLI | npm 15M and 30M | `ANTHROPIC_BASE_URL`; `openai_base_url` in Codex's configuration | Medium: an agent loop takes several scripted turns, and a headless run of each. It is the test nothing else gives: a whole agent on a scripted provider. |
+| 5 | OpenAI's and Anthropic's Go SDKs | not measured | `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | Low: a third language, and the base of the Go gateways. |
+
+Next, not ranked: `google-genai` for JavaScript and Go, the AWS SDKs for JavaScript and Go
+(their requests are signed, which the mock's SigV4 check already reads), OpenAI Agents SDK
+and Pydantic AI, Spring AI, and a second gateway. For the gateways other than LiteLLM
+(Portkey, Bifrost, new-api, Kong's `ai-proxy`) how the upstream's address is set was **not
+verified**, and it decides their cost.
+
+Sources for the two tables' rows are the repositories and pages named in them, and:
+https://github.com/openai/openai-openapi
+https://github.com/Azure/azure-rest-api-specs
+https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/.stats.yml
+https://ai-sdk.dev/providers/ai-sdk-providers/openai
+https://code.claude.com/docs/en/llm-gateway
+https://developers.openai.com/codex/config-advanced
+
+### Milestones
+
+Ordered by what a new user gains; each can be released alone. A is the client side, B the
+provider side, F the fidelity both rest on.
+
+| # | Milestone | Part | Done when |
+| --- | --- | --- | --- |
+| 1 | The coverage table, generated, on the site and in `/stuntllm/health` | A | The table above is a build's output, and a codec added without a row fails the build. |
+| 2 | The nightly diff against OpenAI's spec and botocore's model | F | A field added upstream shows on the site the next morning; the first run's findings are fixed or listed. |
+| 3 | A request spec for Responses | F | A Responses body the API refuses is refused in its words; `tools/spec_sweep.py` covers it. |
+| 4 | First use: the client pages, `STUNTLLM_*` variables, the documentation site | A | Someone who has not seen the project points an SDK at the image from the page alone. |
+| 5 | The probes, in the package, and `--samples DIR` | F | The shape tests pass on the doc-written samples and on a directory of pinned ones; the repository refuses a pinned file. |
+| 6 | `stuntllm check` for Chat Completions and Messages, with `--save` | B | It passes whole against the mock in CI, fails where a fault is injected, and its run shows on the site. |
+| 7 | The target runner, and targets 1 to 3 | A | The site has a column for each, per version. |
+| 8 | The diff for Gemini, Azure and Anthropic; specs for Embeddings and InvokeModel | F | Each vendor has a source or a stated reason it has none. |
+| 9 | `stuntllm check` for Responses, Embeddings and the model lists | B | As 6. |
+| 10 | Targets 4 and 5; Testcontainers modules if the recipes are used | A | As 7. |
+
+### Open questions
+
+- Whether a public page should show the results of `stuntllm check` against named third-party
+  servers. It would be the most-read page of the project, and it is a statement about someone
+  else's product made from one run. Proposed: no; the project publishes the tool and its
+  result against the mock, and a server's owner publishes their own.
+- Whether Anthropic's spec file in its SDK repository may be read by a public nightly job. It
+  must be opened, and its terms read, before milestone 8.
+- How a probe forces a tool call or a refusal on a server whose model is small. A probe that
+  depends on the model's good sense will report the model, not the protocol.
+- Whether `looser` should be a finding at all for a provider that documents its extensions
+  (DeepSeek's `reasoning_content`, for one). Proposed: a per-provider list of known
+  extensions, as `presets/vendors.toml` lists models.
+- Hosting, still open from the first decisions: the documentation site would be the second
+  thing on this repository's Pages.
+
 ## Protocols
 
 Text:
@@ -657,7 +898,11 @@ described above in full.
    accepts, usage counted from requests that carry no directive, a vendor preset, and Vertex
    AI's token endpoint and Claude. Built; see above.
 
-All five are built. The decisions taken while building each are recorded above.
+6. A local stand-in for every provider, and a check of a provider's protocol: first use, a
+   generated coverage table, more targets, `stuntllm check`, and fidelity from the vendors'
+   machine-readable specs and from samples kept outside the repository. Proposed; see above.
+
+The first five are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 
