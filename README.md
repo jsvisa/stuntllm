@@ -964,25 +964,30 @@ its type, never as its bytes.
 ## The vendor's spec, on the wire
 
 A mock that answers any body cannot catch the failure a gateway exists to prevent: a
-request translated into a body the real vendor would refuse. So the four first-party
-protocols carry the vendor's request schema — `stuntllm.specs`, one module per API, read
+request translated into a body the real vendor would refuse. So Chat Completions, Responses,
+Anthropic Messages and Bedrock Converse, with their Azure and Vertex AI (Claude) forms, carry the vendor's request schema — `stuntllm.specs`, one module per API, read
 from the provider's published reference and, where a wire question remained, from
 `botocore`'s own service models — and the server checks every request against it before
 the codec parses. A body the vendor would refuse, the mock refuses too, in the vendor's
 own words:
 
-- OpenAI: `Unrecognized request argument supplied: x`, `Missing required parameter: 'x'`.
+- OpenAI Chat Completions: `Unrecognized request argument supplied: x`, `Missing required
+  parameter: 'x'`.
+- OpenAI Responses: `Unknown parameter: 'input[0].x'.`, `Missing required parameter:
+  'tools[0].name'.` The names at the top of the body are all OpenAI's; below them only
+  messages, function tools and a named JSON schema are held to their shape.
 - Anthropic: `context_management: Extra inputs are not permitted`, `max_tokens: Field
   required` — pydantic v2's own wordings, at the dotted place pydantic names
   (`messages.1.content.0.text`). `count_tokens` takes a Message request without an
   answer's shape: no `max_tokens`, no sampling.
-- Gemini: proto3 JSON's `Invalid JSON payload received. Unknown name "x": Cannot find
-  field`, taking either spelling (`top_k`, `topK`) of a field it knows and refusing any
-  name it does not.
 - Bedrock Converse: `The field 'top_k' is not a member of inferenceConfig. Valid fields:
   maxTokens, temperature, topP, stopSequences.` — the message that matters, because the
   model-generic `inferenceConfig` takes exactly four parameters and `top_k` is not one of
   them (it belongs in `additionalModelRequestFields`).
+
+A Gemini `generateContent` schema is also written (`specs/gemini_generate.py`), but **no
+request reaches it**: the Gemini and Vertex AI codecs do not apply it at the wire, and a body
+with an invented field is answered. The coverage table says so.
 
 This is what turns the compatibility suite green for the right reason: a gateway pass-through
 that invents, mis-spells or misplaces a field now fails loudly at the mock, where before it
@@ -1004,8 +1009,8 @@ Bedrock's service models from the newest `botocore`, and reports a request field
 and the other does not, a sample answer the vendor's response schema refuses, and a stream
 event on one side only. A difference that is understood is listed with its reason in
 `tools/inventory/known.toml`; any other fails the nightly run and is shown on the results
-site. It runs for no pull request. So far it covers Chat Completions, Converse and
-ConverseStream requests, the OpenAI and Bedrock samples, and the streams of Responses,
+site. It runs for no pull request. So far it covers Chat Completions,
+Responses, Converse and ConverseStream requests, the OpenAI and Bedrock samples, and the streams of Responses,
 images, audio and ConverseStream; the other vendors are not compared yet. To run it:
 
 ```sh

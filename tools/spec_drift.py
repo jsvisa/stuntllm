@@ -40,7 +40,7 @@ from typing import Any
 import httpx
 
 from stuntllm.protocols.bedrock_runtime.http import STREAM_EXCEPTIONS
-from stuntllm.specs import Node, bedrock_converse, openai_chat
+from stuntllm.specs import Node, bedrock_converse, openai_chat, openai_responses
 from stuntllm.testing import running
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -435,7 +435,10 @@ def fetch_openai(url: str = OPENAI_URL) -> OpenAISpec:
     return OpenAISpec(document, f"{document['info']['version']} sha256:{digest}")
 
 
-OPENAI_REQUESTS: dict[str, Node] = {"/v1/chat/completions": openai_chat.REQUEST}
+OPENAI_REQUESTS: dict[str, Node] = {
+    "/v1/chat/completions": openai_chat.REQUEST,
+    "/v1/responses": openai_responses.REQUEST,
+}
 """The operations whose request `stuntllm.specs` holds, by the path the mock serves."""
 
 OPENAI_STREAMS = (

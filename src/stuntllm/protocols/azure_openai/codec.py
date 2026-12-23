@@ -33,6 +33,7 @@ from stuntllm.protocols.openai_compat.request import (
     responses_description,
 )
 from stuntllm.specs import openai_chat as chat_spec
+from stuntllm.specs import openai_responses as responses_spec
 from stuntllm.transports import sse
 
 PATHS: Final[dict[str, str]] = {
@@ -116,7 +117,10 @@ class AzureOpenAICodec(Codec):
         return chat_description(self.name, operation, body)
 
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
-        """Azure's chat bodies are OpenAI's, minus the `model` the deployment names."""
+        """Azure's chat and Responses bodies are OpenAI's; a chat body may leave out the
+        `model` the deployment names, and the Responses spec requires none."""
+        if request.operation == "responses":
+            return responses_spec.validate
         return chat_spec.validate_azure if request.operation == "chat" else None
 
     def encode(self, plan: ResponsePlan) -> Response:

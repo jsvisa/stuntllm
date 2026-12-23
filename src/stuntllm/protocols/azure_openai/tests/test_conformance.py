@@ -278,3 +278,8 @@ def test_the_path_prefix_is_the_label(server_url: str, http: httpx.Client) -> No
         "azure_openai",
         f"/gw/dep-a/openai/deployments/{DEPLOYMENT}/chat/completions",
     )
+
+
+def test_a_responses_body_the_api_refuses_is_refused(azure_client: AzureOpenAI) -> None:
+    with pytest.raises(openai.BadRequestError, match=r"Unknown parameter: 'bogus'\."):
+        azure_client.responses.create(model="gpt-4o", input="hi", extra_body={"bogus": 1})

@@ -47,6 +47,8 @@ def test_the_table_says_which_operations_are_held_to_a_spec() -> None:
     held = {(name, row.operation) for name, row in rows(coverage.build()) if row.request_spec}
     assert {
         ("openai_chat", "chat"),
+        ("openai_responses", "responses"),
+        ("azure_openai", "responses"),
         ("anthropic_messages", "messages"),
         ("anthropic_messages", "count_tokens"),
         ("vertex_ai", "raw_predict"),

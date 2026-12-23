@@ -44,9 +44,16 @@ PATH_PART = {
     "anthropic": "messages",
     "gemini": "generateContent",
     "bedrock": "converse",
+    "openai_responses": "responses",
 }
 
-PROVIDERS = {"openai": OPENAI, "anthropic": ANTHROPIC, "gemini": GEMINI, "bedrock": BEDROCK}
+PROVIDERS = {
+    "openai": OPENAI,
+    "anthropic": ANTHROPIC,
+    "gemini": GEMINI,
+    "bedrock": BEDROCK,
+    "openai_responses": OPENAI,
+}
 
 Row = tuple[str, Any, tuple[str, ...], Any]
 """A sweep row: the field, the value to set, the vendor paths a translation may use, and
@@ -85,6 +92,29 @@ SWEEP: dict[str, list[Row]] = {
         ("user", "sweep-user", ("user",), None),
         ("verbosity", "low", ("verbosity",), None),
         ("web_search_options", {"search_context_size": "low"}, ("web_search_options",), None),
+    ],
+    # LiteLLM's Responses API (`litellm.responses`), against `specs/openai_responses.py`.
+    "openai_responses": [
+        ("background", False, ("background",), None),
+        ("include", ["reasoning.encrypted_content"], ("include",), None),
+        ("instructions", "be brief", ("instructions",), None),
+        ("max_output_tokens", 50, ("max_output_tokens",), None),
+        ("max_tool_calls", 2, ("max_tool_calls",), None),
+        ("metadata", {"customer": "u1"}, ("metadata",), None),
+        ("parallel_tool_calls", False, ("parallel_tool_calls",), None),
+        ("previous_response_id", "resp_1", ("previous_response_id",), None),
+        ("prompt_cache_key", "sweep-cache", ("prompt_cache_key",), None),
+        ("reasoning", {"effort": "low"}, ("reasoning.effort",), None),
+        ("safety_identifier", "sweep-1", ("safety_identifier",), None),
+        ("service_tier", "auto", ("service_tier",), None),
+        ("store", False, ("store",), None),
+        ("temperature", 0.5, ("temperature",), None),
+        ("text", {"format": {"type": "json_object"}}, ("text.format",), None),
+        ("tool_choice", "auto", ("tool_choice",), None),
+        ("top_logprobs", 3, ("top_logprobs",), None),
+        ("top_p", 0.9, ("top_p",), None),
+        ("truncation", "auto", ("truncation",), None),
+        ("user", "sweep-user", ("user",), None),
     ],
     "anthropic": [
         ("max_completion_tokens", 50, ("max_tokens",), None),
@@ -150,10 +180,13 @@ def sweep_one(mock: Any, pname: str, row: Row) -> tuple[str, str]:
     field, value, paths, expected = row
     mock.reset()
     kw = args(PROVIDERS[pname], mock.url)
-    kw["messages"] = [{"role": "user", "content": "hi"}]
+    if pname == "openai_responses":
+        call, kw["input"] = litellm.responses, "hi"
+    else:
+        call, kw["messages"] = litellm.completion, [{"role": "user", "content": "hi"}]
     kw[field] = value
     try:
-        litellm.completion(timeout=30, num_retries=0, **kw)
+        call(timeout=30, num_retries=0, **kw)
     except Exception as exc:
         text = f"{type(exc).__name__}: {exc}"
         if isinstance(exc, litellm.UnsupportedParamsError):
