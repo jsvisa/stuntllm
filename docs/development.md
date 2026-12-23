@@ -68,6 +68,7 @@ uv run python tools/litellm_matrix.py run --target ai-sdk --out runs
 | `openai-node`, `anthropic-node` | OpenAI's and Anthropic's TypeScript SDKs. |
 | `ai-sdk` | The Vercel AI SDK, with its OpenAI and Anthropic providers. |
 | `openai-go`, `anthropic-go` | OpenAI's and Anthropic's Go SDKs. |
+| `claude-code`, `codex` | Claude Code and Codex CLI, headless: a text turn, then a tool call the agent executes and a final answer, and the usage and the error they report. |
 
 All but the first two are programs in `targets/NAME/`. The TypeScript ones need Node (22.18 or
 newer, for TypeScript as it is) and `npm ci` in their directory; the Go ones need Go, and the
@@ -75,6 +76,9 @@ runner builds them. A program covers a text answer, a
 stream, a tool call, the scripted usage read back, and a scripted 429 raised as the client's
 own error. It reports what came of each case, and the runner passes a case only when the
 mock's request log holds the case's request.
+
+`claude-code` also needs `node node_modules/@anthropic-ai/claude-code/install.cjs` after
+`npm ci`. Each agent gets a fresh configuration directory and a placeholder key.
 
 The programs are run where they can reach the mock and nothing else (`tools/guard.py`): a
 client on a developer's machine may hold that developer's login. On macOS the runner does it

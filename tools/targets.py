@@ -72,6 +72,18 @@ PROGRAMS = {
     "anthropic-go": Program(
         "anthropic-go", "Anthropic's Go SDK", GO, cases("anthropic_messages"), GO_BUILD
     ),
+    "claude-code": Program(
+        "claude-code",
+        "Claude Code, headless, running a scripted session",
+        NODE,
+        cases("anthropic_messages"),
+    ),
+    "codex": Program(
+        "codex",
+        "Codex CLI, headless, running a scripted session",
+        NODE,
+        cases("openai_responses"),
+    ),
 }
 
 

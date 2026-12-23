@@ -115,6 +115,8 @@ jobs:
           - { target: ai-sdk, language: node }
           - { target: openai-go, language: go }
           - { target: anthropic-go, language: go }
+          - { target: claude-code, language: node }
+          - { target: codex, language: node }
           - { target: langchain, language: python }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +130,11 @@ jobs:
         if: matrix.language == 'node'
         working-directory: targets/${{ matrix.target }}
         run: npm ci --no-audit --no-fund
+      - name: Put Claude Code's binary in place
+        # Its postinstall script, which npm does not run unless allowed to.
+        if: matrix.target == 'claude-code'
+        working-directory: targets/claude-code
+        run: node node_modules/@anthropic-ai/claude-code/install.cjs
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.language == 'go'
         with:
