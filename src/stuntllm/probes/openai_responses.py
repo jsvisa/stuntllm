@@ -68,9 +68,29 @@ def _numbered(answer: Answer) -> bool:
     return numbers == sorted(set(numbers))
 
 
+def _cut(response: dict[str, Any]) -> bool:
+    """Whether the length limit ended the response, which may then hold no text."""
+    return bool(
+        response["status"] == "incomplete"
+        and response["incomplete_details"]["reason"] == "max_output_tokens"
+    )
+
+
+def _ended(response: dict[str, Any]) -> bool:
+    return bool(response["status"] == "completed" or _cut(response))
+
+
+def _final(answer: Answer) -> dict[str, Any]:
+    """The response the stream ends with."""
+    name, data = answer.events[-1]
+    if name not in ("response.completed", "response.incomplete"):
+        raise ValueError("the stream does not end with its response")
+    response: dict[str, Any] = data["response"]
+    return response
+
+
 def _framed(answer: Answer) -> bool:
-    names = [name for name, _ in answer.events]
-    return names[0] == "response.created" and names[-1] == "response.completed"
+    return answer.events[0][0] == "response.created" and _ended(_final(answer))
 
 
 def _text_of(response: dict[str, Any]) -> str:
@@ -84,12 +104,13 @@ def _text_of(response: dict[str, Any]) -> str:
 
 
 def _has_text(answer: Answer) -> bool:
-    return bool(_text_of(answer.body))
+    return bool(_text_of(answer.body)) or _cut(answer.body)
 
 
 def _text_in_pieces(answer: Answer) -> bool:
     joined = "".join(data["delta"] for data in _data(answer, "response.output_text.delta"))
-    return bool(joined) and joined == _text_of(_data(answer, "response.completed")[0]["response"])
+    final = _final(answer)
+    return joined == _text_of(final) and (bool(joined) or _cut(final))
 
 
 def _counts(usage: dict[str, Any]) -> bool:
@@ -119,7 +140,9 @@ def _called_in_pieces(answer: Answer) -> bool:
 RESPONSE = (
     OK,
     Expectation("the body is a response as the openai SDK models it", _is_response),
-    Expectation("it is completed", lambda answer: answer.body["status"] == "completed"),
+    Expectation(
+        "it is completed, or cut off by the length limit", lambda answer: _ended(answer.body)
+    ),
 )
 STREAM = (
     OK,
@@ -129,7 +152,7 @@ STREAM = (
     ),
     Expectation("every event is one the openai SDK models, named by its type", _are_events),
     Expectation("the events are numbered in order", _numbered),
-    Expectation("the stream runs from response.created to response.completed", _framed),
+    Expectation("the stream runs from response.created to the response's end", _framed),
 )
 
 
@@ -153,7 +176,10 @@ PROBES: tuple[Probe, ...] = (
         Level.SHAPE,
         ROUTE,
         PLAIN,
-        (*RESPONSE, Expectation("the output holds text", _has_text)),
+        (
+            *RESPONSE,
+            Expectation("the output holds text, unless the length limit cut it off", _has_text),
+        ),
     ),
     Probe(
         "stream",
@@ -186,8 +212,8 @@ PROBES: tuple[Probe, ...] = (
         (
             *STREAM,
             Expectation(
-                "the completed response has the usage",
-                lambda answer: _counts(_data(answer, "response.completed")[0]["response"]["usage"]),
+                "the final response has the usage",
+                lambda answer: _counts(_final(answer)["usage"]),
             ),
         ),
     ),

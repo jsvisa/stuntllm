@@ -25,10 +25,11 @@ TOOL = {
         "required": ["city"],
     },
 }
-PLAIN = {"max_tokens": 64, "messages": PROMPT}
+PLAIN = {"max_tokens": 1024, "messages": PROMPT}
+"""Room for a model that thinks before a short answer; one that still spends it all is cut off."""
 STREAMED = {**PLAIN, "stream": True}
 WITH_TOOL = {
-    "max_tokens": 256,
+    "max_tokens": 1024,
     "messages": [{"role": "user", "content": "What is the weather in Paris?"}],
     "tools": [TOOL],
     "tool_choice": {"type": "tool", "name": "get_weather"},
@@ -85,15 +86,23 @@ def _in_order(answer: Answer) -> bool:
             open_block = None
         else:
             return False
-    return open_block is None and blocks > 0
+    return open_block is None and (blocks > 0 or _cut_in_stream(answer))
+
+
+def _cut_in_stream(answer: Answer) -> bool:
+    """Whether the length limit ended the answer, which may then hold no text."""
+    ends = _data(answer, "message_delta")
+    return bool(ends) and ends[-1]["delta"]["stop_reason"] == "max_tokens"
 
 
 def _has_text(answer: Answer) -> bool:
+    if answer.body["stop_reason"] == "max_tokens":
+        return True
     return any(block["type"] == "text" and block["text"] for block in answer.body["content"])
 
 
 def _text_in_pieces(answer: Answer) -> bool:
-    return any(
+    return _cut_in_stream(answer) or any(
         data["delta"]["type"] == "text_delta" and data["delta"]["text"]
         for data in _data(answer, "content_block_delta")
     )
@@ -184,7 +193,10 @@ PROBES: tuple[Probe, ...] = (
         Level.SHAPE,
         ROUTE,
         PLAIN,
-        (*MESSAGE, Expectation("the message holds text", _has_text)),
+        (
+            *MESSAGE,
+            Expectation("the message holds text, unless the length limit cut it off", _has_text),
+        ),
     ),
     Probe(
         "count_tokens",
@@ -204,7 +216,12 @@ PROBES: tuple[Probe, ...] = (
         Level.STREAM,
         ROUTE,
         STREAMED,
-        (*STREAM, Expectation("the deltas hold text", _text_in_pieces)),
+        (
+            *STREAM,
+            Expectation(
+                "the deltas hold text, unless the length limit cut it off", _text_in_pieces
+            ),
+        ),
     ),
     Probe(
         "usage",
@@ -265,7 +282,7 @@ PROBES: tuple[Probe, ...] = (
     ),
     _refusal("unknown_parameter", {**PLAIN, "stuntllm_unknown_parameter": True}),
     _refusal("missing_max_tokens", {"messages": PROMPT}),
-    _refusal("wrong_type", {"max_tokens": 64, "messages": "Reply with the word ok."}),
+    _refusal("wrong_type", {"max_tokens": 1024, "messages": "Reply with the word ok."}),
     Probe(
         "wrong_key",
         PROTOCOL,

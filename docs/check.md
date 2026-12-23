@@ -56,6 +56,9 @@ and belongs to a level:
 | `errors` | Are an unknown field, a missing one, a wrong type and a wrong key refused, in the vendor's error shape? |
 | `usage` | Are tokens counted, whole and in a stream? |
 
+An answer that should hold text may hold none when the length limit cut it off (`max_tokens`,
+`length`, or an `incomplete` response), as it does from a model that thinks until the limit.
+
 The command exits with `1` when a probe fails and `2` when it cannot run. A note under a probe
 says how the answer differs from the documented sample of the same name; no verdict hangs on a
 note. A `looser` for an extension a server documents, such as a request field of its own, is

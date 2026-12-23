@@ -96,11 +96,17 @@ def _finished_once(answer: Answer) -> bool:
 
 
 def _text_in_pieces(answer: Answer) -> bool:
+    """Text, unless the length limit cut the answer off before any."""
+    if _finishes(answer, ("length",)):
+        return True
     return bool("".join(choice["delta"].get("content") or "" for choice in _choices(answer)))
 
 
 def _has_text(answer: Answer) -> bool:
-    content = answer.body["choices"][0]["message"]["content"]
+    choice = answer.body["choices"][0]
+    if choice["finish_reason"] == "length":
+        return True
+    content = choice["message"]["content"]
     return isinstance(content, str) and bool(content)
 
 
@@ -158,7 +164,10 @@ PROBES: tuple[Probe, ...] = (
         Level.SHAPE,
         ROUTE,
         PLAIN,
-        (*COMPLETION, Expectation("the message holds text", _has_text)),
+        (
+            *COMPLETION,
+            Expectation("the message holds text, unless the length limit cut it off", _has_text),
+        ),
     ),
     Probe(
         "stream",
@@ -173,7 +182,9 @@ PROBES: tuple[Probe, ...] = (
                 lambda answer: _choices(answer)[0]["delta"]["role"] == "assistant",
             ),
             Expectation("the last choice, and it alone, has a finish reason", _finished_once),
-            Expectation("the deltas hold text", _text_in_pieces),
+            Expectation(
+                "the deltas hold text, unless the length limit cut it off", _text_in_pieces
+            ),
         ),
     ),
     Probe(

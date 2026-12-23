@@ -9,8 +9,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -409,3 +411,143 @@ def test_a_streamed_call_that_does_not_end_as_one_fails(
     with mock() as server:
         assert checked(server, protocol, "--out", str(tmp_path)) == 1
     assert verdicts(tmp_path)[probe] == "failed"
+
+
+USED = {"input_tokens": 9, "output_tokens": 1024}
+
+
+def cut_message(stream: bool) -> Any:
+    """A Messages server whose model thought until the length limit: no text."""
+    thought = {"type": "thinking", "thinking": "hm", "signature": "s"}
+    message = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "m",
+        "content": [thought],
+        "stop_reason": "max_tokens",
+        "stop_sequence": None,
+        "usage": USED,
+    }
+    if not stream:
+        return message
+    empty = {**thought, "thinking": "", "signature": ""}
+    started = {**message, "content": [], "stop_reason": None}
+    delta = {"type": "content_block_delta", "index": 0}
+    return [
+        {"type": "message_start", "message": started},
+        {"type": "content_block_start", "index": 0, "content_block": empty},
+        {**delta, "delta": {"type": "thinking_delta", "thinking": "hm"}},
+        {**delta, "delta": {"type": "signature_delta", "signature": "s"}},
+        {"type": "content_block_stop", "index": 0},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "max_tokens", "stop_sequence": None},
+            "usage": {"output_tokens": 1024},
+        },
+        {"type": "message_stop"},
+    ]
+
+
+def cut_completion(stream: bool) -> Any:
+    """A Chat server cut off before any text."""
+    head = {"id": "c1", "created": 1, "model": "m"}
+    usage = {"prompt_tokens": 9, "completion_tokens": 64, "total_tokens": 73}
+    if not stream:
+        message = {"role": "assistant", "content": None}
+        choice = {"index": 0, "message": message, "finish_reason": "length"}
+        return {**head, "object": "chat.completion", "choices": [choice], "usage": usage}
+    chunk = {**head, "object": "chat.completion.chunk"}
+    first = {"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}
+    last = {"index": 0, "delta": {}, "finish_reason": "length"}
+    return [{**chunk, "choices": [first]}, {**chunk, "choices": [last]}, "[DONE]"]
+
+
+def cut_response(stream: bool) -> Any:
+    """A Responses server whose model reasoned until the length limit."""
+    response = {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 1,
+        "model": "m",
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "output": [{"id": "rs_1", "type": "reasoning", "summary": []}],
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+        "usage": {
+            "input_tokens": 9,
+            "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            "output_tokens": 64,
+            "output_tokens_details": {"reasoning_tokens": 64},
+            "total_tokens": 73,
+        },
+    }
+    if not stream:
+        return response
+    started = {**response, "status": "in_progress", "incomplete_details": None, "output": []}
+    return [
+        {"type": "response.created", "sequence_number": 0, "response": started},
+        {"type": "response.incomplete", "sequence_number": 1, "response": response},
+    ]
+
+
+@contextmanager
+def answering(answer: Callable[[bool], Any]) -> Iterator[str]:
+    """A server on loopback that answers every request with `answer(stream)`."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            stream = bool(asked.get("stream"))
+            said = answer(stream)
+            if stream:
+                kind = "text/event-stream"
+                text = "".join(
+                    f"data: {one}\n\n"
+                    if isinstance(one, str)
+                    else f"event: {one.get('type', 'message')}\ndata: {json.dumps(one)}\n\n"
+                    for one in said
+                )
+            else:
+                kind, text = "application/json", json.dumps(said)
+            self.send_response(200)
+            self.send_header("content-type", kind)
+            self.send_header("content-length", str(len(text.encode())))
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("protocol", "answer", "passes"),
+    [
+        ("anthropic_messages", cut_message, {"message", "stream", "usage", "stream_usage"}),
+        ("openai_chat", cut_completion, {"completion", "stream", "usage"}),
+        ("openai_responses", cut_response, {"response", "stream", "usage", "stream_usage"}),
+    ],
+)
+def test_an_answer_cut_off_before_any_text_passes(
+    protocol: str, answer: Callable[[bool], Any], passes: set[str], tmp_path: Path
+) -> None:
+    base, model_id = PROTOCOLS[protocol]
+    with answering(answer) as url:
+        cli.main(
+            [
+                "check",
+                *("--protocol", protocol, "--base-url", url + base),
+                *("--model", model_id, "--out", str(tmp_path)),
+            ]
+        )
+    assert passes <= {name for name, came in verdicts(tmp_path).items() if came == "passed"}
