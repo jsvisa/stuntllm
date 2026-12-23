@@ -204,11 +204,13 @@ _TOOL_FIELDS = {
 
 TOOL = Node(
     either=(
-        mapping(_TOOL_FIELDS, required=("name", "input_schema")),
+        mapping(_TOOL_FIELDS, required=("name", "input_schema"), unknown=UNKNOWN, missing=MISSING),
         # A tool of Anthropic's own says its family, and brings no schema.
         mapping(
             {**_TOOL_FIELDS, "type": string(enum=SERVER_TOOL_TYPES)},
             required=("type",),
+            unknown=UNKNOWN,
+            missing=MISSING,
         ),
     )
 )
