@@ -31,8 +31,8 @@ request log to a file, and `body_limit` says how many bytes of a request body th
 `preset` names a configuration the package ships, whose keys the file's own then beat.
 
 A key the file does not know is an error that names it, as an unknown key of a directive is.
-Nothing is read that was not named: no environment variable but `STUNTLLM_CONFIG`, and no file
-in any default place.
+Nothing is read that was not named: no environment variable but `STUNTLLM_CONFIG` here and the
+command's own `STUNTLLM_*` variables (`stuntllm.cli`), and no file in any default place.
 """
 
 from __future__ import annotations

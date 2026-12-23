@@ -1,17 +1,20 @@
 """The `stuntllm` command: the mock server on a port.
 
-Each flag has a built-in default, and an optional configuration file (`--config`, or the file
-`STUNTLLM_CONFIG` names) can hold what the flags hold. A flag given on the command line beats
-the file, and the file beats the built-in default: so a flag that was not given is None here
-until the two are combined, by `settings_for`.
+Each flag has a built-in default, an environment variable (`STUNTLLM_PORT` for `--port`, and
+so on: `ENVIRONMENT`) and, but for `--preset`, a key in the optional configuration file
+(`--config`, or the file `STUNTLLM_CONFIG` names). A flag given on the command line beats its
+variable, the variable beats the file, and the file beats the built-in default: so a flag
+that was not given is None here until they are combined, by `from_environment` and
+`settings_for`. A variable that is empty or only blanks says nothing.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import uvicorn
@@ -21,6 +24,7 @@ from stuntllm.config import (
     DEFAULT_HOST,
     DEFAULT_LOG_LEVEL,
     DEFAULT_PORT,
+    HIGHEST_PORT,
     LEVELS,
     ConfigError,
     Settings,
@@ -32,11 +36,69 @@ from stuntllm.presets import PRESETS
 from stuntllm.server import Stuntllm, build_app
 from stuntllm.vendors.models import ProviderError
 
+TRUE = ("1", "true", "yes", "on")
+FALSE = ("0", "false", "no", "off")
+
+ENVIRONMENT = {
+    "preset": "STUNTLLM_PRESET",
+    "host": "STUNTLLM_HOST",
+    "port": "STUNTLLM_PORT",
+    "no_log": "STUNTLLM_NO_LOG",
+    "quiet": "STUNTLLM_QUIET",
+    "log_level": "STUNTLLM_LOG_LEVEL",
+}
+"""The variable of each flag. `--config`'s is `STUNTLLM_CONFIG`, which `stuntllm.config` reads."""
+
+
+def _port(text: str) -> int:
+    if not text.isdecimal() or int(text) > HIGHEST_PORT:
+        raise ValueError(f"expected a port from 0 to {HIGHEST_PORT}")
+    return int(text)
+
+
+def _switch(text: str) -> bool:
+    if text.lower() not in (*TRUE, *FALSE):
+        raise ValueError(f"expected one of {', '.join((*TRUE, *FALSE))}")
+    return text.lower() in TRUE
+
+
+def _one_of(choices: Sequence[str]) -> Callable[[str], str]:
+    def read(text: str) -> str:
+        if text not in choices:
+            raise ValueError(f"expected one of {', '.join(choices)}")
+        return text
+
+    return read
+
+
+def from_environment(args: argparse.Namespace, env: Mapping[str, str] | None = None) -> None:
+    """Give every flag that was not given what its variable says, if the variable says
+    anything. A value the flag would not take is a `ConfigError` that names the variable."""
+    read: dict[str, Callable[[str], object]] = {
+        "preset": _one_of(list(PRESETS)),
+        "host": str,
+        "port": _port,
+        "no_log": _switch,
+        "quiet": _switch,
+        "log_level": _one_of(LEVELS),
+    }
+    env = os.environ if env is None else env
+    for flag, name in ENVIRONMENT.items():
+        text = env.get(name, "").strip()
+        if getattr(args, flag) is not None or not text:
+            continue
+        try:
+            setattr(args, flag, read[flag](text))
+        except ValueError as error:
+            raise ConfigError(name, f"{error}, got {text!r}") from None
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="stuntllm",
         description="A mock server for LLM provider APIs: every response is scripted by the test.",
+        epilog="Each option also has an environment variable, STUNTLLM_ and its name "
+        "(STUNTLLM_PORT, STUNTLLM_NO_LOG=1); an option given here beats it.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
@@ -116,6 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     path = config_path(args.config)
     try:
+        from_environment(args)
         settings = settings_for(load_config(path, preset=args.preset), args)
     except ConfigError as error:
         print(f"stuntllm: {error}", file=sys.stderr)

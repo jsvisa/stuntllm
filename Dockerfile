@@ -24,4 +24,6 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
 # In a container the server has to listen on every interface; the log keeps request bodies.
-CMD ["stuntllm", "--host", "0.0.0.0", "--port", "8000"]
+# Set as variables and not as flags, so that `docker run -e STUNTLLM_...` can change them.
+ENV STUNTLLM_HOST=0.0.0.0 STUNTLLM_PORT=8000
+CMD ["stuntllm"]

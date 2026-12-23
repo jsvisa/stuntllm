@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from stuntllm import __version__
-from stuntllm.cli import build_parser, settings_for
+from stuntllm.cli import ENVIRONMENT, build_parser, from_environment, main, settings_for
 from stuntllm.config import Settings, config_path
 
 
@@ -97,3 +97,53 @@ def test_a_port_that_is_taken_fails_loudly() -> None:
     _, stderr = process.communicate(timeout=30)
     assert process.returncode != 0
     assert stderr is not None
+
+
+def settings_under(
+    env: dict[str, str], *argv: str, config: dict[str, object] | None = None
+) -> Settings:
+    args = build_parser().parse_args(list(argv))
+    from_environment(args, env)
+    return settings_for(config, args)
+
+
+def test_every_flag_has_a_variable() -> None:
+    env = {
+        "STUNTLLM_HOST": "0.0.0.0",
+        "STUNTLLM_PORT": "0",
+        "STUNTLLM_NO_LOG": "1",
+        "STUNTLLM_QUIET": "true",
+        "STUNTLLM_LOG_LEVEL": "debug",
+    }
+    assert settings_under(env) == Settings(
+        host="0.0.0.0", port=0, log=False, quiet=True, log_level="debug"
+    )
+    flags = {action.dest for action in build_parser()._actions} - {"help", "version", "config"}
+    assert set(ENVIRONMENT) == flags
+
+
+def test_a_flag_beats_its_variable_and_the_variable_beats_the_file() -> None:
+    env = {"STUNTLLM_PORT": "9001", "STUNTLLM_QUIET": "0", "STUNTLLM_NO_LOG": " "}
+    file: dict[str, object] = {"port": 9000, "quiet": True, "log": False}
+    assert settings_under(env, config=file) == Settings(port=9001, quiet=False, log=False)
+    assert settings_under(env, "--port", "9002", "-q", config=file) == Settings(
+        port=9002, quiet=True, log=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("STUNTLLM_PORT", "eight"),
+        ("STUNTLLM_PORT", "65536"),
+        ("STUNTLLM_QUIET", "maybe"),
+        ("STUNTLLM_LOG_LEVEL", "loud"),
+        ("STUNTLLM_PRESET", "nothing"),
+    ],
+)
+def test_a_variable_the_flag_would_not_take_is_named(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(name, value)
+    assert main([]) == 2
+    assert capsys.readouterr().err.startswith(f"stuntllm: {name}: expected ")
