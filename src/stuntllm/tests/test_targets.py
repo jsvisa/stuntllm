@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -67,6 +69,43 @@ def test_a_client_that_could_get_out_is_not_started() -> None:
     with pytest.raises(guard.UnconfinedError):
         guard.verify(["false"])
     guard.verify(["true"])
+
+
+STAND_INS = {
+    # sudo-rs: it ignores -E and hands over an environment of its own.
+    "sudo": 'exec /usr/bin/env -i PATH="$STAND_INS:/usr/bin:/bin" HOME=/root '
+    'SUDO_UID=1000 SUDO_GID=1000 "$@"',
+    "unshare": 'shift\nexec "$@"',
+    "ip": "exit 0",
+    "setpriv": 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
+}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="confine.sh is a POSIX shell script")
+def test_confine_hands_over_what_sudo_drops(tmp_path: Path) -> None:
+    """Go's build finds its caches under HOME, and a run records its commit from GITHUB_SHA."""
+    for name, script in STAND_INS.items():
+        stand_in = tmp_path / name
+        # sudo's own stand-in is told where the others are, since it forgets PATH.
+        stand_in.write_text(f"#!/bin/sh\nSTAND_INS='{tmp_path}'\n{script}\n")
+        stand_in.chmod(0o755)
+    given = {
+        "HOME": "/home/a runner",
+        "GOCACHE": "/caches/go build",
+        "GOMODCACHE": "/caches/mod",
+        "GITHUB_SHA": "0123abc",
+    }
+    confine = Path(__file__).parents[3] / "tools" / "confine.sh"
+    told = subprocess.run(
+        [str(confine), "env"],
+        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", **given},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    inside = dict(line.split("=", 1) for line in told.stdout.splitlines() if "=" in line)
+    assert {name: inside.get(name) for name in given} == given
+    assert "GOPATH" not in inside
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS's")

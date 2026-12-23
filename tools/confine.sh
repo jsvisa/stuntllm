@@ -6,10 +6,20 @@
 #
 # It needs passwordless sudo, unshare, ip and setpriv. Nothing can be installed or downloaded
 # inside, so whatever the command needs is fetched before.
+#
+# sudo resets the environment, and sudo-rs ignores `sudo -E`, so what the command needs of the
+# caller's is named here and handed over as arguments to `env`: where the caller's tools and
+# caches are, and the commit a run is recorded with. Nothing secret belongs on this list,
+# since arguments can be read by every user of the machine.
 set -eu
-exec sudo -E unshare --net -- sh -c '
+for name in PATH HOME GOPATH GOCACHE GOMODCACHE GOTOOLCHAIN GITHUB_SHA; do
+    eval "given=\${$name+yes}"
+    if [ "$given" = yes ]; then
+        eval "value=\$$name"
+        set -- "$name=$value" "$@"
+    fi
+done
+exec sudo unshare --net -- sh -c '
     ip link set lo up
-    path=$1
-    shift
-    exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- env PATH="$path" "$@"
-' confine "$PATH" "$@"
+    exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups -- env "$@"
+' confine "$@"
