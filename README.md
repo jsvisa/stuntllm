@@ -998,6 +998,20 @@ that sweep: every legal field of every schema, one at a time, through a LiteLLM 
 each classified — mapped, mis-mapped, silently dropped, passed through, or refused before
 sending.
 
+The schemas are written by hand, and a nightly job keeps them honest against the vendors'
+machine-readable specs: `tools/spec_drift.py` fetches OpenAI's OpenAPI file, takes Amazon
+Bedrock's service models from the newest `botocore`, and reports a request field one side has
+and the other does not, a sample answer the vendor's response schema refuses, and a stream
+event on one side only. A difference that is understood is listed with its reason in
+`tools/inventory/known.toml`; any other fails the nightly run and is shown on the results
+site. It runs for no pull request. So far it covers Chat Completions, Converse and
+ConverseStream requests, the OpenAI and Bedrock samples, and the streams of Responses,
+images, audio and ConverseStream; the other vendors are not compared yet. To run it:
+
+```sh
+uv run --with pyyaml --with jsonschema python tools/spec_drift.py
+```
+
 The schemas are honest about their limits: `anything()` marks a member named but not yet
 constrained, the Azure chat body may omit `model` (the deployment names it in the path),
 Bedrock's `count-tokens` body is not yet checked, and OpenAI-compatible third parties

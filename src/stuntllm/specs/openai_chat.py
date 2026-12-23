@@ -11,6 +11,7 @@ document behind a deployment path.
 from __future__ import annotations
 
 from stuntllm.specs import (
+    Node,
     anything,
     array,
     boolean,
@@ -33,7 +34,13 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 business, not the schema's: "supported values are model-dependent and can include" these
 (https://developers.openai.com/api/docs/guides/reasoning, "Reasoning effort")."""
 
-TOOL_CALL = mapping(
+CUSTOM_CALL = mapping(
+    {"id": string(), "type": string(enum=("custom",)), "custom": anything()},
+    required=("id", "type", "custom"),
+)
+"""A call of a custom tool, whose input is free text and not a function's arguments."""
+
+FUNCTION_CALL = mapping(
     {
         "id": string(),
         "type": string(enum=("function",)),
@@ -41,7 +48,9 @@ TOOL_CALL = mapping(
     },
     required=("id", "type", "function"),
 )
-"""One call the assistant asks for: an id, the type `function`, the name and arguments."""
+
+TOOL_CALL = Node(either=(FUNCTION_CALL, CUSTOM_CALL))
+"""One call the assistant asks for: an id, its type, and the function or the custom tool."""
 
 CONTENT_PART = mapping(
     {
@@ -50,10 +59,18 @@ CONTENT_PART = mapping(
         "image_url": mapping({"url": string(), "detail": string(enum=("auto", "low", "high"))}),
         "input_audio": mapping({"data": string(), "format": string()}),
         "file": mapping({"file_id": string(), "filename": string(), "file_data": string()}),
+        "refusal": string(),
+        "prompt_cache_breakpoint": anything(),
     },
     required=("type",),
 )
 """One part of a multi-part `content`: the reference's content part, `type` leading."""
+
+PREDICTED_PART = mapping(
+    {"type": string(), "text": string(), "prompt_cache_breakpoint": anything()},
+    required=("type",),
+)
+"""One part of a predicted output: text only."""
 
 RESPONSE_FORMAT = mapping(
     {
@@ -70,20 +87,28 @@ RESPONSE_FORMAT = mapping(
     required=("type",),
 )
 
-TOOL = mapping(
-    {
-        "type": string(enum=("function",)),
-        "function": mapping(
+TOOL = Node(
+    either=(
+        mapping(
             {
-                "name": string(),
-                "description": string(),
-                "parameters": anything(),
-                "strict": boolean(),
+                "type": string(enum=("function",)),
+                "function": mapping(
+                    {
+                        "name": string(),
+                        "description": string(),
+                        "parameters": anything(),
+                        "strict": boolean(),
+                    },
+                    required=("name",),
+                ),
             },
-            required=("name",),
+            required=("type", "function"),
         ),
-    },
-    required=("type", "function"),
+        mapping(
+            {"type": string(enum=("custom",)), "custom": anything()},
+            required=("type", "custom"),
+        ),
+    )
 )
 
 TOOL_CHOICE = nullable(
@@ -94,8 +119,10 @@ TOOL_CHOICE = nullable(
             "function": mapping({"name": string()}, required=("name",)),
         }
     ),
+    mapping({"type": string(enum=("custom",)), "custom": anything()}),
+    mapping({"type": string(enum=("allowed_tools",)), "allowed_tools": anything()}),
 )
-"""`none`, `auto`, `required`, or the named function as an object."""
+"""`none`, `auto`, `required`, or an object naming a function, a custom tool or a set of them."""
 
 MESSAGE = mapping(
     {
@@ -104,6 +131,9 @@ MESSAGE = mapping(
         "name": string(),
         "tool_calls": array(TOOL_CALL),
         "tool_call_id": string(),
+        "audio": anything(),
+        "function_call": anything(),
+        "refusal": nullable(string()),
     },
     required=("role",),
     unknown=UNKNOWN,
@@ -163,18 +193,28 @@ REQUEST = mapping(
         "tool_choice": TOOL_CHOICE,
         "reasoning_effort": string(enum=EFFORTS),
         "stream": boolean(),
-        "stream_options": mapping({"include_usage": boolean()}),
+        "stream_options": mapping({"include_usage": boolean(), "include_obfuscation": boolean()}),
         "safety_identifier": string(),
         "prompt_cache_key": string(),
         "modalities": array(string(enum=("text", "audio"))),
         "verbosity": string(enum=("low", "medium", "high")),
         "prediction": mapping(
-            {"type": string(enum=("content",)), "content": string()},
+            {
+                "type": string(enum=("content",)),
+                "content": nullable(string(), array(PREDICTED_PART)),
+            },
             required=("type", "content"),
             unknown=UNKNOWN,
             missing=MISSING,
         ),
         "web_search_options": WEB_SEARCH_OPTIONS,
+        # Named from OpenAI's OpenAPI file (the nightly spec diff); not constrained here.
+        "audio": anything(),
+        "function_call": anything(),
+        "functions": anything(),
+        "moderation": anything(),
+        "prompt_cache_options": anything(),
+        "prompt_cache_retention": anything(),
     },
     required=("model", "messages"),
     unknown=UNKNOWN,

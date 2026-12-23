@@ -8,7 +8,7 @@ reason that message matters: `topK` exists only inside `additionalModelRequestFi
 a gateway that lifts it into `inferenceConfig` sends a field the API refuses. This schema
 refuses the same names in the same words. Converse takes `top_k`-free sampling — the
 inferenceConfig holds `maxTokens`, `temperature`, `topP` and `stopSequences` and nothing
-else — and the converse-stream route reads the same body.
+else — and the converse-stream route reads the same body, with one guardrail member more.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _union(fields: dict[str, Node]) -> Node:
     return _record(fields)
 
 
-S3_LOCATION = _record({"uri": string(), "bucket": string()})
+S3_LOCATION = _record({"uri": string(), "bucketOwner": string()})
 
 IMAGE_SOURCE = _record({"bytes": string(), "s3Location": S3_LOCATION})
 """An image's bytes (base64) or its place in S3: the source takes either shape."""
@@ -54,7 +54,14 @@ DOCUMENT = _record(
         "name": string(),
         "context": string(),
         "citations": anything(),
-        "source": _record({"bytes": string(), "s3Location": S3_LOCATION}),
+        "source": _record(
+            {
+                "bytes": string(),
+                "s3Location": S3_LOCATION,
+                "text": string(),
+                "content": array(_record({"text": string()})),
+            }
+        ),
     },
     required=("name", "source"),
 )
@@ -68,7 +75,14 @@ VIDEO = _record(
 )
 
 TOOL_RESULT_CONTENT = _union(
-    {"json": anything(), "text": string(), "image": IMAGE, "document": DOCUMENT, "video": VIDEO}
+    {
+        "json": anything(),
+        "text": string(),
+        "image": IMAGE,
+        "document": DOCUMENT,
+        "video": VIDEO,
+        "searchResult": anything(),
+    }
 )
 
 TOOL_USE = _record(
@@ -86,7 +100,7 @@ TOOL_RESULT = _record(
     required=("toolUseId", "content"),
 )
 
-CACHE_POINT = _record({"type": string(enum=("default",))}, required=("type",))
+CACHE_POINT = _record({"type": string(enum=("default",)), "ttl": string()}, required=("type",))
 
 REASONING = _union(
     {
@@ -170,13 +184,14 @@ TOOL_CONFIG = _record(
     required=("tools",),
 )
 
-GUARDRAIL = _record(
-    {
-        "guardrailIdentifier": string(),
-        "guardrailVersion": string(),
-        "trace": string(enum=("enabled", "disabled")),
-    }
-)
+GUARDRAIL_FIELDS = {
+    "guardrailIdentifier": string(),
+    "guardrailVersion": string(),
+    "trace": string(),
+}
+GUARDRAIL = _record(GUARDRAIL_FIELDS)
+STREAM_GUARDRAIL = _record({**GUARDRAIL_FIELDS, "streamProcessingMode": string()})
+"""`converse-stream` alone says how the guardrail reads the stream."""
 
 REQUEST = mapping(
     {
@@ -203,7 +218,20 @@ required: `messages`, the conversation. The members left `anything()` are the on
 schema should keep naming without yet constraining."""
 
 
+STREAM_REQUEST = mapping(
+    {**REQUEST.fields, "guardrailConfig": STREAM_GUARDRAIL},
+    required=("messages",),
+    unknown=UNKNOWN_TOP,
+    missing=MISSING,
+)
+"""The ConverseStreamRequest: Converse's, with the stream's own guardrail member."""
+
+
+def validate_stream(body: object) -> list[str]:
+    """Every way a `converse-stream` request fails the reference."""
+    return STREAM_REQUEST.check(body)
+
+
 def validate(body: object) -> list[str]:
-    """Every way the request fails the reference: an empty list is a request Bedrock takes
-    — `converse` and `converse-stream` read the same document."""
+    """Every way the request fails the reference: an empty list is a request Bedrock takes."""
     return REQUEST.check(body)

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from stuntllm import coverage
-from stuntllm.results import model, site
+from stuntllm.results import drift, model, site
 from stuntllm.results.model import Outcome, ResultsError, Run
 from stuntllm.results.tests import pages, samples
 
@@ -830,3 +830,25 @@ def test_a_table_that_saw_no_run_does_not_say_nothing_tested_it(tmp_path: Path) 
     out = tmp_path / "site"
     site.build(samples.cast(), out, table=coverage.build())
     assert "not measured" in (out / "coverage.html").read_text(encoding="utf-8")
+
+
+def test_a_spec_diff_gets_a_page_and_is_kept_for_the_next_build(tmp_path: Path) -> None:
+    diff = drift.Report(
+        checked_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
+        revisions={"openai": "1.0"},
+        findings=[
+            drift.Finding(vendor="openai", kind="spec-lacks", operation="/v1/x", name="new_one"),
+            drift.Finding(
+                vendor="openai", kind="spec-lacks", operation="/v1/x", name="old", known="why"
+            ),
+        ],
+    )
+    out = tmp_path / "site"
+    site.build(samples.cast(), out, diff=diff)
+    text = (out / "drift.html").read_text(encoding="utf-8")
+    assert "1 new difference, 1 known" in text
+    assert "new_one" in text
+    assert drift.read(out / "data" / "spec-drift.json") == diff
+    assert 'href="drift.html"' in (out / "index.html").read_text(encoding="utf-8")
+    for page in pages.pages(out):
+        pages.read(page)

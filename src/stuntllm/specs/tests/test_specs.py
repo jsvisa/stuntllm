@@ -14,6 +14,8 @@ from stuntllm.specs import (
 )
 from stuntllm.specs.anthropic_messages import validate as validate_anthropic
 from stuntllm.specs.anthropic_messages import validate_count, validate_vertex
+from stuntllm.specs.bedrock_converse import validate as validate_converse
+from stuntllm.specs.bedrock_converse import validate_stream as validate_converse_stream
 from stuntllm.specs.openai_chat import validate
 
 
@@ -197,3 +199,29 @@ def test_a_vertex_raw_predict_body_needs_a_version_and_no_model() -> None:
     assert validate_vertex({"anthropic_version": version, **body, "nope": 1}) == [
         "nope: Extra inputs are not permitted"
     ]
+
+
+def test_fields_the_spec_diff_found_are_taken() -> None:
+    body = {
+        "model": "m",
+        "messages": [{"role": "assistant", "content": None, "refusal": "no"}],
+        "prompt_cache_retention": "24h",
+        "stream_options": {"include_obfuscation": False},
+        "tools": [{"type": "custom", "custom": {"name": "f"}}],
+        "tool_choice": {"type": "allowed_tools", "allowed_tools": {}},
+    }
+    assert validate(body) == []
+    assert validate({**body, "tools": [{"type": "custom"}]}) != []
+
+
+def test_bedrock_names_the_s3_owner_and_the_stream_alone_takes_its_processing_mode() -> None:
+    def body(**location: str) -> dict[str, object]:
+        source = {"s3Location": location}
+        image = {"image": {"format": "png", "source": source}}
+        return {"messages": [{"role": "user", "content": [image]}]}
+
+    assert validate_converse(body(uri="s3://b/k", bucketOwner="123456789012")) == []
+    assert validate_converse(body(bucket="b")) != []
+    guarded = {**body(uri="s3://b/k"), "guardrailConfig": {"streamProcessingMode": "async"}}
+    assert validate_converse_stream(guarded) == []
+    assert validate_converse(guarded) != []

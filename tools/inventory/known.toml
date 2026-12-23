@@ -1,0 +1,150 @@
+# What tools/spec_drift.py found and is understood, each with why. An entry is one finding,
+# named by vendor, kind, operation and name; `*` in a name stands for anything. An entry that
+# matches no finding fails the run, so the list does not outlive what it describes.
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.audio.*"
+reason = 'audio output from Responses is not served'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.code_interpreter_call*"
+reason = 'the mock runs no built-in tools: code interpreter'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.file_search_call.*"
+reason = 'the mock runs no built-in tools: file search'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.web_search_call.*"
+reason = 'the mock runs no built-in tools: web search'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.image_generation_call.*"
+reason = 'the mock runs no built-in tools: image generation'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.mcp_*"
+reason = 'the mock runs no built-in tools: MCP'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.shell_call_*"
+reason = 'the mock runs no built-in tools: shell'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.custom_tool_call_input.*"
+reason = 'a directive cannot script a custom tool call'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.compaction.compacting"
+reason = 'the mock compacts no conversation'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.output_text.annotation.added"
+reason = 'a directive cannot script annotations'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.queued"
+reason = 'background responses are not served'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.reasoning_text.*"
+reason = 'the mock streams reasoning as a summary, as OpenAI reasoning models do'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "response.refusal.*"
+reason = 'a directive cannot script a refusal block'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/responses"
+name = "error"
+reason = 'the mock ends a failed stream with response.failed'
+
+[[finding]]
+vendor = "openai"
+kind = "event-vendor-only"
+operation = "/v1/audio/transcriptions"
+name = "transcript.text.segment"
+reason = 'only diarized transcription sends segments, which the mock does not serve'
+
+[[finding]]
+vendor = "openai"
+kind = "sample-refused"
+operation = "/audio/transcriptions"
+name = "openai_audio/audio.json#transcription_stream"
+reason = 'the sample ends with a duration usage, which the spec gives no streamed transcription; unverified against the API'
+
+[[finding]]
+vendor = "openai"
+kind = "sample-refused"
+operation = "/batches"
+name = "openai_batch/batches.json#*"
+reason = 'a batch with no usage yet carries usage: null, as the documentation shows; the spec does not mark it nullable'
+
+[[finding]]
+vendor = "openai"
+kind = "sample-refused"
+operation = "/batches/{batch_id}"
+name = "openai_batch/batches.json#*"
+reason = 'a batch with no usage yet carries usage: null, as the documentation shows; the spec does not mark it nullable'
+
+[[finding]]
+vendor = "openai"
+kind = "sample-refused"
+operation = "/batches/{batch_id}/cancel"
+name = "openai_batch/batches.json#*"
+reason = 'a batch with no usage yet carries usage: null, as the documentation shows; the spec does not mark it nullable'
+
+[[finding]]
+vendor = "openai"
+kind = "sample-refused"
+operation = "/images/edits"
+name = "openai_images/images.json#edits"
+reason = """the mock echoes the request's quality "auto"; whether the API echoes it or the quality it picked is unverified"""
+
+[[finding]]
+vendor = "bedrock"
+kind = "event-vendor-only"
+operation = "ConverseStream"
+name = "modelStreamErrorException"
+reason = 'no directive raises a model stream error'
