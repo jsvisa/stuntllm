@@ -105,6 +105,12 @@ compared:
 
 So a schema can refuse a request the vendor takes and the job stays green. Only a
 `generateContent` sample answer is also held to the enum values of Google's protos.
+
+Vertex AI's `generateContent` schema takes five things that `google-genai` 3.9.0 refuses to
+send there, saying they are "only supported in Gemini Developer API mode": `store`,
+`cacheControl`, `generationConfig.enableEnhancedCivicAnswers`, the `fileSearch` tool and a
+part's `partMetadata`. What the Vertex AI API itself does with them is not verified, so a
+gateway that sends one there is not caught.
 To run it:
 
 ```sh
