@@ -6,6 +6,7 @@ gateway also serves to every OpenAI-compatible provider.
 
 from __future__ import annotations
 
+import importlib.metadata
 from typing import Any
 
 import pytest
@@ -288,8 +289,13 @@ RESPONDER_COST = {
     "litellm_provider": "openai",
     "mode": "chat",
 }
-"""The cost-map entry a Responses-route model needs before the gateway judges it: an
-entry missing `supports_reasoning` refuses the effort, an absent entry gates nothing."""
+"""The cost-map entry a Responses-route model needs before the gateway judges it. An absent
+entry gates nothing."""
+
+LINE = tuple(int(part) for part in importlib.metadata.version("litellm").split(".")[:2])
+SILENCE_REFUSES = LINE < (1, 114)
+"""Whether an entry that does not mention `supports_reasoning` refuses an effort. Up to
+LiteLLM 1.113 it does, as `False` does; from 1.114 only an explicit `False` refuses."""
 
 
 def responses(url: str, **over: Any) -> Any:
@@ -323,18 +329,30 @@ def test_thinking_is_refused_until_the_caller_allow_lists_it(server_url, registr
 def test_the_responses_route_gates_reasoning_on_the_cost_map(
     server_url, registry_server, monkeypatch
 ) -> None:
-    """On the Responses route `reasoning.effort` needs a cost-map entry that advertises
-    `supports_reasoning`: a model the map knows without the flag is refused with none of
-    the request leaving, one the map does not know at all gates nothing, and
-    `allowed_openai_params` overrides the map's verdict (LiteLLM 1.113.2)."""
+    """On the Responses route the cost map judges `reasoning.effort`: a model whose entry
+    says `supports_reasoning: False` is refused with none of the request leaving, one the map
+    does not know at all gates nothing, and `allowed_openai_params` overrides the map's
+    verdict. An entry without the flag is `SILENCE_REFUSES` (LiteLLM 1.108.33 to 1.115.0)."""
     responses(server_url, reasoning={"effort": "low"})
     assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
 
-    monkeypatch.setitem(litellm.model_cost, "custom-responder", dict(RESPONDER_COST))
+    monkeypatch.setitem(
+        litellm.model_cost, "custom-responder", {**RESPONDER_COST, "supports_reasoning": False}
+    )
     with pytest.raises(litellm.UnsupportedParamsError) as raised:
         responses(server_url, reasoning={"effort": "low"})
     assert "supports_reasoning" in str(raised.value)
     assert len(registry_server.requests()) == 1  # only the first call's
+
+    monkeypatch.setitem(litellm.model_cost, "custom-responder", dict(RESPONDER_COST))
+    if SILENCE_REFUSES:
+        with pytest.raises(litellm.UnsupportedParamsError):
+            responses(server_url, reasoning={"effort": "low"})
+        assert len(registry_server.requests()) == 1
+    else:
+        responses(server_url, reasoning={"effort": "low"})
+        assert len(registry_server.requests()) == 2
+        assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
 
     monkeypatch.setitem(
         litellm.model_cost, "custom-responder", {**RESPONDER_COST, "supports_reasoning": True}
@@ -348,10 +366,10 @@ def test_the_responses_route_gates_reasoning_on_the_cost_map(
 def test_a_router_deployment_declares_reasoning_in_model_info(
     server_url, registry_server, monkeypatch
 ) -> None:
-    """A `Router` deployment carries the same judgment in its own `model_info`: without
-    `supports_reasoning` the effort is refused, with it the call goes out. The Router
-    registers its deployments in the cost map, so the test removes what it added
-    (LiteLLM 1.113.2)."""
+    """A `Router` deployment carries the same judgment in its own `model_info`: with
+    `supports_reasoning: False` the effort is refused, with `True` the call goes out, and
+    without the flag it is `SILENCE_REFUSES`. The Router registers its deployments in the cost
+    map, so the test removes what it added (LiteLLM 1.108.33 to 1.115.0)."""
     deployment = {
         "model_name": "responder",
         "litellm_params": {
@@ -360,18 +378,26 @@ def test_a_router_deployment_declares_reasoning_in_model_info(
             "api_key": "x",
         },
     }
-    known = set(litellm.model_cost)
-    try:
-        gated = litellm.Router(model_list=[deployment])
+
+    def ask(**model_info: bool) -> None:
+        known = set(litellm.model_cost)
+        try:
+            router = litellm.Router(model_list=[{**deployment, "model_info": model_info}])
+            router.responses(model="responder", input="hi", reasoning={"effort": "low"}, timeout=30)
+        finally:
+            for name in set(litellm.model_cost) - known:
+                litellm.model_cost.pop(name, None)
+
+    with pytest.raises(litellm.UnsupportedParamsError):
+        ask(supports_reasoning=False)
+    if SILENCE_REFUSES:
         with pytest.raises(litellm.UnsupportedParamsError):
-            gated.responses(model="responder", input="hi", reasoning={"effort": "low"}, timeout=30)
-        allowed = litellm.Router(
-            model_list=[{**deployment, "model_info": {"supports_reasoning": True}}]
-        )
-        allowed.responses(model="responder", input="hi", reasoning={"effort": "low"}, timeout=30)
-    finally:
-        for name in set(litellm.model_cost) - known:
-            litellm.model_cost.pop(name, None)
+            ask()
+        assert registry_server.requests() == []
+    else:
+        ask()
+        assert len(registry_server.requests()) == 1
+    ask(supports_reasoning=True)
     assert upstream(registry_server, "responses")["reasoning"] == {"effort": "low"}
 
 
