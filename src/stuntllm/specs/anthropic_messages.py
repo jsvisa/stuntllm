@@ -26,6 +26,7 @@ from stuntllm.specs import (
 from stuntllm.specs.context_management import CONTEXT_MANAGEMENT
 from stuntllm.specs.context_management import problems as context_problems
 from stuntllm.specs.system_messages import problems as system_problems
+from stuntllm.specs.tool_pairing import problems as pairing_problems
 
 CACHE_CONTROL = nullable(mapping({"type": string(enum=("ephemeral",)), "ttl": string()}))
 """The prompt-caching mark a block may carry. The SDK types it as optional: `null` too."""
@@ -373,8 +374,13 @@ switch, `auto` or `standard_only`. Its paths read pydantic's way — `messages.1
 
 def _checked(request: Node, body: object) -> list[str]:
     """The schema's problems, or else those no schema can say: of the `system` messages among
-    the turns, and between the context edits."""
-    return request.check(body) or system_problems(body) or context_problems(body)
+    the turns, between the context edits, and between tool calls and their results."""
+    return (
+        request.check(body)
+        or system_problems(body)
+        or context_problems(body)
+        or pairing_problems(body)
+    )
 
 
 def validate(body: object) -> list[str]:

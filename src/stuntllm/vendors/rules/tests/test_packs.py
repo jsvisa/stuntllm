@@ -286,6 +286,7 @@ def test_the_first_refusal_of_a_models_packs_is_the_one_named() -> None:
     assert refusal("anthropic_messages", body, Model(id="m")) is None
     assert refusal("anthropic_messages", {"max_tokens": 5}, LEGACY) is None
     assert set(PACKS) == {
+        "anthropic-signatures",
         "anthropic-thinking-adaptive",
         "anthropic-thinking-budget",
         "gemini-thinking",

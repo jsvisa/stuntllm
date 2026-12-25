@@ -13,13 +13,19 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from stuntllm.specs.tool_pairing import chat_problems
 from stuntllm.vendors.models import Model
 from stuntllm.vendors.rules import anthropic, betas, gemini, openai, signatures
 
 Rule = Callable[[str, Mapping[str, Any], Model], str | None]
 """One rule pack: the protocol, the body and the model in; the refusal or None out."""
 
+SIGNATURES = "anthropic-signatures"
+"""The check of replayed thinking signatures alone, without what else an `anthropic-*` pack
+brings: the beta gate and the thinking rules."""
+
 PACKS: dict[str, Rule] = {
+    SIGNATURES: signatures.replayed,
     "anthropic-thinking-budget": anthropic.thinking_budget,
     "anthropic-thinking-adaptive": anthropic.thinking_adaptive,
     "openai-reasoning": openai.reasoning,
@@ -29,6 +35,9 @@ PACKS: dict[str, Rule] = {
 
 MESSAGES_PROTOCOLS = ("anthropic_messages", "bedrock_invoke", "vertex_ai")
 """The protocols that carry the Messages body's `messages`."""
+
+OPENAI_CHAT_PROTOCOLS = ("openai_chat", "azure_openai")
+"""The protocols that carry Chat Completions' `messages` to a model of OpenAI's."""
 
 NO_SYSTEM_MESSAGE = "role 'system' is not supported on this model"
 
@@ -43,16 +52,21 @@ def refusal(
 
     The packs are read in the order the table lists them, and the first refusal is the one
     named: a vendor names the first thing wrong, not every one. A model that lists any
-    `anthropic-*` pack is an Anthropic model, so a field it reads only under a beta
-    (`betas.GATED`) is checked first, against the betas the request carries: that is
-    validation of the body's names, which comes before the combinations the packs check. A
+    `anthropic-*` pack but `anthropic-signatures` is an Anthropic model, so a field it reads
+    only under a beta (`betas.GATED`) is checked first, against the betas the request carries:
+    that is validation of the body's names, which comes before the combinations the packs check. A
     replayed thinking block whose signature is forged, or bound to another prefix, is refused
     next (`signatures.forged`).
     A `system` turn for a model that says it takes none is refused for every model, packs or
     not (`supports_mid_conversation_system`).
+    A model that lists any `openai-*` pack is OpenAI's, and its Chat Completions `tool`
+    messages must pair with the calls (`specs.tool_pairing`). Other OpenAI-compatible models
+    are not held to it: providers differ.
     `headers` are the request's, names lower-cased; only Messages carries betas there.
     """
-    anthropic_model = any(pack.startswith("anthropic-") for pack in model.rules)
+    anthropic_model = any(
+        pack.startswith("anthropic-") and pack != SIGNATURES for pack in model.rules
+    )
     if anthropic_model:
         found = betas.gated(protocol, body, headers)
         if found is not None:
@@ -61,6 +75,12 @@ def refusal(
         return NO_SYSTEM_MESSAGE
     if anthropic_model:
         found = signatures.forged(protocol, body)
+        if found is not None:
+            return found
+    if protocol in OPENAI_CHAT_PROTOCOLS and any(
+        pack.startswith("openai-") for pack in model.rules
+    ):
+        found = chat_problems(body)
         if found is not None:
             return found
     for pack in model.rules:

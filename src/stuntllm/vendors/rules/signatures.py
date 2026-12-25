@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from stuntllm.core import signatures
+from stuntllm.vendors.models import Model
 from stuntllm.vendors.rules.betas import BEDROCK_PROTOCOLS, BEDROCK_WRAP, PROTOCOLS, body_of
 
 FORGED = "messages.{message}.content.{block}: Invalid `signature` in `thinking` block"
@@ -111,3 +112,9 @@ def forged(protocol: str, body: Mapping[str, Any]) -> str | None:
                 return BEDROCK_WRAP.format(text=text)
             return text
     return None
+
+
+def replayed(protocol: str, body: Mapping[str, Any], model: Model) -> str | None:
+    """The `anthropic-signatures` pack: `forged`, for a model that takes nothing else of an
+    `anthropic-*` pack. It needs no flag, and `block_binding` no beta."""
+    return forged(protocol, body)
