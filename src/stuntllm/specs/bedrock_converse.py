@@ -14,6 +14,7 @@ else — and the converse-stream route reads the same body, with one guardrail m
 from __future__ import annotations
 
 from stuntllm.specs import Node, anything, array, boolean, integer, mapping, number, string
+from stuntllm.specs.tool_pairing import converse_problems
 
 UNKNOWN = "The field '{name}' is not a member of {parent}. Valid fields: {valid}."
 MISSING = "Malformed input request: {where}: missing field '{name}'."
@@ -229,9 +230,9 @@ STREAM_REQUEST = mapping(
 
 def validate_stream(body: object) -> list[str]:
     """Every way a `converse-stream` request fails the reference."""
-    return STREAM_REQUEST.check(body)
+    return STREAM_REQUEST.check(body) or converse_problems(body)
 
 
 def validate(body: object) -> list[str]:
     """Every way the request fails the reference: an empty list is a request Bedrock takes."""
-    return REQUEST.check(body)
+    return REQUEST.check(body) or converse_problems(body)

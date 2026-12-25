@@ -76,6 +76,7 @@ a model's `rules`:
 | `anthropic-thinking-adaptive` | thinks adaptively (`thinking.type: "adaptive"`) | a budget, on a model that has no `anthropic-thinking-budget`; an effort the model does not take; any effort where the model has no `output_config`. |
 | `openai-reasoning` | reasons, or does not | `max_tokens` for `max_completion_tokens`, `temperature` and `top_p` other than 1, and an effort the model does not take; on a model that does not reason, `reasoning_effort` itself. |
 | `gemini-thinking` | thinks within a budget | a `thinkingBudget` that is not dynamic (`-1`), not off where the model can be turned off (`0`), and not inside the model's range; a `thinkingLevel`. |
+| `anthropic-signatures` | checks replayed thinking signatures, and nothing else of Anthropic's | a forged or wrongly bound thinking block ([below](#replayed-thinking-signatures)). |
 
 A model that takes both of Anthropic's modes lists both packs. Bedrock's Converse and
 InvokeModel apply Anthropic's packs: Converse's `additionalModelRequestFields` are read beside
@@ -85,7 +86,7 @@ Each rule in `stuntllm/vendors/rules` cites the page it comes from.
 ### Beta-gated fields
 
 Some Anthropic fields are valid only when the request names the beta that unlocks them. A
-model that lists any `anthropic-*` pack refuses such a field sent without its beta, before the
+model that lists any `anthropic-*` pack but `anthropic-signatures` refuses such a field sent without its beta, before the
 packs run, as Anthropic does: `thinking.adaptive.block_binding: Extra inputs are not
 permitted` (the thinking `type` sits in the path). Bedrock wraps the model's text, so on
 Converse and InvokeModel it reads `The model returned the following errors: ...`, a 400
@@ -128,6 +129,30 @@ Which models take such a message is a flag: a model whose
 `supports_mid_conversation_system` is `false` answers `role 'system' is not supported on this
 model`, packs or not. A model that says nothing of the flag takes it.
 
+### Tool calls and results
+
+Every `tool_result` has to answer a call, and every client call has to be answered. A refusal
+is a 400, on Messages, `count_tokens`, InvokeModel, Vertex AI's `rawPredict` and Converse, with
+or without providers declared
+([handling tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)):
+
+- the results open the next `user` turn; consecutive messages of one role are one turn, and
+  `system` messages are passed over;
+- a result answers a call of the previous assistant turn, once. A call whose result said
+  `status: "running"` may be answered again in a later turn
+  ([async tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/make-tool-calls-async));
+- server and MCP tool blocks are not paired, a call that ends the list is not refused, and no
+  call has to be named in `tools`.
+
+Converse holds the same pairing with Bedrock's own texts, and not the order of a turn's blocks.
+A request with a `thread` is not checked.
+
+On Chat Completions and Azure, only a model that lists an `openai-*` pack is checked: every
+`tool_calls` id has to be answered by a `tool` message before the conversation goes on or
+ends, and a `tool` message has to answer one. OpenAI-compatible providers differ, so their
+models are not held to it. The texts are in `stuntllm/specs/tool_pairing.py`, which says which
+are published and which are the mock's choice.
+
 ### Context editing
 
 Messages, `count_tokens`, InvokeModel and Vertex `rawPredict` take `context_management`
@@ -161,9 +186,11 @@ is answered, `pause_after_compaction` never pauses, and `applied_edits` does not
 
 ### Replayed thinking signatures
 
-A model that lists any `anthropic-*` pack signs the thinking blocks it answers with
-(`stuntllm1.<payload>.<tag>`) and checks them when a later request replays one, on Messages,
-Converse and InvokeModel, streaming or not. The signature binds the block's text and the
+Thinking blocks the mock answers with are signed (`stuntllm1.<payload>.<tag>`). A model that
+lists any `anthropic-*` pack checks them when a later request replays one, on Messages,
+Converse and InvokeModel, streaming or not. `anthropic-signatures` is that check alone, for a
+model that should not have Anthropic's thinking rules or beta gate; it takes `drop_block`
+without the beta. The signature binds the block's text and the
 `tools`, `system` and earlier `messages` it was made under. There are two refusals, both a 400
 (Bedrock wraps the text in `The model returned the following errors: ...`):
 
