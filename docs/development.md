@@ -32,6 +32,12 @@ offline: the adapter's google-auth refresh is stood in for at its own seam, and 
 credentials' `token_uri` points at the mock, so a version that starts refreshing for real
 fails in the test rather than reaching the network.
 
+## A difference from a real API
+
+Each difference found between the mock and a real API gets a failing test first; then the mock
+changes. The test says what the vendor does and where that is written down, and an error text
+nobody has published is marked as inferred in the code.
+
 ## The LiteLLM version matrix
 
 The same suite, run once per LiteLLM release, is the compatibility matrix: every pin is a

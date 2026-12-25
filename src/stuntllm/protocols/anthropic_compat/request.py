@@ -12,6 +12,7 @@ from typing import Any
 from stuntllm.core import jsonio, signatures
 from stuntllm.core.directives import last_turn
 from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
+from stuntllm.specs.system_messages import renders_nothing
 
 THINKING_TYPES = ("enabled", "adaptive")
 """The `thinking.type` values that turn the model's thinking on."""
@@ -70,7 +71,10 @@ def prompt_parts(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
             if isinstance(block, Mapping)
         )
     messages = body.get("messages")
-    for number, message in enumerate(messages if isinstance(messages, list) else []):
+    turns = messages if isinstance(messages, list) else []
+    for number, message in enumerate(turns):
+        if renders_nothing(turns, number):
+            continue
         content = message.get("content") if isinstance(message, Mapping) else None
         role = message.get("role") if isinstance(message, Mapping) else None
         if isinstance(content, str):

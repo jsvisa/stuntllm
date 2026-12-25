@@ -36,6 +36,7 @@ protocols = ["bedrock_converse", "bedrock_invoke"]
 [providers.bedrock.models."us.anthropic.claude-sonnet-4-6"]
 aliases = ["anthropic.claude-sonnet-4-6"]
 rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_legacy_thinking = true
@@ -47,6 +48,7 @@ supports_output_config = true
 [providers.bedrock.models."us.anthropic.claude-opus-4-7"]
 aliases = ["anthropic.claude-opus-4-7"]
 rules = ["anthropic-thinking-adaptive"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_low_reasoning_effort = true
@@ -59,6 +61,7 @@ supports_sampling_params = false
 [providers.bedrock.models."us.anthropic.claude-haiku-4-5-20251001-v1:0"]
 aliases = ["anthropic.claude-haiku-4-5-20251001-v1:0"]
 rules = ["anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 
 # --- An OpenAI-compatible aggregator that also speaks Anthropic -----------------------
@@ -89,6 +92,7 @@ supports_none_reasoning_effort = false
 [providers.aggregator.models."claude-sonnet-4-6"]
 protocols = ["anthropic_messages", "openai_chat"]
 rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_legacy_thinking = true
@@ -99,6 +103,7 @@ supports_output_config = true
 [providers.aggregator.models."claude-opus-4-7"]
 protocols = ["anthropic_messages", "openai_chat"]
 rules = ["anthropic-thinking-adaptive"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_low_reasoning_effort = true
@@ -111,6 +116,7 @@ supports_sampling_params = false
 aliases = ["claude-haiku-4-5-20251001"]
 protocols = ["anthropic_messages", "openai_chat"]
 rules = ["anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 
 [providers.aggregator.models."deepseek-chat"]
@@ -134,6 +140,7 @@ protocols = ["anthropic_messages"]
 [providers.anthropic.models."claude-sonnet-4-6"]
 aliases = ["claude-sonnet-4-6-20260205"]
 rules = ["anthropic-thinking-adaptive", "anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_legacy_thinking = true
@@ -144,6 +151,7 @@ supports_output_config = true
 [providers.anthropic.models."claude-opus-4-7"]
 aliases = ["claude-opus-4-7-20260416"]
 rules = ["anthropic-thinking-adaptive"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 supports_adaptive_thinking = true
 supports_low_reasoning_effort = true
@@ -155,6 +163,7 @@ supports_sampling_params = false
 [providers.anthropic.models."claude-haiku-4-5"]
 aliases = ["claude-haiku-4-5-20251001"]
 rules = ["anthropic-thinking-budget"]
+supports_mid_conversation_system = false
 supports_reasoning = true
 
 # --- DeepSeek: OpenAI-compatible ------------------------------------------------------

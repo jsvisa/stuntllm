@@ -24,7 +24,7 @@ published for it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -56,7 +56,15 @@ class GatedField:
 GATED: tuple[GatedField, ...] = (
     GatedField(("thinking", "block_binding"), "thinking-binding-controls-2026-08-01", tagged=True),
 )
-"""Every beta-gated field, in the order they are checked."""
+"""Every beta-gated field of the request, in the order they are checked."""
+
+SYSTEM_MESSAGE_GATED: tuple[GatedField, ...] = (
+    GatedField(("clear_at",), "mid-conversation-system-clear-at-2026-08-21"),
+    GatedField(("output_config",), "mid-conversation-output-config-2026-07-01"),
+)
+"""The beta-gated fields of a `system` message in `messages`, each refused at
+`messages.N.<field>` (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+and .../effort-per-message). Converse does not take such a message at all."""
 
 
 def betas_of(
@@ -94,22 +102,34 @@ def gated(protocol: str, body: Mapping[str, Any], headers: Sequence[tuple[str, s
     """The refusal for the first gated field sent without its beta, or None."""
     if protocol not in PROTOCOLS:
         return None
-    view = body_of(protocol, body)
-    betas = None
-    for row in GATED:
-        parent: Any = view
-        for step in row.path[:-1]:
-            parent = parent.get(step) if isinstance(parent, Mapping) else None
-        if not isinstance(parent, Mapping) or row.path[-1] not in parent:
-            continue
-        if betas is None:
-            betas = betas_of(protocol, body, headers)
+    betas = betas_of(protocol, body, headers)
+    for row, parent, path in _sent(protocol, body_of(protocol, body)):
         if row.beta.lower() in betas:
             continue
-        shown = list(row.path)
+        shown = list(path)
         kind = parent.get("type")
         if row.tagged and isinstance(kind, str):
             shown.insert(len(shown) - 1, kind)
         text = EXTRA.format(path=".".join(shown))
         return BEDROCK_WRAP.format(text=text) if protocol in BEDROCK_PROTOCOLS else text
     return None
+
+
+def _sent(
+    protocol: str, view: Mapping[str, Any]
+) -> Iterator[tuple[GatedField, Mapping[str, Any], tuple[str, ...]]]:
+    """Every gated field the request carries: its row, the object holding it, and its path."""
+    for row in GATED:
+        parent: Any = view
+        for step in row.path[:-1]:
+            parent = parent.get(step) if isinstance(parent, Mapping) else None
+        if isinstance(parent, Mapping) and row.path[-1] in parent:
+            yield row, parent, row.path
+    messages = view.get("messages")
+    if protocol == "bedrock_converse" or not isinstance(messages, list):
+        return
+    for number, message in enumerate(messages):
+        if isinstance(message, Mapping) and message.get("role") == "system":
+            for row in SYSTEM_MESSAGE_GATED:
+                if row.path[-1] in message:
+                    yield row, message, ("messages", str(number), *row.path)

@@ -23,6 +23,7 @@ from stuntllm.specs import (
     number,
     string,
 )
+from stuntllm.specs.system_messages import problems as system_problems
 
 CACHE_CONTROL = nullable(mapping({"type": string(enum=("ephemeral",)), "ttl": string()}))
 """The prompt-caching mark a block may carry. The SDK types it as optional: `null` too."""
@@ -168,7 +169,13 @@ CONTENT = nullable(string(), array(CONTENT_BLOCK))
 """A message's `content`: a plain string or a list of blocks."""
 
 MESSAGE = mapping(
-    {"role": string(enum=("user", "assistant")), "content": CONTENT},
+    {
+        "role": string(enum=("user", "assistant", "system")),
+        "content": CONTENT,
+        # A system message's own; `system_messages` says what they take and on which role.
+        "clear_at": anything(),
+        "output_config": anything(),
+    },
     required=("role", "content"),
     unknown=UNKNOWN,
     missing=MISSING,
@@ -361,9 +368,14 @@ switch, `auto` or `standard_only`. Its paths read pydantic's way — `messages.1
 — because that is the place Anthropic's refusals name."""
 
 
+def _checked(request: Node, body: object) -> list[str]:
+    """The schema's problems, or else those of the `system` messages among the turns."""
+    return request.check(body) or system_problems(body)
+
+
 def validate(body: object) -> list[str]:
     """Every way the request fails the reference: an empty list is a request Anthropic takes."""
-    return REQUEST.check(body)
+    return _checked(REQUEST, body)
 
 
 COUNT_REQUEST = (
@@ -396,7 +408,7 @@ no `stream`. What the model may not see, the count does not take."""
 
 def validate_count(body: object) -> list[str]:
     """Every way a count_tokens body fails the reference."""
-    return COUNT_REQUEST.check(body)
+    return _checked(COUNT_REQUEST, body)
 
 
 INVOKE_BETA_FIELDS = (
@@ -410,19 +422,10 @@ INVOKE_BETA_FIELDS = (
 )
 """What the SDK's beta request has beside the Messages request; not constrained here."""
 
-INVOKE_MESSAGE = mapping(
-    {"role": string(enum=("user", "assistant", "system")), "content": CONTENT},
-    required=("role", "content"),
-    unknown=UNKNOWN,
-    missing=MISSING,
-)
-"""A message on InvokeModel, with the `system` turn of the SDK's beta types."""
-
 INVOKE_REQUEST = (
     mapping(
         {
             **{n: node for n, node in REQUEST.fields.items() if n not in ("model", "stream")},
-            "messages": array(INVOKE_MESSAGE),
             "anthropic_version": string(enum=("bedrock-2023-05-31",)),
             "anthropic_beta": array(string()),
             **{name: anything() for name in INVOKE_BETA_FIELDS},
@@ -444,7 +447,7 @@ Bedrock is verified, whether or not Bedrock's table lists it."""
 
 def validate_invoke(body: object) -> list[str]:
     """Every way an InvokeModel body fails: the Messages request, versioned."""
-    return INVOKE_REQUEST.check(body)
+    return _checked(INVOKE_REQUEST, body)
 
 
 VERTEX_REQUEST = (
@@ -465,4 +468,4 @@ no `model` to require, since the path carries it (the model's whole resource end
 
 def validate_vertex(body: object) -> list[str]:
     """Every way a `rawPredict` body fails: the Messages request, versioned, model-less."""
-    return VERTEX_REQUEST.check(body)
+    return _checked(VERTEX_REQUEST, body)
