@@ -27,6 +27,11 @@ PACKS: dict[str, Rule] = {
 }
 """Every rule pack a model table may list, by name."""
 
+MESSAGES_PROTOCOLS = ("anthropic_messages", "bedrock_invoke", "vertex_ai")
+"""The protocols that carry the Messages body's `messages`."""
+
+NO_SYSTEM_MESSAGE = "role 'system' is not supported on this model"
+
 
 def refusal(
     protocol: str,
@@ -43,12 +48,18 @@ def refusal(
     validation of the body's names, which comes before the combinations the packs check. A
     replayed thinking block whose signature is forged, or bound to another prefix, is refused
     next (`signatures.forged`).
+    A `system` turn for a model that says it takes none is refused for every model, packs or
+    not (`supports_mid_conversation_system`).
     `headers` are the request's, names lower-cased; only Messages carries betas there.
     """
-    if any(pack.startswith("anthropic-") for pack in model.rules):
+    anthropic_model = any(pack.startswith("anthropic-") for pack in model.rules)
+    if anthropic_model:
         found = betas.gated(protocol, body, headers)
         if found is not None:
             return found
+    if _refused_system_message(protocol, body, model):
+        return NO_SYSTEM_MESSAGE
+    if anthropic_model:
         found = signatures.forged(protocol, body)
         if found is not None:
             return found
@@ -57,3 +68,14 @@ def refusal(
         if found is not None:
             return found
     return None
+
+
+def _refused_system_message(protocol: str, body: Mapping[str, Any], model: Model) -> bool:
+    """A `system` turn for a model whose `supports_mid_conversation_system` is false. A model
+    that says nothing of it takes one: a deployment with no flags refuses nothing."""
+    if protocol not in MESSAGES_PROTOCOLS or model.switch("mid_conversation_system") is not False:
+        return False
+    messages = body.get("messages")
+    return isinstance(messages, list) and any(
+        isinstance(message, Mapping) and message.get("role") == "system" for message in messages
+    )

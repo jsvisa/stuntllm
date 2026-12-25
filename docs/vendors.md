@@ -103,6 +103,31 @@ The table is `GATED` in `stuntllm/vendors/rules/betas.py`. To gate another field
 `stuntllm.specs` would refuse the field as unknown first, allow the name there (the vendor
 layer then decides on the beta). Vertex AI's Claude is not checked yet.
 
+A `system` message's own fields are gated the same way, at `messages.N.<field>`
+(`SYSTEM_MESSAGE_GATED`):
+
+| Field | Beta |
+| --- | --- |
+| `clear_at` | `mid-conversation-system-clear-at-2026-08-21` |
+| `output_config` | `mid-conversation-output-config-2026-07-01` |
+
+### Mid-conversation system messages
+
+Messages, InvokeModel and Vertex AI's `rawPredict` take `role: "system"` entries in
+`messages`; Converse does not. Where one may stand is the same for every model and needs no
+configuration
+([Anthropic's limitations](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages)):
+a message with content follows a user turn, or an assistant turn ending in a server tool
+result, and precedes an assistant turn or ends the list; consecutive ones are judged
+together; one that only sets `output_config.effort`, with empty content, stands anywhere. The
+texts of the placement refusals are the mock's own, as none is published. A turn-scoped
+message (`clear_at: "next_user_message"`) is text only, with no `output_config` and no
+`cache_control`, and counts no input tokens once a later user message exists.
+
+Which models take such a message is a flag: a model whose
+`supports_mid_conversation_system` is `false` answers `role 'system' is not supported on this
+model`, packs or not. A model that says nothing of the flag takes it.
+
 ### Replayed thinking signatures
 
 A model that lists any `anthropic-*` pack signs the thinking blocks it answers with

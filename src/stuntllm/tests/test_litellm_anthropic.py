@@ -580,3 +580,44 @@ def test_the_responses_route_drops_store_but_keeps_the_cache_key_refusal(
         **args(ANTHROPIC, server_url),
     )
     assert "prompt_cache_key" not in upstream(registry_server, "messages")
+
+
+SYSTEM_TURN = [{"role": "user", "content": "hi"}, {"role": "system", "content": "be brief"}]
+"""A mid-conversation system message, as an OpenAI or an Anthropic client writes it."""
+
+
+def test_a_system_turn_stays_one_for_a_model_that_takes_it(server_url, registry_server) -> None:
+    """A model the cost map marks `supports_mid_conversation_system` keeps the turn where the
+    client put it (observed on LiteLLM 1.108.21 and 1.113.2)."""
+    chat(server_url, ANTHROPIC, model="anthropic/claude-opus-5-5", messages=list(SYSTEM_TURN))
+    body = upstream(registry_server, "messages")
+    assert [turn["role"] for turn in body["messages"]] == ["user", "system"]
+    assert "system" not in body
+
+
+def test_a_system_turn_is_folded_into_the_user_turn_for_the_rest(
+    server_url, registry_server
+) -> None:
+    """For any other model the gateway does not send the turn: its text moves into the user
+    turn behind a note of the gateway's own, so upstream reads it with a user's authority
+    (LiteLLM 1.108.21 and 1.113.2)."""
+    chat(server_url, ANTHROPIC, messages=list(SYSTEM_TURN))
+    (turn,) = upstream(registry_server, "messages")["messages"]
+    assert turn["role"] == "user"
+    assert [block["text"] for block in turn["content"]][-1] == "be brief"
+
+
+def test_the_native_route_sends_a_system_turn_as_it_is(server_url, registry_server) -> None:
+    """Whatever the cost map says of the model: a model that takes none answers 400
+    (LiteLLM 1.108.21 and 1.113.2)."""
+    asyncio.run(
+        litellm.anthropic_messages(
+            api_base=server_url,
+            api_key="x",
+            custom_llm_provider="anthropic",
+            model="claude-sonnet-4-6",
+            messages=list(SYSTEM_TURN),
+            max_tokens=16,
+        )
+    )
+    assert upstream(registry_server, "messages")["messages"] == SYSTEM_TURN

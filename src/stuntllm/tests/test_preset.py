@@ -222,3 +222,16 @@ def test_the_preset_is_package_data() -> None:
 
     text = files("stuntllm.presets").joinpath("vendors.toml").read_text(encoding="utf-8")
     assert "[providers.bedrock]" in text
+
+
+def test_no_claude_of_the_preset_takes_a_mid_conversation_system_message() -> None:
+    """None of them is among the models Anthropic lists for it
+    (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages)."""
+    claude = [
+        model
+        for provider in load_config(None, preset="vendors")["vendors"].providers
+        for model in provider.models
+        if "claude" in model.id
+    ]
+    assert len(claude) == 9
+    assert {model.switch("mid_conversation_system") for model in claude} == {False}

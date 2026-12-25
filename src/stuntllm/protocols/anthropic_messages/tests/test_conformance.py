@@ -263,3 +263,36 @@ def test_the_path_prefix_is_the_label(server_url: str, http: httpx.Client) -> No
         "anthropic_messages",
         200,
     )
+
+
+def test_a_mid_conversation_system_message(anthropic_client: Anthropic) -> None:
+    turns: list[Any] = [*ask(), {"role": "system", "content": "be brief"}]
+    message = anthropic_client.messages.create(model=MODEL, max_tokens=64, messages=turns)
+    assert message.stop_reason == "end_turn"
+    assert anthropic_client.messages.count_tokens(model=MODEL, messages=turns).input_tokens > 0
+
+
+def test_turn_scoped_and_effort_only_messages(anthropic_client: Anthropic) -> None:
+    message = anthropic_client.beta.messages.create(
+        model=MODEL,
+        max_tokens=64,
+        betas=[
+            "mid-conversation-system-clear-at-2026-08-21",
+            "mid-conversation-output-config-2026-07-01",
+        ],
+        messages=[
+            {"role": "user", "content": "hi"},
+            {"role": "system", "content": [], "output_config": {"effort": "low"}},
+            {"role": "system", "content": "be brief", "clear_at": "next_user_message"},
+        ],
+    )
+    assert message.stop_reason == "end_turn"
+
+
+def test_a_misplaced_system_message_is_the_sdks_bad_request(anthropic_client: Anthropic) -> None:
+    with pytest.raises(anthropic.BadRequestError, match="cannot be the first message"):
+        anthropic_client.messages.create(
+            model=MODEL,
+            max_tokens=64,
+            messages=[{"role": "system", "content": "x"}, {"role": "user", "content": "hi"}],
+        )
