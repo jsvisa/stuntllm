@@ -621,3 +621,48 @@ def test_the_native_route_sends_a_system_turn_as_it_is(server_url, registry_serv
         )
     )
     assert upstream(registry_server, "messages")["messages"] == SYSTEM_TURN
+
+
+EDITS = {
+    "edits": [
+        {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 1},
+            "keep": {"type": "tool_uses", "value": 0},
+        }
+    ]
+}
+ANSWERED_CALL = [
+    {"role": "user", "content": "go"},
+    {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "toolu_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+        ],
+    },
+    {"role": "tool", "tool_call_id": "toolu_1", "content": "x" * 400},
+]
+
+
+def test_context_management_travels_with_its_beta(server_url, registry_server) -> None:
+    """The gateway adds the beta itself and hands the applied edits back beside the message,
+    in `provider_specific_fields` (LiteLLM 1.108.21 and 1.113.2)."""
+    answer = chat(
+        server_url, ANTHROPIC, messages=ANSWERED_CALL, tools=TOOLS, context_management=EDITS
+    )
+    entry = registry_server.requests()[-1]
+    assert entry["headers"]["anthropic-beta"] == "context-management-2025-06-27"
+    assert entry["body"]["context_management"] == EDITS
+    fields = answer.choices[0].message.provider_specific_fields
+    [done] = fields["context_management"]["applied_edits"]
+    assert done["cleared_tool_uses"] == 1
+
+
+def test_the_native_route_adds_the_compaction_beta(server_url, registry_server) -> None:
+    """LiteLLM 1.108.21 and 1.113.2."""
+    edits = {"edits": [{"type": "compact_20260112"}]}
+    answer = native(server_url, model="claude-sonnet-4-6", max_tokens=16, context_management=edits)
+    entry = registry_server.requests()[-1]
+    assert entry["headers"]["anthropic-beta"] == "compact-2026-01-12"
+    assert answer["context_management"] == {"applied_edits": []}

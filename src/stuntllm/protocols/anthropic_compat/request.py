@@ -9,13 +9,26 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from stuntllm.core import jsonio, signatures
+from stuntllm.core import signatures
 from stuntllm.core.directives import last_turn
-from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
-from stuntllm.specs.system_messages import renders_nothing
+from stuntllm.core.plan import CacheStyle, ReasoningRequest, RequestDescription
+from stuntllm.protocols.anthropic_compat import context_editing
+from stuntllm.protocols.anthropic_compat.prompt import prompt_parts
+
+__all__ = ["MessagesRequest", "describe", "prompt_parts", "thinking_enabled"]
 
 THINKING_TYPES = ("enabled", "adaptive")
 """The `thinking.type` values that turn the model's thinking on."""
+
+
+class MessagesRequest(RequestDescription):
+    """A Messages request, with what its context edits did to the prompt."""
+
+    applied_edits: tuple[dict[str, Any], ...] | None = None
+    """What the answer's `context_management.applied_edits` lists; None when the request has no
+    `context_management`."""
+    cleared_tokens: int = 0
+    """How many tokens of the request's prompt the edits took out."""
 
 
 def thinking_enabled(body: Mapping[str, Any]) -> bool:
@@ -30,72 +43,24 @@ def describe(
     body: Mapping[str, Any],
     *,
     stream: bool = False,
-) -> RequestDescription:
+) -> MessagesRequest:
     """The common description of a Messages request.
 
-    A body marker may sit in the last user turn, or else in the request's `metadata`.
+    A body marker may sit in the last user turn, or else in the request's `metadata`. The
+    prompt is the one the model reads, after the context edits; markers and signatures go by
+    the request as sent, since the client keeps the whole conversation.
     """
-    return RequestDescription(
+    edited = context_editing.apply(body)
+    return MessagesRequest(
         protocol=protocol,
         operation=operation,
         model=model,
         stream=stream,
         reasoning=ReasoningRequest(enabled=thinking_enabled(body)),
-        prompt=prompt_parts(body),
+        prompt=prompt_parts(edited.body),
         binding=signatures.prefix_of(protocol, body),
         cache_style=CacheStyle.BREAKPOINTS,
         body_markers=(last_turn(body.get("messages")), body.get("metadata")),
+        applied_edits=edited.applied,
+        cleared_tokens=edited.cleared_tokens,
     )
-
-
-BREAKPOINT = "cache_control"
-"""The key with which an Anthropic request marks a block as a cache breakpoint."""
-
-
-def prompt_parts(body: Mapping[str, Any]) -> tuple[PromptPart, ...]:
-    """The prompt as Anthropic caches it: tools, then system, then the messages, one part per
-    content block, each carrying the request's own breakpoint if it has one."""
-    parts: list[PromptPart] = []
-    parts.extend(
-        PromptPart(text=jsonio.canonical(_unmarked(tool)), breakpoint=BREAKPOINT in tool)
-        for tool in body.get("tools") or []
-        if isinstance(tool, Mapping)
-    )
-    system = body.get("system")
-    if isinstance(system, str):
-        parts.append(PromptPart(text=jsonio.canonical({"type": "text", "text": system})))
-    elif isinstance(system, list):
-        parts.extend(
-            PromptPart(text=jsonio.canonical(_unmarked(block)), breakpoint=BREAKPOINT in block)
-            for block in system
-            if isinstance(block, Mapping)
-        )
-    messages = body.get("messages")
-    turns = messages if isinstance(messages, list) else []
-    for number, message in enumerate(turns):
-        if renders_nothing(turns, number):
-            continue
-        content = message.get("content") if isinstance(message, Mapping) else None
-        role = message.get("role") if isinstance(message, Mapping) else None
-        if isinstance(content, str):
-            block = {"m": number, "role": role, "type": "text", "text": content}
-            parts.append(PromptPart(text=jsonio.canonical(block)))
-        elif isinstance(content, list):
-            parts.extend(
-                PromptPart(
-                    text=jsonio.canonical({"m": number, "role": role, **_unmarked(block)}),
-                    breakpoint=BREAKPOINT in block,
-                )
-                for block in content
-                if isinstance(block, Mapping)
-            )
-    return tuple(parts)
-
-
-def _unmarked(value: Any) -> Any:
-    """A block without its breakpoints: the mark says what to cache, it is not prompt content."""
-    if isinstance(value, Mapping):
-        return {key: _unmarked(item) for key, item in value.items() if key != BREAKPOINT}
-    if isinstance(value, list):
-        return [_unmarked(item) for item in value]
-    return value

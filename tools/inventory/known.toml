@@ -503,6 +503,13 @@ reason = "the Gemini API's field; whether Vertex AI refuses it is not verified, 
 vendor = "anthropic"
 kind = "vendor-lacks"
 operation = "/v1/messages"
+name = "context_management"
+reason = "a beta field, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages"
 name = "messages[].clear_at"
 reason = "a beta field of a system message, which the SDK's non-beta types lack"
 
@@ -512,6 +519,13 @@ kind = "vendor-lacks"
 operation = "/v1/messages"
 name = "messages[].output_config"
 reason = "a beta field of a system message, which the SDK's non-beta types lack"
+
+[[finding]]
+vendor = "anthropic"
+kind = "vendor-lacks"
+operation = "/v1/messages/count_tokens"
+name = "context_management"
+reason = "a beta field, which the SDK's non-beta types lack"
 
 [[finding]]
 vendor = "anthropic"

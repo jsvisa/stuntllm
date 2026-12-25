@@ -49,8 +49,8 @@ own words:
   directive for an embeddings request goes in the input or the URL.
 - InvokeModel, for Claude: the Messages body with `anthropic_version` required, and no `model`
   or `stream`, which the path carries.
-- Anthropic: `context_management: Extra inputs are not permitted`, `max_tokens: Field
-  required` — pydantic v2's own wordings, at the dotted place pydantic names
+- Anthropic: `thinking.adaptive.block_binding: Extra inputs are not permitted`, `max_tokens:
+  Field required` — pydantic v2's own wordings, at the dotted place pydantic names
   (`messages.1.content.0.text`). `count_tokens` takes a Message request without an
   answer's shape: no `max_tokens`, no sampling.
 - Bedrock Converse: `The field 'top_k' is not a member of inferenceConfig. Valid fields:
@@ -151,6 +151,8 @@ were written, so these are the shapes to check first against a recorded response
   The SDKs' parsers settled these two shapes.
 - What a content filter looks like on each protocol.
 - The embedding vectors: fixed, reproducible values that are not a model's.
+- Context editing: an empty `applied_edits` where no edit changed anything, the token counts
+  of what was cleared, and every refusal of `context_management`.
 
 Optional fields a real response may carry (`service_tier`, `system_fingerprint` beyond the
 mock's own, logprobs, annotations) are left out.

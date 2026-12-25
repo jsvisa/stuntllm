@@ -23,6 +23,8 @@ from stuntllm.specs import (
     number,
     string,
 )
+from stuntllm.specs.context_management import CONTEXT_MANAGEMENT
+from stuntllm.specs.context_management import problems as context_problems
 from stuntllm.specs.system_messages import problems as system_problems
 
 CACHE_CONTROL = nullable(mapping({"type": string(enum=("ephemeral",)), "ttl": string()}))
@@ -348,6 +350,7 @@ REQUEST = (
             "output_format": OUTPUT_FORMAT,
             "output_config": OUTPUT_CONFIG,
             "cache_control": CACHE_CONTROL,
+            "context_management": CONTEXT_MANAGEMENT,
             "container": anything(),
             "diagnostics": anything(),
             "inference_geo": nullable(string()),
@@ -369,8 +372,9 @@ switch, `auto` or `standard_only`. Its paths read pydantic's way — `messages.1
 
 
 def _checked(request: Node, body: object) -> list[str]:
-    """The schema's problems, or else those of the `system` messages among the turns."""
-    return request.check(body) or system_problems(body)
+    """The schema's problems, or else those no schema can say: of the `system` messages among
+    the turns, and between the context edits."""
+    return request.check(body) or system_problems(body) or context_problems(body)
 
 
 def validate(body: object) -> list[str]:
@@ -390,6 +394,7 @@ COUNT_REQUEST = (
             "metadata": METADATA,
             "cache_control": CACHE_CONTROL,
             "output_config": OUTPUT_CONFIG,
+            "context_management": CONTEXT_MANAGEMENT,
             "speed": nullable(string()),
             "user_profile_id": nullable(string()),
             "workspace_id": nullable(string()),
@@ -414,7 +419,6 @@ def validate_count(body: object) -> list[str]:
 INVOKE_BETA_FIELDS = (
     "billing_policy",
     "compaction",
-    "context_management",
     "fallback_credit_token",
     "fallbacks",
     "mcp_servers",

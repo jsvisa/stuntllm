@@ -67,6 +67,19 @@ SYSTEM_MESSAGE_GATED: tuple[GatedField, ...] = (
 and .../effort-per-message). Converse does not take such a message at all."""
 
 
+CONTEXT_BETAS: Mapping[str, str] = {
+    "clear_tool_uses_20250919": "context-management-2025-06-27",
+    "clear_thinking_20251015": "context-management-2025-06-27",
+    "compact_20260112": "compact-2026-01-12",
+}
+"""The beta each edit of `context_management` needs. The field itself is read under any of
+them (https://platform.claude.com/docs/en/build-with-claude/context-editing and
+.../compaction-threshold)."""
+
+EDIT_UNKNOWN = "{path}: {type!r} is not a 'type' this API knows ({known})"
+"""INFERRED: an edit whose beta is off is not among the request's kinds of edit."""
+
+
 def betas_of(
     protocol: str, body: Mapping[str, Any], headers: Sequence[tuple[str, str]]
 ) -> set[str]:
@@ -103,6 +116,9 @@ def gated(protocol: str, body: Mapping[str, Any], headers: Sequence[tuple[str, s
     if protocol not in PROTOCOLS:
         return None
     betas = betas_of(protocol, body, headers)
+    text = _context_refusal(body_of(protocol, body), betas)
+    if text is not None:
+        return _said(protocol, text)
     for row, parent, path in _sent(protocol, body_of(protocol, body)):
         if row.beta.lower() in betas:
             continue
@@ -110,8 +126,29 @@ def gated(protocol: str, body: Mapping[str, Any], headers: Sequence[tuple[str, s
         kind = parent.get("type")
         if row.tagged and isinstance(kind, str):
             shown.insert(len(shown) - 1, kind)
-        text = EXTRA.format(path=".".join(shown))
-        return BEDROCK_WRAP.format(text=text) if protocol in BEDROCK_PROTOCOLS else text
+        return _said(protocol, EXTRA.format(path=".".join(shown)))
+    return None
+
+
+def _said(protocol: str, text: str) -> str:
+    """A model's refusal as the protocol's vendor words it."""
+    return BEDROCK_WRAP.format(text=text) if protocol in BEDROCK_PROTOCOLS else text
+
+
+def _context_refusal(view: Mapping[str, Any], betas: set[str]) -> str | None:
+    """What is wrong with `context_management` under these betas, or None."""
+    if "context_management" not in view:
+        return None
+    if betas.isdisjoint(CONTEXT_BETAS.values()):
+        return EXTRA.format(path="context_management")
+    field = view["context_management"]
+    edits = field.get("edits") if isinstance(field, Mapping) else None
+    known = ", ".join(sorted(kind for kind, beta in CONTEXT_BETAS.items() if beta in betas))
+    for number, edit in enumerate(edits if isinstance(edits, list) else []):
+        kind = edit.get("type") if isinstance(edit, Mapping) else None
+        if isinstance(kind, str) and kind in CONTEXT_BETAS and CONTEXT_BETAS[kind] not in betas:
+            path = f"context_management.edits.{number}"
+            return EDIT_UNKNOWN.format(path=path, type=kind, known=known)
     return None
 
 

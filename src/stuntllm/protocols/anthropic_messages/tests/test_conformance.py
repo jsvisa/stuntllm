@@ -296,3 +296,67 @@ def test_a_misplaced_system_message_is_the_sdks_bad_request(anthropic_client: An
             max_tokens=64,
             messages=[{"role": "system", "content": "x"}, {"role": "user", "content": "hi"}],
         )
+
+
+EDITS: Any = {
+    "edits": [
+        {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 1},
+            "keep": {"type": "tool_uses", "value": 0},
+        }
+    ]
+}
+EDITED_TURNS: list[Any] = [
+    {"role": "user", "content": "go"},
+    {
+        "role": "assistant",
+        "content": [{"type": "tool_use", "id": "toolu_1", "name": "read", "input": {}}],
+    },
+    {
+        "role": "user",
+        "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x" * 400}],
+    },
+]
+EDITING = ["context-management-2025-06-27"]
+
+
+def test_context_management_is_answered_whole_and_in_a_stream(
+    anthropic_client: Anthropic,
+) -> None:
+    ask_for: Any = {
+        "model": MODEL,
+        "max_tokens": 64,
+        "betas": EDITING,
+        "messages": EDITED_TURNS,
+        "context_management": EDITS,
+    }
+    message = anthropic_client.beta.messages.create(**ask_for)
+    with anthropic_client.beta.messages.stream(**ask_for) as stream:
+        events = list(stream)
+        streamed = stream.get_final_message()
+    for answer in (message, streamed):
+        assert answer.context_management is not None
+        [done] = answer.context_management.applied_edits
+        assert done.type == "clear_tool_uses_20250919"
+        assert done.cleared_tool_uses == 1
+        assert done.cleared_input_tokens > 0
+    [delta] = [event for event in events if event.type == "message_delta"]
+    assert delta.context_management is not None
+    [start] = [event for event in events if event.type == "message_start"]
+    assert start.message.context_management is None
+
+
+def test_count_tokens_reports_the_original_count(anthropic_client: Anthropic) -> None:
+    counted = anthropic_client.beta.messages.count_tokens(
+        model=MODEL, betas=EDITING, messages=EDITED_TURNS, context_management=EDITS
+    )
+    assert counted.context_management is not None
+    assert counted.context_management.original_input_tokens > counted.input_tokens
+
+
+def test_an_answer_to_a_request_without_context_management_has_none(
+    anthropic_client: Anthropic,
+) -> None:
+    message = anthropic_client.beta.messages.create(model=MODEL, max_tokens=64, messages=ask())
+    assert "context_management" not in message.model_fields_set
