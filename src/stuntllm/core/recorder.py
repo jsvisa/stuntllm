@@ -213,6 +213,7 @@ class Recorder:
         usage: Usage | None,
         provider: str | None = None,
         answer: Mapping[str, Any] | None = None,
+        dropped_thinking: int = 0,
     ) -> None:
         """Put the request in the log, with what was asked and what was answered.
 
@@ -220,6 +221,8 @@ class Recorder:
         when nothing that carried usage was sent. `provider` is the name of the declared
         provider the request reached, or None under none, and `answer` what was sent: an
         entry carries both when the server stands in for vendors (`standing_in`).
+        `dropped_thinking`, on an entry only when it is not 0, is how many replayed thinking
+        blocks of another account were left out of the prompt.
         """
         with self._lock:
             self._sending.discard(arrival.id)
@@ -242,6 +245,8 @@ class Recorder:
         if self.standing_in:
             entry["provider"] = provider
             entry["answer"] = answer
+        if dropped_thinking:
+            entry["dropped_thinking"] = dropped_thinking
         if self.enabled:
             with self._lock:
                 self._entries.append(entry)

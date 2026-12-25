@@ -22,10 +22,19 @@ wrapper, inside each surface's own error envelope.
 A block is read where the protocol keeps it: Messages and InvokeModel as a `thinking` content
 block, Converse as `reasoningContent.reasoningText`. The signature binds the `tools`, `system`
 and earlier `messages` the block was created under (`core.signatures`).
+
+Another account. https://platform.claude.com/docs/en/build-with-claude/preserved-thinking
+("Accounts and cloud platforms"): the blocks of some models work only in the account that
+produced them, and in any other the API drops them; the request does not fail. With
+`partition_by_credential` each credential is an account, and `without_foreign` drops such a
+block. The page lists the models that are bound (Fable 5.2, Mythos 5.2, Opus 5.6, Sonnet 5.6,
+Sonnet 5.5, Haiku 5.5); the other models it speaks of are `PORTABLE`. INFERRED: the block of a
+model it says nothing of is dropped too.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -51,6 +60,45 @@ MESSAGES_DIFFER = "The earlier `messages` differ from the ones this block was cr
 """Inferred: the pattern of `TOOLS_DIFFER`."""
 
 REASONS = {"tools": TOOLS_DIFFER, "system": SYSTEM_DIFFER, "messages": MESSAGES_DIFFER}
+
+
+PORTABLE = frozenset(
+    {
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-mythos-5-1",
+        "claude-mythos-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-sonnet-4-5",
+        "claude-sonnet-4",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-opus-4-5",
+        "claude-opus-4-1",
+        "claude-opus-4",
+        "claude-haiku-4-5",
+    }
+)
+"""The models whose thinking blocks another account reads."""
+
+MODEL_NAME = re.compile(r"claude-(?:fable|mythos|opus|sonnet|haiku)-\d+(?:[-.]\d{1,2}(?!\d))?")
+"""A model's family and version inside whatever id names it: a dated one, Bedrock's, Vertex
+AI's."""
+
+EARLIER = ("claude-3-", "claude-mythos-preview")
+"""Names of older models, which do not read as `MODEL_NAME` does."""
+
+
+def portable(model: str) -> bool:
+    """Whether a block this model produced works in another account."""
+    if any(name in model for name in EARLIER):
+        return True
+    found = MODEL_NAME.search(model)
+    return found is not None and found[0].replace(".", "-") in PORTABLE
 
 
 def _thinking_signature(protocol: str, block: Any) -> tuple[str, str] | None:
@@ -112,6 +160,33 @@ def forged(protocol: str, body: Mapping[str, Any]) -> str | None:
                 return BEDROCK_WRAP.format(text=text)
             return text
     return None
+
+
+def without_foreign(
+    protocol: str, body: Mapping[str, Any], credential: str
+) -> tuple[Mapping[str, Any], int]:
+    """The body as the model reads it under `credential`, and how many thinking blocks of
+    another account were left out of it. A signature that is not the mock's is left in:
+    refusing it is `forged`'s business."""
+    messages = body.get("messages")
+    if protocol not in PROTOCOLS or not isinstance(messages, list):
+        return body, 0
+    read: list[Any] = []
+    dropped = 0
+    for message in messages:
+        content = message.get("content") if isinstance(message, Mapping) else None
+        if isinstance(content, list) and message.get("role") == "assistant":
+            kept = [block for block in content if not _foreign(protocol, block, credential)]
+            dropped += len(content) - len(kept)
+            message = {**message, "content": kept}
+        read.append(message)
+    return ({**body, "messages": read}, dropped) if dropped else (body, 0)
+
+
+def _foreign(protocol: str, block: Any, credential: str) -> bool:
+    signed = _thinking_signature(protocol, block)
+    maker = None if signed is None else signatures.maker_of(signed[1])
+    return maker is not None and maker[0] != credential and not portable(maker[1])
 
 
 def replayed(protocol: str, body: Mapping[str, Any], model: Model) -> str | None:

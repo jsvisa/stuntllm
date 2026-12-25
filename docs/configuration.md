@@ -75,10 +75,51 @@ given on the command line beats the file, so this listens on 9000 and not on 800
 | `body_limit` | How many bytes of a request body the log keeps, 262144 by default. | none |
 | `log_file` | A file that receives every entry of the request log, one JSON line each. | none |
 | `preset` | A vendor configuration the package ships, whose keys this file's then beat. | `--preset` |
+| `partition_by_credential` | Whether each API key is an account of its own, `false` by default ([below](#partitioning-by-credential)). | none |
 
 A key the file leaves out keeps its default. The file also stands the mock in for vendors
 through `[providers.NAME]` tables and a `[usage]` table: see
 [Standing in for a vendor](vendors.md#standing-in-for-a-vendor).
+
+## Partitioning by credential
+
+```toml
+partition_by_credential = true
+```
+
+A gateway that sends the next turn of a conversation to another of a vendor's accounts loses
+the prompt cache there, and with some models the earlier thinking. By default the mock cannot
+show it: it has one cache per label and takes a thinking block from anyone. With
+`partition_by_credential` each credential is an account:
+
+- the [`cache: "auto"`](directive.md#keys) count is kept per label and credential;
+- a thinking signature records the credential and the model that made it. Replayed under
+  another credential, the block of a model that is bound to its account is dropped: the request
+  is answered 200, the block is left out of the `cache: "auto"` count, the server logs a line
+  and the request log's entry holds `dropped_thinking`, how many were left out. The block of
+  any other model is kept. No request is refused for it; forged and
+  [prefix checks](vendors.md#replayed-thinking-signatures) stay as they are.
+
+The bound models are Fable 5.2, Mythos 5.2, Opus 5.6, Sonnet 5.6, Sonnet 5.5 and Haiku 5.5,
+and the rest of Claude's, Opus 5.5 among them, are not
+([Preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking)).
+INFERRED: a model that page says nothing of, a later or a made-up one, is bound. It is the
+model that made the block that counts, whichever model reads it, and whether that model can
+read another's blocks is not checked. A model is known by the id the request names, so an ARN
+that holds no model name is one the page says nothing of. The drop needs no rule pack.
+
+The credential is the `x-api-key`, `api-key`, `x-goog-api-key` or `authorization` header (a
+bearer token, or a SigV4 access key id), the `key` query parameter, or a Realtime socket's key
+subprotocol. Requests with none share one account. Only the first 12 hex digits of its SHA-256
+are kept, in the signature and the server's log. A token a client renews, such as a Google
+access token or the key id of an AWS session, is a new account each time.
+
+A vendor's cache is per organization or workspace, not per key: give the mock one key for each
+account you mean. A block a batch or an asynchronous invocation answered records no
+credential, and a block signed while the switch was off records none either: both are taken
+under any credential.
+
+## Defaults for every request
 
 A `[defaults]` table holds the keys of a directive. Every request gets them wherever its own
 directive lacks a key: a request that carries no directive gets all of them, and one that

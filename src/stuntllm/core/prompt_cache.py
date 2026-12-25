@@ -13,7 +13,8 @@ Two providers cache in two ways, and a codec says which one its request gets (`C
   up to 20 blocks before it, that ends the same prefix.
 
 Tokens are counted as one per 4 bytes of a part's canonical JSON: a stand-in for the vendor's
-tokenizer that keeps every count reproducible. The cache lives in process memory, per label.
+tokenizer that keeps every count reproducible. The cache lives in process memory, per label,
+and per account within a label when the server is given one (`partition_by_credential`).
 """
 
 from __future__ import annotations
@@ -53,11 +54,11 @@ class Count:
 
 
 class PromptCache:
-    """What each label's prompts have cached so far."""
+    """What each label's prompts have cached so far, per account."""
 
     def __init__(self) -> None:
-        self._prompts: dict[str, deque[str]] = {}
-        self._written: dict[str, set[str]] = {}
+        self._prompts: dict[tuple[str, str], deque[str]] = {}
+        self._written: dict[tuple[str, str], set[str]] = {}
         self._lock = threading.Lock()
 
     def serve(
@@ -67,6 +68,7 @@ class PromptCache:
         style: CacheStyle,
         *,
         remember: bool = True,
+        account: str = "",
     ) -> Count:
         """The input side a prompt gets, and the prompt is remembered as served.
 
@@ -74,24 +76,25 @@ class PromptCache:
         this. A request that only counts tokens is measured and not remembered: a vendor
         writes nothing to its cache for a count, so the request that follows still writes.
         """
+        owner = (label, account)
         with self._lock:
             if style is CacheStyle.PREFIX:
-                count = self._measure_prefix(label, prompt)
+                count = self._measure_prefix(owner, prompt)
                 if remember:
-                    served = self._prompts.setdefault(label, deque(maxlen=PROMPTS_PER_LABEL))
+                    served = self._prompts.setdefault(owner, deque(maxlen=PROMPTS_PER_LABEL))
                     served.append(_joined(prompt))
                 return count
-            return self._serve_breakpoints(label, prompt, remember=remember)
+            return self._serve_breakpoints(owner, prompt, remember=remember)
 
     def reset(self) -> None:
         with self._lock:
             self._prompts.clear()
             self._written.clear()
 
-    def _measure_prefix(self, label: str, prompt: Sequence[PromptPart]) -> Count:
+    def _measure_prefix(self, owner: tuple[str, str], prompt: Sequence[PromptPart]) -> Count:
         """OpenAI's automatic prefix caching: a hit is the shared prefix, in whole steps."""
         text = _joined(prompt)
-        served = self._prompts.get(label, ())
+        served = self._prompts.get(owner, ())
         shared = max((_common_prefix(text, before) for before in served), default=0)
         hit = tokens_of(text[:shared]) if shared else 0
         cached = 0 if hit < MIN_CACHED_TOKENS else hit // PREFIX_STEP_TOKENS * PREFIX_STEP_TOKENS
@@ -100,13 +103,13 @@ class PromptCache:
         return Count(input_tokens=total, cache_read_tokens=min(cached, total), cache_write_tokens=0)
 
     def _serve_breakpoints(
-        self, label: str, prompt: Sequence[PromptPart], *, remember: bool = True
+        self, owner: tuple[str, str], prompt: Sequence[PromptPart], *, remember: bool = True
     ) -> Count:
         """Anthropic's breakpoints: read what an earlier breakpoint wrote, write the rest."""
         sizes = [tokens_of(part.text) for part in prompt]
         keys = _keys(prompt)
         marks = [index for index, part in enumerate(prompt) if part.breakpoint]
-        written = self._written.setdefault(label, set())
+        written = self._written.setdefault(owner, set())
         read_end = _read_end(keys, marks, written)
         write_end = read_end
         for mark in marks:

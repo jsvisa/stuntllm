@@ -179,7 +179,8 @@ MESSAGE = mapping(
         "clear_at": anything(),
         "output_config": anything(),
     },
-    required=("role", "content"),
+    # `content` is for `system_messages` to ask for: a system message may leave it out.
+    required=("role",),
     unknown=UNKNOWN,
     missing=MISSING,
 )

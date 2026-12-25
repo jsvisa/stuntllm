@@ -181,6 +181,7 @@ def running(
     providers: Mapping[str, object] | None = None,
     usage: Mapping[str, object] | None = None,
     model_map: Mapping[str, object] | None = None,
+    partition_by_credential: bool | None = None,
 ) -> Running:
     """The mock on a free port of the loopback, on a thread of this process.
 
@@ -197,7 +198,8 @@ def running(
     What stands the mock in for vendors is what the configuration file holds: `preset` names
     one the package ships, as `--preset` does; `providers`, `usage` and `model_map` are the
     file's tables of those names, as `tomllib` reads them; `body_limit` and `log_file` are the
-    request log's own keys. They are checked as the file's are, and a bad one raises
+    request log's own keys, and `partition_by_credential` takes each API key for an account of
+    its own. They are checked as the file's are, and a bad one raises
     `ConfigError` before anything listens.
     """
     document: dict[str, object] = {
@@ -209,6 +211,7 @@ def running(
             ("usage", usage),
             ("model_map", model_map),
             ("preset", preset),
+            ("partition_by_credential", partition_by_credential),
         )
         if value is not None
     }
@@ -225,6 +228,7 @@ def running(
             access_log=not quiet,
             defaults=defaults,
             vendors=held.get("vendors"),
+            partition_by_credential=held.get("partition_by_credential", False),
         )
     except ProviderError as error:
         # A provider the server cannot answer for is said where the mock is started.
