@@ -22,6 +22,7 @@ from stuntllm.core.plan import (
 )
 from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.signatures import sign
+from stuntllm.protocols.anthropic_compat.request import MessagesRequest
 
 STOP_REASONS: dict[StopReason, str] = {
     StopReason.END_TURN: "end_turn",
@@ -155,7 +156,7 @@ def content(plan: ResponsePlan) -> list[dict[str, Any]]:
 
 def message(plan: ResponsePlan) -> dict[str, Any]:
     """A complete Message."""
-    return {
+    complete: dict[str, Any] = {
         "id": f"msg_{plan.id}",
         "type": "message",
         "role": "assistant",
@@ -165,6 +166,17 @@ def message(plan: ResponsePlan) -> dict[str, Any]:
         "stop_sequence": None,
         "usage": usage(plan),
     }
+    complete.update(context_management(plan))
+    return complete
+
+
+def context_management(plan: ResponsePlan) -> dict[str, Any]:
+    """The `context_management` of an answer, as a key to merge in: none for a request that
+    sent no such field. An empty list where no edit changed anything is the mock's inference."""
+    request = plan.request
+    if not isinstance(request, MessagesRequest) or request.applied_edits is None:
+        return {}
+    return {"context_management": {"applied_edits": list(request.applied_edits)}}
 
 
 def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
@@ -182,6 +194,7 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
         "usage": usage(plan, output_tokens=1),
     }
     started["usage"].pop("iterations", None)
+    started.pop("context_management", None)
     stream: list[tuple[str, dict[str, Any]]] = [("message_start", {"message": started})]
     for index, block in enumerate(complete["content"]):
         kind = block["type"]
@@ -214,6 +227,7 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
             {
                 "delta": {"stop_reason": complete["stop_reason"], "stop_sequence": None},
                 "usage": final,
+                **context_management(plan),
             },
         )
     )
@@ -222,10 +236,12 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
 
 
 def count_tokens_body(plan: ResponsePlan) -> dict[str, Any]:
-    """What `count_tokens` answers: the whole prompt, cached parts included."""
+    """What `count_tokens` answers: the whole prompt, cached parts included. With
+    `context_management`, also the count before the edits: that one plus what they cleared."""
     counted = plan.usage
-    return {
-        "input_tokens": counted.input_tokens
-        + counted.cache_read_tokens
-        + counted.cache_write_tokens
-    }
+    total = counted.input_tokens + counted.cache_read_tokens + counted.cache_write_tokens
+    body: dict[str, Any] = {"input_tokens": total}
+    request = plan.request
+    if isinstance(request, MessagesRequest) and request.applied_edits is not None:
+        body["context_management"] = {"original_input_tokens": total + request.cleared_tokens}
+    return body

@@ -227,3 +227,19 @@ def test_a_rate_limit_fault_is_a_rate_limit_error(server_url, registry_server) -
     messages = [{"role": "user", "content": 'hi [[stuntllm:{"fault": "429", "tag": "rl"}]]'}]
     with pytest.raises(litellm.RateLimitError):
         chat(server_url, BEDROCK, messages=messages)
+
+
+def test_converse_drops_a_clearing_edit_and_sends_compaction_with_its_beta(
+    server_url, registry_server
+) -> None:
+    """Context editing does not reach Converse through the gateway, which says nothing of it
+    (LiteLLM 1.108.21 and 1.113.2)."""
+    clear = {"edits": [{"type": "clear_tool_uses_20250919"}]}
+    chat(server_url, BEDROCK, context_management=clear)
+    assert "additionalModelRequestFields" not in upstream(registry_server, "converse")
+    compact = {"edits": [{"type": "compact_20260112"}]}
+    chat(server_url, BEDROCK, context_management=compact)
+    assert upstream(registry_server, "converse")["additionalModelRequestFields"] == {
+        "context_management": compact,
+        "anthropic_beta": ["compact-2026-01-12"],
+    }

@@ -128,6 +128,37 @@ Which models take such a message is a flag: a model whose
 `supports_mid_conversation_system` is `false` answers `role 'system' is not supported on this
 model`, packs or not. A model that says nothing of the flag takes it.
 
+### Context editing
+
+Messages, `count_tokens`, InvokeModel and Vertex `rawPredict` take `context_management`
+([context editing](https://platform.claude.com/docs/en/build-with-claude/context-editing),
+[threshold compaction](https://platform.claude.com/docs/en/build-with-claude/compaction-threshold)).
+On a model that lists an `anthropic-*` pack each edit needs its beta: the two clearing edits
+`context-management-2025-06-27`, `compact_20260112` `compact-2026-01-12`. With neither beta
+the answer is `context_management: Extra inputs are not permitted`. Vertex AI's betas are not
+checked.
+
+An answer to a request with the field carries `context_management.applied_edits`, in a
+stream in `message_delta`: `cleared_tool_uses` or `cleared_thinking_turns`, and
+`cleared_input_tokens`. `count_tokens` answers `context_management.original_input_tokens`.
+What is cleared follows the request's `trigger`, `keep`, `clear_at_least`, `exclude_tools`
+and `clear_tool_inputs`, counted by the mock at one token per 4 bytes, so a small body and a
+low `trigger` show an edit:
+
+```json
+{"edits": [{"type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 1},
+            "keep": {"type": "tool_uses", "value": 0}}]}
+```
+
+`trigger` is measured against that count, never against the directive. A directive's `input`
+is reported as it is, whatever was cleared, and `original_input_tokens` is it plus the
+cleared tokens. With `cache: "auto"`, and for a stand-in answer, `input_tokens` is counted
+from the prompt after the edits.
+
+`compact_20260112` is taken and does nothing: no summary is written, no `compaction` block
+is answered, `pause_after_compaction` never pauses, and `applied_edits` does not list it.
+
 ### Replayed thinking signatures
 
 A model that lists any `anthropic-*` pack signs the thinking blocks it answers with
