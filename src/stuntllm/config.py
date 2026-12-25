@@ -73,10 +73,11 @@ OPTION_KEYS = (
     "log_level",
     "body_limit",
     "log_file",
+    "partition_by_credential",
 )
-"""The file's keys that each hold one value: what the flags hold, and the request log's own
-(`body_limit`, `log_file`). The tables are `defaults`, `providers`, `usage` and `model_map`,
-and `preset` names one the package ships."""
+"""The file's keys that each hold one value: what the flags hold, the request log's own
+(`body_limit`, `log_file`), and `partition_by_credential`, which no flag sets. The tables are
+`defaults`, `providers`, `usage` and `model_map`, and `preset` names one the package ships."""
 
 TABLES = ("defaults", "providers", "usage", "model_map")
 
@@ -118,6 +119,7 @@ class Settings:
     defaults: Mapping[str, object] | None = None
     body_limit: int = BODY_LIMIT
     log_file: str | None = None
+    partition_by_credential: bool = False
     vendors: Vendors = field(default_factory=Vendors)
 
 
@@ -264,7 +266,7 @@ def _problem(key: str, value: object) -> str | None:
         if key == "body_limit":
             return None if value >= 1 else "expected a whole number, 1 or more"
         return None if value >= 0 else "expected a whole number, 0 or more"
-    if key in ("log", "quiet"):
+    if key in ("log", "quiet", "partition_by_credential"):
         return None if isinstance(value, bool) else "expected true or false"
     if key == "log_file":
         return None if isinstance(value, str) and value.strip() else "expected a file's name"

@@ -11,6 +11,9 @@ Published wording: the refusals of `clear_at` and of a turn-scoped message's fie
 page above. INFERRED, the mock's own wording, as no body is published for it: every placement
 refusal, a message with neither content nor effort, and a bad `output_config`.
 
+`content` is optional on a system message alone
+(https://platform.claude.com/docs/en/api/beta/messages/create, `BetaSystemMessageParam`).
+
 A stateless server cannot know what a client sent before, so "an effort-only message goes after
 everything already sent" is not checked.
 """
@@ -38,6 +41,7 @@ SCOPED_CACHE_CONTROL = (
 )
 EXTRA = "messages.{at}.output_config: Extra inputs are not permitted"
 
+NO_CONTENT = "messages.{at}.content: Field required"
 EMPTY = "messages.{at}: a system message needs content or output_config.effort"
 FIRST = (
     "messages.{at}: a system message with content cannot be the first message; "
@@ -103,6 +107,8 @@ def problems(body: object) -> list[str]:
 
 def _fields(at: int, message: Mapping[str, Any]) -> list[str]:
     if message["role"] != "system":
+        if "content" not in message:
+            return [NO_CONTENT.format(at=at)]
         if "clear_at" in message:
             return [CLEAR_AT_ROLE.format(at=at)]
         return [EXTRA.format(at=at)] if "output_config" in message else []

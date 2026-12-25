@@ -120,10 +120,11 @@ configuration
 ([Anthropic's limitations](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages)):
 a message with content follows a user turn, or an assistant turn ending in a server tool
 result, and precedes an assistant turn or ends the list; consecutive ones are judged
-together; one that only sets `output_config.effort`, with empty content, stands anywhere. The
-texts of the placement refusals are the mock's own, as none is published. A turn-scoped
-message (`clear_at: "next_user_message"`) is text only, with no `output_config` and no
-`cache_control`, and counts no input tokens once a later user message exists.
+together; one that only sets `output_config.effort`, with empty content or no `content` key,
+stands anywhere. The texts of the placement refusals are the mock's own, as none is
+published. A turn-scoped message (`clear_at: "next_user_message"`) is text only, with no
+`output_config` and no `cache_control`, and counts no input tokens once a later user message
+exists.
 
 Which models take such a message is a flag: a model whose
 `supports_mid_conversation_system` is `false` answers `role 'system' is not supported on this
@@ -201,7 +202,9 @@ without the beta. The signature binds the block's text and the
 
 With `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` (which needs the
 `thinking-binding-controls-2026-08-01` beta) a bound block is dropped and the request is
-taken. A forged block is refused whatever the setting. The rule is
+taken. A forged block is refused whatever the setting. With
+[`partition_by_credential`](configuration.md#partitioning-by-credential) a block made under
+another API key may also be dropped, which is no refusal. The rule is
 `stuntllm/vendors/rules/signatures.py`, which says which wordings were seen on a real call
 and which are inferred.
 

@@ -25,7 +25,7 @@ from starlette.types import Receive, Scope, Send
 from uvicorn.protocols.utils import ClientDisconnected
 
 from stuntllm import __version__, coverage
-from stuntllm.core import jsonio
+from stuntllm.core import credentials, jsonio
 from stuntllm.core.directives import (
     URL_NAME,
     Channel,
@@ -55,6 +55,7 @@ from stuntllm.protocols.registry import default_codecs
 from stuntllm.transports import websocket
 from stuntllm.vendors.models import Model, Provider, ProviderError, Refused, Vendors
 from stuntllm.vendors.rules import refusal
+from stuntllm.vendors.rules.signatures import without_foreign
 from stuntllm.vendors.standing import stand_in
 
 logger = logging.getLogger("stuntllm")
@@ -284,6 +285,8 @@ class _Outcome:
     answer: dict[str, Any] | None = None
     """What was sent, when the server stands in for vendors: the answer's text, thinking, tool
     calls and stop reason. None for an error, a refusal, or nothing that carried an answer."""
+    dropped_thinking: int = 0
+    """How many replayed thinking blocks of another account were left out of the prompt."""
 
 
 def answer_of(plan: ResponsePlan) -> dict[str, Any]:
@@ -320,6 +323,7 @@ class Stuntllm:
         access_log: bool = True,
         defaults: Mapping[str, object] | None = None,
         vendors: Vendors | None = None,
+        partition_by_credential: bool = False,
     ) -> None:
         self.codecs: tuple[Codec, ...] = (
             tuple(codecs) if codecs is not None else tuple(default_codecs())
@@ -330,6 +334,9 @@ class Stuntllm:
         self.control_path = "/" + control_path.strip("/")
         self.max_body_bytes = max_body_bytes
         self.access_log = access_log
+        # Each credential is then an account: with its own prompt cache, and thinking blocks
+        # that may work in no other.
+        self.partition_by_credential = partition_by_credential
         # Checked here, where they are given, and not by the first request that lacks a key.
         self.defaults = parse_defaults(defaults) if defaults else None
         for codec in self.codecs:
@@ -444,6 +451,7 @@ class Stuntllm:
             usage=outcome.usage,
             provider=provider,
             answer=outcome.answer,
+            dropped_thinking=outcome.dropped_thinking,
         )
         if self.access_log:
             logger.info("%s %s -> %s", method, path, status or "dropped")
@@ -593,6 +601,7 @@ class Stuntllm:
                 usage=outcome.usage,
                 provider=self._provider_of(routed.label),
                 answer=outcome.answer,
+                dropped_thinking=outcome.dropped_thinking,
             )
         if self.access_log:
             logger.info("%s %s -> %s", incoming.method, path, status or "dropped")
@@ -658,6 +667,12 @@ class Stuntllm:
                 response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, found)
                 await connection.send(response)
                 return response.status, outcome
+        account = ""
+        if self.partition_by_credential:
+            account = credentials.fingerprint(incoming.headers, query)
+            description, outcome.dropped_thinking = _in_account(
+                codec, incoming, description, account
+            )
         try:
             resolved = resolve_directive(
                 body=description.body_markers,
@@ -709,6 +724,7 @@ class Stuntllm:
                 description,
                 routed.label,
                 remember=description.operation != COUNT_OPERATION,
+                account=account,
             )
         plan = build_plan(
             directive, description, channel=resolved.channel, failure=failure, usage=usage
@@ -770,6 +786,7 @@ class Stuntllm:
         label: str,
         *,
         remember: bool = True,
+        account: str = "",
     ) -> Usage | None:
         """The usage of a `cache: "auto"` directive, whose input side is counted from the
         prompt; None for every other directive. `remember` says whether the prompt is written
@@ -777,7 +794,11 @@ class Stuntllm:
         if directive.cache is None or description.cache_style is None:
             return None
         served = self.prompt_cache.serve(
-            label, description.prompt, description.cache_style, remember=remember
+            label,
+            description.prompt,
+            description.cache_style,
+            remember=remember,
+            account=account,
         )
         return counted(
             directive,
@@ -915,6 +936,29 @@ class Stuntllm:
 
     def _routes(self) -> list[str]:
         return sorted({f"{route.method} {route.path}" for _, route in self.routes})
+
+
+def _in_account(
+    codec: Codec, incoming: IncomingRequest, description: RequestDescription, account: str
+) -> tuple[RequestDescription, int]:
+    """The request as one account has it: a thinking block of the answer is signed as this
+    account's, and the prompt lacks the replayed blocks of another's that it cannot read.
+    Says how many those are. The answer's own signature still binds the request as sent,
+    since a dropped block does not change the conversation."""
+    changes: dict[str, Any] = {}
+    if description.binding:
+        maker = {"credential": account, "model": description.model}
+        changes["binding"] = {**description.binding, **maker}
+    body, dropped = without_foreign(description.protocol, incoming.json or {}, account)
+    if dropped:
+        read = codec.parse(replace(incoming, body=jsonio.dumps(body).encode()))
+        changes["prompt"] = read.prompt
+        logger.info(
+            "account %s: dropped %d thinking block(s) made under another credential",
+            account,
+            dropped,
+        )
+    return description.model_copy(update=changes), dropped
 
 
 def _is_answered(failure: Failure | None) -> bool:

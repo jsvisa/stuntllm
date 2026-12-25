@@ -29,6 +29,9 @@ PAUSED = {
 }
 NOTE = {"role": "system", "content": "be brief"}
 EFFORT = {"role": "system", "content": [], "output_config": {"effort": "low"}}
+BARE_EFFORT = {"role": "system", "output_config": {"effort": "low"}}
+"""`content` is optional on a system message:
+https://platform.claude.com/docs/en/api/beta/messages/create (`BetaSystemMessageParam`)."""
 ADD_TOOL = {
     "role": "system",
     "content": [{"type": "tool_addition", "tool": {"type": "tool_reference", "name": "f"}}],
@@ -59,6 +62,8 @@ def problems(*turns: dict[str, Any]) -> list[str]:
         (USER, SCOPED, SAID, USER),
         (USER, {**NOTE, "output_config": {}}),
         (USER, ADD_TOOL),
+        (USER, SAID, BARE_EFFORT, USER),
+        (BARE_EFFORT, USER),
     ],
 )
 def test_taken(turns: tuple[dict[str, Any], ...]) -> None:
@@ -84,6 +89,7 @@ BETWEEN = "between a `tool_use` block and its `tool_result`"
         ((USER, CALL, NOTE, RESULT), BETWEEN),
         ((USER, PAUSED, ADD_TOOL), "cannot directly follow a paused turn"),
         ((USER, {"role": "system", "content": ""}), "needs content or output_config"),
+        ((USER, {"role": "system"}), "needs content or output_config"),
         (
             (USER, {"role": "system", "content": [], "output_config": {}}),
             "needs content or output_config",
@@ -93,6 +99,11 @@ BETWEEN = "between a `tool_use` block and its `tool_result`"
 def test_placement(turns: tuple[dict[str, Any], ...], found: str) -> None:
     (problem,) = problems(*turns)
     assert found in problem
+
+
+@pytest.mark.parametrize("role", ["user", "assistant"])
+def test_the_other_roles_need_content(role: str) -> None:
+    assert problems(USER, {"role": role}) == ["messages.1.content: Field required"]
 
 
 @pytest.mark.parametrize(

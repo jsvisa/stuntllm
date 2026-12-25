@@ -68,7 +68,8 @@ With `cache: "auto"`, the request's prompt is counted one token per 4 bytes of i
 JSON, so every count is reproducible. OpenAI's formats report the longest prefix shared with
 an earlier request to the same label as cached, in steps of 128 tokens from 1024. Anthropic's
 formats write only at the `cache_control` (or `cachePoint`) breakpoints the request carries and
-read them back on later turns. The cache is kept per label, and a request that gets an error
+read them back on later turns. The cache is kept per label (and per API key with
+[`partition_by_credential`](configuration.md#partitioning-by-credential)), and a request that gets an error
 is not cached.
 
 ## Faults
