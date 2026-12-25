@@ -4,6 +4,6 @@ A test scripts every answer in the request itself, so a gateway, SDK or agent un
 test only needs its `api_base` pointed at the mock.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = ["__version__"]
