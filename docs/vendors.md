@@ -204,7 +204,9 @@ With `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` (which need
 `thinking-binding-controls-2026-08-01` beta) a bound block is dropped and the request is
 taken. A forged block is refused whatever the setting. With
 [`partition_by_credential`](configuration.md#partitioning-by-credential) a block made under
-another API key may also be dropped, which is no refusal. The rule is
+another API key may also be dropped, which is no refusal. With
+[`accept_vendor_signatures`](configuration.md#replaying-recorded-conversations) a signature a real
+vendor made is checked for its form alone. The rule is
 `stuntllm/vendors/rules/signatures.py`, which says which wordings were seen on a real call
 and which are inferred.
 

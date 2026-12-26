@@ -30,10 +30,15 @@ produced them, and in any other the API drops them; the request does not fail. W
 block. The page lists the models that are bound (Fable 5.2, Mythos 5.2, Opus 5.6, Sonnet 5.6,
 Sonnet 5.5, Haiku 5.5); the other models it speaks of are `PORTABLE`. INFERRED: the block of a
 model it says nothing of is dropped too.
+
+A real vendor's block. The mock cannot tell a signature Anthropic made from garbage, so it is
+class B like any other. With `accept_vendor_signatures`, for conversations recorded from the
+real API, one that does not claim to be the mock's is taken when it has a signature's form.
 """
 
 from __future__ import annotations
 
+import binascii
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -126,11 +131,25 @@ def _drops(protocol: str, body: Mapping[str, Any]) -> bool:
     return isinstance(binding, Mapping) and binding.get("prefix_mismatch_behavior") == "drop_block"
 
 
-def forged(protocol: str, body: Mapping[str, Any]) -> str | None:
+def _vendor_shaped(signature: str) -> bool:
+    """Whether a signature could be a vendor's: not one that claims to be the mock's, and
+    base64, as every signature Anthropic sends is."""
+    if not signature or signature.startswith(signatures.SIGNATURE_PREFIX):
+        return False
+    try:
+        binascii.a2b_base64(signature, strict_mode=True)
+    except ValueError:  # binascii.Error is one, and so is text that is not ASCII
+        return False
+    return True
+
+
+def forged(protocol: str, body: Mapping[str, Any], vendor_signatures: bool = False) -> str | None:
     """The refusal for the first replayed thinking block the model will not take, or None.
 
     Only the assistant's messages are read, as the model does. A block that is bound to
-    another prefix is passed over when the request asks for it to be dropped.
+    another prefix is passed over when the request asks for it to be dropped, and with
+    `vendor_signatures` one a real vendor may have signed is too: neither its text nor its
+    prefix can be checked.
     """
     if protocol not in PROTOCOLS:
         return None
@@ -144,7 +163,7 @@ def forged(protocol: str, body: Mapping[str, Any]) -> str | None:
             continue
         for index, block in enumerate(content):
             signed = _thinking_signature(protocol, block)
-            if signed is None:
+            if signed is None or (vendor_signatures and _vendor_shaped(signed[1])):
                 continue
             verdict = signatures.check(
                 signed[1], signed[0], signatures.prefix_of(protocol, body, number)

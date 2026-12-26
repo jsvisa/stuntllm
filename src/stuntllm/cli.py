@@ -180,6 +180,7 @@ def settings_for(config: Mapping[str, Any] | None, args: argparse.Namespace) -> 
         log_file=file.log_file,
         vendors=file.vendors,
         partition_by_credential=file.partition_by_credential,
+        accept_vendor_signatures=file.accept_vendor_signatures,
     )
 
 
@@ -214,6 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             defaults=settings.defaults,
             vendors=settings.vendors,
             partition_by_credential=settings.partition_by_credential,
+            accept_vendor_signatures=settings.accept_vendor_signatures,
         )
     except OSError as error:
         # The request log's file, which could not be opened.

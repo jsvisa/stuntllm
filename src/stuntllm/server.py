@@ -324,6 +324,7 @@ class Stuntllm:
         defaults: Mapping[str, object] | None = None,
         vendors: Vendors | None = None,
         partition_by_credential: bool = False,
+        accept_vendor_signatures: bool = False,
     ) -> None:
         self.codecs: tuple[Codec, ...] = (
             tuple(codecs) if codecs is not None else tuple(default_codecs())
@@ -337,6 +338,8 @@ class Stuntllm:
         # Each credential is then an account: with its own prompt cache, and thinking blocks
         # that may work in no other.
         self.partition_by_credential = partition_by_credential
+        # A replayed thinking block a real vendor signed is then checked for its form alone.
+        self.accept_vendor_signatures = accept_vendor_signatures
         # Checked here, where they are given, and not by the first request that lacks a key.
         self.defaults = parse_defaults(defaults) if defaults else None
         for codec in self.codecs:
@@ -662,7 +665,13 @@ class Stuntllm:
             model = served.model
         if model is not None:
             # What the vendor refuses for this model, as combinations no schema can say.
-            found = refusal(codec.name, incoming.json or {}, model, incoming.headers)
+            found = refusal(
+                codec.name,
+                incoming.json or {},
+                model,
+                incoming.headers,
+                vendor_signatures=self.accept_vendor_signatures,
+            )
             if found is not None:
                 response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, found)
                 await connection.send(response)

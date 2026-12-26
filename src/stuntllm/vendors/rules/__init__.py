@@ -47,6 +47,8 @@ def refusal(
     body: Mapping[str, Any],
     model: Model,
     headers: Sequence[tuple[str, str]] = (),
+    *,
+    vendor_signatures: bool = False,
 ) -> str | None:
     """What the model's rule packs refuse in a request, or None when they take it.
 
@@ -63,6 +65,8 @@ def refusal(
     messages must pair with the calls (`specs.tool_pairing`). Other OpenAI-compatible models
     are not held to it: providers differ.
     `headers` are the request's, names lower-cased; only Messages carries betas there.
+    With `vendor_signatures` a thinking signature that is not the mock's is checked for its form
+    alone (`signatures.forged`).
     """
     anthropic_model = any(
         pack.startswith("anthropic-") and pack != SIGNATURES for pack in model.rules
@@ -74,7 +78,7 @@ def refusal(
     if _refused_system_message(protocol, body, model):
         return NO_SYSTEM_MESSAGE
     if anthropic_model:
-        found = signatures.forged(protocol, body)
+        found = signatures.forged(protocol, body, vendor_signatures)
         if found is not None:
             return found
     if protocol in OPENAI_CHAT_PROTOCOLS and any(
@@ -84,7 +88,10 @@ def refusal(
         if found is not None:
             return found
     for pack in model.rules:
-        found = PACKS[pack](protocol, body, model)
+        if pack == SIGNATURES:
+            found = signatures.forged(protocol, body, vendor_signatures)
+        else:
+            found = PACKS[pack](protocol, body, model)
         if found is not None:
             return found
     return None
