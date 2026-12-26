@@ -62,6 +62,14 @@ Count = Annotated[int, Field(strict=True, ge=0)]
 JobStep = Literal["complete", "fail", "expire", "pending"]
 """What the `job` key says about asynchronous work: how it ends, or that it is not done yet."""
 
+UsageWindow = Literal["five_hour", "seven_day"]
+"""The window a subscription's `usage_limit` used up."""
+
+PlanType = Literal[
+    "free", "go", "plus", "pro", "prolite", "promax", "team", "business", "enterprise", "edu"
+]
+"""The subscription an agent signed in with, as ChatGPT names it."""
+
 Seconds = Annotated[float, Field(strict=True, ge=0)]
 """A duration in seconds: a whole number or a fraction, not negative."""
 
@@ -186,9 +194,11 @@ class Directive(BaseModel):
     `blocks` lists the reply's blocks (text, thinking, a tool call or a picture) in the order
     the test chooses instead. Faults: `fault` names an error or a fault, `retry_after` the 429's
     `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on` the labels a fault applies
-    to and `fail_times` how many requests it applies to. `tag` is any label the request log keeps
-    with the request, and `rate_limits` says what the provider's rate-limit response headers
-    carry.
+    to and `fail_times` how many requests it applies to. A subscription's limit is `usage_limit`
+    or `usage_not_included`; `window` says which window the first used up and `plan` the
+    subscription the agent signed in with, and both are read only with such a fault. `tag` is
+    any label the request log keeps with the request, and `rate_limits` says what the
+    provider's rate-limit response headers carry.
 
     A decision model (System One, Jev) answers by `decision`: the option a choice question
     selects and the probability of each option, which a test sets to force a candidate.
@@ -223,6 +233,10 @@ class Directive(BaseModel):
     delay_ms: Count | None = None
     fail_on: tuple[str, ...] = ()
     fail_times: Count = 0
+    window: UsageWindow | None = None
+    """Read only with the `usage_limit` fault; ignored, never refused, without it."""
+    plan: PlanType | None = None
+    """Read only with a subscription limit's fault; ignored, never refused, without it."""
 
     job: JobStep | None = None
     polls: Count | None = None
@@ -276,6 +290,8 @@ class Directive(BaseModel):
             "delay_ms": self.delay_ms,
             "fail_on": list(self.fail_on),
             "fail_times": self.fail_times,
+            "window": self.window,
+            "plan": self.plan,
             "job": self.job,
             "polls": self.polls,
             "pending_ms": self.pending_ms,

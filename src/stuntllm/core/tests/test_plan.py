@@ -15,6 +15,7 @@ from stuntllm.core.plan import (
     pieces,
     token_hex,
 )
+from stuntllm.core.rate_limits import Window
 from stuntllm.core.usage import Usage
 
 CALL_INPUT = {"city": "Paris", "days": 3}
@@ -147,6 +148,71 @@ def test_a_content_filter_is_a_filtered_answer_not_an_http_error() -> None:
     plan = build_plan(parse_directive(TOOLS), request(), failure=filtered)
     assert plan.error is None
     assert (plan.blocks, plan.stop) == ((), "content_filter")
+
+
+# --- subscription limits ---
+
+
+NOW = 1_700_000_000
+
+
+def test_a_usage_limit_without_answers_is_the_plain_rate_limit() -> None:
+    plan = build_plan(parse_directive({"fault": "usage_limit"}), request())
+    assert plan.error is ErrorKind.RATE_LIMIT
+
+
+def test_a_usage_limit_a_protocol_answers_stays_one() -> None:
+    plan = build_plan(
+        parse_directive({"fault": "usage_limit"}),
+        request(),
+        now=NOW,
+        answers={ErrorKind.USAGE_LIMIT},
+    )
+    assert plan.error is ErrorKind.USAGE_LIMIT
+    assert plan.rate_limits.five_hour == Window(utilization=1.0, reset=NOW + 3600)
+
+
+def test_the_window_a_directive_names_is_the_one_filled() -> None:
+    plan = build_plan(
+        parse_directive({"fault": "usage_limit", "window": "seven_day"}),
+        request(),
+        now=NOW,
+        answers={ErrorKind.USAGE_LIMIT},
+    )
+    assert plan.rate_limits.seven_day == Window(utilization=1.0, reset=NOW + 3600)
+    assert plan.rate_limits.five_hour is None
+
+
+def test_a_window_the_test_set_is_kept_as_set() -> None:
+    directive = parse_directive(
+        {"fault": "usage_limit", "rate_limits": {"five_hour": {"utilization": 0.8}}}
+    )
+    plan = build_plan(directive, request(), now=NOW, answers={ErrorKind.USAGE_LIMIT})
+    assert plan.rate_limits.five_hour == Window(utilization=0.8, reset=None)
+
+
+def test_usage_not_included_answers_and_fills_nothing() -> None:
+    with_answers = build_plan(
+        parse_directive({"fault": "usage_not_included"}),
+        request(),
+        now=NOW,
+        answers={ErrorKind.USAGE_LIMIT, ErrorKind.USAGE_NOT_INCLUDED},
+    )
+    assert with_answers.error is ErrorKind.USAGE_NOT_INCLUDED
+    assert with_answers.rate_limits.to_json() == {}
+    without = build_plan(parse_directive({"fault": "usage_not_included"}), request())
+    assert without.error is ErrorKind.RATE_LIMIT
+
+
+def test_a_rate_limit_with_a_window_fills_nothing() -> None:
+    plan = build_plan(
+        parse_directive({"fault": "429", "window": "seven_day"}),
+        request(),
+        now=NOW,
+        answers={ErrorKind.USAGE_LIMIT},
+    )
+    assert plan.error is ErrorKind.RATE_LIMIT
+    assert plan.rate_limits.to_json() == {}
 
 
 # --- faults ---

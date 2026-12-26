@@ -61,3 +61,11 @@ class Encoder(Protocol):
         the number of seconds a rate-limit answer sends in `retry-after`.
         """
         ...
+
+    def limit_error(self, plan: ResponsePlan) -> Response:
+        """The protocol's own answer to a plan whose error is a subscription's limit, which
+        names the window that is used up and the plan. Sent without `retry-after`.
+
+        Only an encoder that answers the kind (`Codec.answers`) is asked.
+        """
+        ...

@@ -348,6 +348,42 @@ def test_a_list_that_cannot_be_read_is_an_error(text: str) -> None:
 # --- faults and iterations ---
 
 
+def test_the_subscription_keys_parse_from_json_and_a_list() -> None:
+    directive = parse_directive(
+        {"fault": "usage_limit", "window": "seven_day", "plan": "pro"}, Channel.BODY
+    )
+    assert (directive.window, directive.plan) == ("seven_day", "pro")
+    from_list = parse_directive_text("fault=usage_limit, window=seven_day, plan=pro", Channel.URL)
+    assert (from_list.window, from_list.plan) == ("seven_day", "pro")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"fault": "usage_limit", "window": "month"},
+        {"fault": "usage_limit", "plan": "ultimate"},
+        {"window": "seven_day", "plan": "not-a-plan"},
+    ],
+)
+def test_a_bad_subscription_value_is_refused(raw: object) -> None:
+    with pytest.raises(DirectiveError):
+        parse_directive(raw, Channel.BODY)
+
+
+def test_the_subscription_keys_are_kept_by_to_json() -> None:
+    directive = parse_directive({"fault": "usage_limit", "window": "five_hour", "plan": "team"})
+    as_json = directive.to_json()
+    assert (as_json["window"], as_json["plan"]) == ("five_hour", "team")
+    assert parse_directive({}).to_json()["window"] is None
+    assert parse_directive({}).to_json()["plan"] is None
+
+
+def test_the_subscription_keys_are_accepted_with_any_other_fault() -> None:
+    directive = parse_directive({"fault": "slow", "window": "seven_day", "plan": "plus"})
+    assert directive.fault == Failure(kind=FaultKind.SLOW)
+    assert (directive.window, directive.plan) == ("seven_day", "plus")
+
+
 def test_fault_values_keep_their_spelling() -> None:
     assert parse_directive({"fault": "429"}, Channel.BODY).to_json()["fault"] == "429"
     assert parse_directive({"fault": "rate_limit"}, Channel.BODY).to_json()["fault"] == "rate_limit"

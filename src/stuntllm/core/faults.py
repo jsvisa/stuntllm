@@ -7,7 +7,8 @@ error, truncated behind an orderly end, never sent, or reset.
 
 `answer()` sends one plan over a connection and applies the plan's fault on the way. It knows
 no protocol (the encoder belongs to the codec) and no server (the connection is implemented
-for ASGI in `server.py`).
+for ASGI in `server.py`). A subscription's limit (`usage_limit`, `usage_not_included`) is an
+error too, answered by the codec's `limit_error` where the protocol has a way to say it.
 """
 
 from __future__ import annotations
@@ -16,12 +17,12 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import BaseModel, Field
 
 from stuntllm.core import models
-from stuntllm.core.rate_limits import RateLimitHeader, applied
+from stuntllm.core.rate_limits import RateLimitHeader, applied, usage_values
 
 if TYPE_CHECKING:
     from stuntllm.core.plan import ResponsePlan
@@ -45,6 +46,19 @@ class ErrorKind(StrEnum):
     """The provider has more work than it can take."""
     CONTENT_FILTER = "content_filter"
     """The answer was filtered: a 200 whose stop reason says so, not an HTTP error."""
+    USAGE_LIMIT = "usage_limit"
+    """429: a subscription's usage limit is used up for its window, as Claude Code and Codex
+    are told by the plan they are signed in to."""
+    USAGE_NOT_INCLUDED = "usage_not_included"
+    """429: the subscription does not include the model, as ChatGPT's backend tells Codex."""
+
+
+SUBSCRIPTION_LIMITS: Final[frozenset[ErrorKind]] = frozenset(
+    {ErrorKind.USAGE_LIMIT, ErrorKind.USAGE_NOT_INCLUDED}
+)
+"""The errors a subscription's limit sends. A protocol answers them in its own way only where it
+can say so (`Codec.answers`); anywhere else they are a plain rate limit, and `build_plan` makes
+that change before the plan is built."""
 
 
 class FaultKind(StrEnum):
@@ -198,6 +212,7 @@ async def answer(
     connection: Connection,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     limit_headers: Sequence[RateLimitHeader] = (),
+    usage_headers: Sequence[RateLimitHeader] = (),
 ) -> int:
     """Send one answer over the connection, applying the plan's fault.
 
@@ -206,6 +221,8 @@ async def answer(
 
     `limit_headers` names the encoder's rate-limit response headers; one of them carries the
     value the test set in the directive's `rate_limits`, on an error as on an answer.
+    `usage_headers` names the provider's subscription-usage headers; one of them is added, on
+    an error as on an answer, only when the test set its value in `rate_limits`.
     """
     fault = plan.fault
     if fault is not None:
@@ -219,9 +236,16 @@ async def answer(
         if fault.kind is FaultKind.SLOW:
             await sleep(fault.delay_ms / 1000)
     if plan.error is not None:
-        retry_after = plan.directive.retry_after if plan.error is ErrorKind.RATE_LIMIT else None
-        response = encoder.error(plan.error, plan.error_message, plan.error_status, retry_after)
-        await connection.start(response.status, _headers(response, plan, limit_headers))
+        if plan.error in SUBSCRIPTION_LIMITS:
+            # The codec's own answer: it names the window that is used up, and sends no
+            # `retry-after`, because waiting a second is not what clears a plan's limit.
+            response = encoder.limit_error(plan)
+        else:
+            retry_after = plan.directive.retry_after if plan.error is ErrorKind.RATE_LIMIT else None
+            response = encoder.error(plan.error, plan.error_message, plan.error_status, retry_after)
+        await connection.start(
+            response.status, _headers(response, plan, limit_headers, usage_headers)
+        )
         await connection.write(response.body)
         await connection.finish()
         return response.status
@@ -232,7 +256,9 @@ async def answer(
             half = response.body[: len(response.body) // 2]
             response = response.model_copy(update={"body": half})
         # The declared length is the whole body, so a cut leaves the client short of it.
-        await connection.start(response.status, _headers(response, plan, limit_headers))
+        await connection.start(
+            response.status, _headers(response, plan, limit_headers, usage_headers)
+        )
         if fault is not None and fault.kind is FaultKind.CUT:
             await connection.write(response.body[: len(response.body) // 2])
             await connection.drop()
@@ -248,7 +274,9 @@ async def answer(
         kept = events[: cut_point(len(events))]
         error_event = encoder.stream_error(plan, ErrorKind.OVERLOADED, len(kept))
         events = [*kept, error_event]
-    await connection.start(200, limited(encoder.stream_headers(plan), plan, limit_headers))
+    await connection.start(
+        200, limited(encoder.stream_headers(plan), plan, limit_headers, usage_headers)
+    )
     for event in events:
         await connection.write(event)
     if kind is FaultKind.CUT:
@@ -262,9 +290,10 @@ def _headers(
     response: Response,
     plan: ResponsePlan,
     limit_headers: Sequence[RateLimitHeader],
+    usage_headers: Sequence[RateLimitHeader] = (),
 ) -> Sequence[tuple[str, str]]:
     return (
-        *limited(response.headers, plan, limit_headers),
+        *limited(response.headers, plan, limit_headers, usage_headers),
         ("content-length", str(len(response.body))),
     )
 
@@ -273,8 +302,16 @@ def limited(
     headers: Sequence[tuple[str, str]],
     plan: ResponsePlan,
     limit_headers: Sequence[RateLimitHeader],
+    usage_headers: Sequence[RateLimitHeader] = (),
 ) -> Sequence[tuple[str, str]]:
-    """The headers with the rate-limit values the test set, when it set any."""
-    if not limit_headers or not plan.rate_limits:
+    """The headers with the rate-limit values the test set, when it set any.
+
+    The provider's own headers are replaced in place; a usage header is added, at the end, only
+    when the test set its value.
+    """
+    if not plan.rate_limits:
         return headers
-    return applied(headers, plan.rate_limits, limit_headers)
+    sent = tuple(headers)
+    if limit_headers:
+        sent = applied(sent, plan.rate_limits, limit_headers)
+    return (*sent, *usage_values(plan.rate_limits, usage_headers))

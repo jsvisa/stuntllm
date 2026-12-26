@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 
@@ -27,8 +27,15 @@ from stuntllm.core.directives import (
     ThinkingSpec,
     iteration_usage,
 )
-from stuntllm.core.faults import DEFAULT_DELAY_MS, ErrorKind, Failure, Fault, FaultKind
-from stuntllm.core.rate_limits import RateLimits
+from stuntllm.core.faults import (
+    DEFAULT_DELAY_MS,
+    SUBSCRIPTION_LIMITS,
+    ErrorKind,
+    Failure,
+    Fault,
+    FaultKind,
+)
+from stuntllm.core.rate_limits import RateLimits, Window
 from stuntllm.core.usage import MEASURES, Usage
 
 DELTA_SIZE = 4
@@ -212,13 +219,16 @@ def build_plan(
     usage: Usage | None = None,
     now: int | None = None,
     token: Callable[[], str] = token_hex,
+    answers: Collection[ErrorKind] = (),
 ) -> ResponsePlan:
     """Turn a directive into the plan for one request.
 
     `failure` is the failure the plan carries. By default it is the directive's own fault; the
     server passes what `FaultBook` decides, which is None once the fault's budget is spent.
     `usage` replaces the directive's counts, for a count that comes from somewhere else (the
-    prompt cache).
+    prompt cache). `answers` is the subscription limits the protocol can say in its own way;
+    any other is answered as `rate_limit`, before the plan is built, so no codec is asked for a
+    kind its tables do not hold.
     """
     if isinstance(failure, _Unset):
         failure = directive.fault
@@ -246,6 +256,10 @@ def build_plan(
         if isinstance(kind, ErrorKind):
             if kind is ErrorKind.CONTENT_FILTER:
                 blocks, stop = [], StopReason.CONTENT_FILTER
+            elif kind in SUBSCRIPTION_LIMITS and kind not in answers:
+                # The protocol has no way to say a subscription's limit: its plain rate limit is
+                # the closest answer, and the same 429 to a client that retries.
+                error, error_status, blocks = ErrorKind.RATE_LIMIT, failure.status, []
             else:
                 error, error_status, blocks = kind, failure.status, []
         elif kind is FaultKind.MIDSTREAM and not request.stream:
@@ -264,6 +278,10 @@ def build_plan(
             cache_write_tokens=cache_write,
             request=request,
         )
+    created = now if now is not None else int(time.time())
+    rate_limits = directive.rate_limits
+    if error is ErrorKind.USAGE_LIMIT:
+        rate_limits = exhausted(rate_limits, directive.window or "five_hour", created)
     return ResponsePlan(
         request=request,
         directive=directive,
@@ -272,12 +290,23 @@ def build_plan(
         usage=usage,
         stop=stop,
         id=token(),
-        created_at=now if now is not None else int(time.time()),
+        created_at=created,
         error=error,
         error_status=error_status,
         fault=fault,
-        rate_limits=directive.rate_limits,
+        rate_limits=rate_limits,
     )
+
+
+def exhausted(limits: RateLimits, window: str, now: int) -> RateLimits:
+    """`limits` with the window a usage limit used up, filled in where the test set none.
+
+    A window the test left out is the one that was used up: all of it, resetting in an hour.
+    A value the test set is kept as it is.
+    """
+    if getattr(limits, window) is not None:
+        return limits
+    return limits.model_copy(update={window: Window(utilization=1.0, reset=now + 3600)})
 
 
 def content_of(directive: Directive) -> list[BlockSpec]:
