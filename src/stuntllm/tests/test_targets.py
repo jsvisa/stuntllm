@@ -203,3 +203,13 @@ def test_verify_fails_where_a_config_home_is_within_reach(
     finally:
         directory.chmod(0o700)
         file.chmod(0o600)
+
+
+def test_the_agent_targets_ask_for_the_subscription_cases() -> None:
+    for name, *new in (
+        ("claude-code", "usage_limit", "weekly_limit"),
+        ("codex", "usage_limit", "usage_not_included"),
+    ):
+        program = targets.PROGRAMS[name]
+        names = [case_name for _, case_name in program.cases]
+        assert [case for case in new if case in names] == list(new)

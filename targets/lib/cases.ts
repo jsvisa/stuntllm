@@ -26,6 +26,9 @@ const DIRECTIVES = {
   tool_call: { text: "", tool_calls: [CALL] },
   usage: USAGE,
   error: { fault: "429" },
+  usage_limit: { fault: "usage_limit" },
+  weekly_limit: { fault: "usage_limit", window: "seven_day" },
+  usage_not_included: { fault: "usage_not_included", plan: "free" },
 };
 
 export type Name = keyof typeof DIRECTIVES;
@@ -35,7 +38,7 @@ export function prompt(group: string, name: Name): string {
   return `What is the weather in Paris? [[stuntllm:${JSON.stringify(directive)}]]`;
 }
 
-export type Cases = Record<string, Record<Name, (prompt: string) => Promise<void>>>;
+export type Cases = Record<string, Partial<Record<Name, (prompt: string) => Promise<void>>>>;
 
 export async function run(pkg: string, groups: Cases): Promise<void> {
   const { version } = JSON.parse(
