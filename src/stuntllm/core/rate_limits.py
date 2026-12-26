@@ -64,8 +64,8 @@ class Window(BaseModel):
 
     utilization: Annotated[float, Field(strict=True, ge=0, le=1)] | None = None
     """The share of the window that is used: `0.5` is half of it, `1` is all of it."""
-    reset: StrictInt | None = None
-    """When the window resets: seconds since the epoch, a whole number."""
+    reset: Annotated[int, Field(strict=True, ge=0)] | None = None
+    """When the window resets: seconds since the epoch, a whole number, not negative."""
 
     def to_json(self) -> dict[str, float | int]:
         return {

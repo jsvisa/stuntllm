@@ -109,6 +109,8 @@ def test_a_window_says_what_is_used_and_when_it_resets() -> None:
     set_limits = limits({"five_hour": {"utilization": 0.4, "reset": 1735689600}})
     assert set_limits.value_of("five_hour", "utilization") == "0.4"
     assert set_limits.value_of("five_hour", "reset") == "1735689600"
+    # The boundary is accepted: a window that resets now is a whole, not a mistake.
+    assert limits({"five_hour": {"reset": 0}}).value_of("five_hour", "reset") == "0"
     assert set_limits.value_of("seven_day", "utilization") is None
     assert set_limits.value_of("seven_day", "reset") is None
     assert set_limits
@@ -153,6 +155,7 @@ def test_a_field_a_window_does_not_have_is_none() -> None:
         {"five_hour": {"utilization": 1.5}},
         {"five_hour": {"utilization": "0.5"}},
         {"five_hour": {"reset": 1.5}},
+        {"five_hour": {"reset": -1}},
         {"five_hour": {"used_percent": 50}},
         {"week": {"utilization": 0.5}},
         {"five_hour": True},
