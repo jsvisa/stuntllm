@@ -76,6 +76,7 @@ given on the command line beats the file, so this listens on 9000 and not on 800
 | `log_file` | A file that receives every entry of the request log, one JSON line each. | none |
 | `preset` | A vendor configuration the package ships, whose keys this file's then beat. | `--preset` |
 | `partition_by_credential` | Whether each API key is an account of its own, `false` by default ([below](#partitioning-by-credential)). | none |
+| `accept_vendor_signatures` | Whether a replayed thinking block that a real vendor signed is taken, `false` by default ([below](#replaying-recorded-conversations)). | none |
 
 A key the file leaves out keeps its default. The file also stands the mock in for vendors
 through `[providers.NAME]` tables and a `[usage]` table: see
@@ -118,6 +119,23 @@ A vendor's cache is per organization or workspace, not per key: give the mock on
 account you mean. A block a batch or an asynchronous invocation answered records no
 credential, and a block signed while the switch was off records none either: both are taken
 under any credential.
+
+## Replaying recorded conversations
+
+```toml
+accept_vendor_signatures = true
+```
+
+A conversation recorded from the real API carries thinking blocks the vendor signed. The mock
+cannot verify those, so a model that [checks signatures](vendors.md#replayed-thinking-signatures)
+refuses the request, as the vendor refuses a forged one. With `accept_vendor_signatures` a
+signature that does not start with `stuntllm1.` is checked for its form alone: it must be
+base64 and not empty. Its text and its prompt prefix are not compared with anything, so the
+switch says nothing about whether the vendor would take the block.
+
+The mock's own signatures are checked as strictly as before, so a test that forges or moves one
+still gets its 400. `redacted_thinking` blocks and the `encrypted_content` of a Responses
+reasoning item are never checked, with the switch or without.
 
 ## Defaults for every request
 
