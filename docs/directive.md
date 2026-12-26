@@ -51,6 +51,8 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `delay_ms` | `1000` for `slow`, `30000` for `hang` | How long a fault waits. |
 | `fail_on` | every label | The labels a fault applies to. |
 | `fail_times` | every request | How many requests the fault applies to; a retry can then succeed. |
+| `window` | `"five_hour"` | Which window of a subscription's usage a `usage_limit` used up: `"five_hour"` or `"seven_day"`. Read only with a subscription limit's fault; ignored elsewhere. |
+| `plan` | `"pro"` for `usage_limit`, `"free"` for `usage_not_included` | The subscription the agent signed in with, as ChatGPT names it (`free`, `go`, `plus`, `pro`, `prolite`, `promax`, `team`, `business`, `enterprise`, `edu`). Read only with a subscription limit's fault; ignored elsewhere. |
 | `blocks` | `[]` | The reply's blocks in the order the test lists them, instead of `text`, `thinking` and `tool_calls`: `[{"type": "text", "text": "Let me look."}, {"type": "tool_call", "name": "get_weather", "input": {"city": "Paris"}}, {"type": "image"}]`. A kind follows the rule of the key it replaces; `image` is sent only where the answer can carry a picture (Gemini, Vertex AI). |
 | `images` | `0` | Images billed without counting tokens. An image answer carries as many as the request asks for, else as many as this sets, else one. |
 | `image_tokens` | `0` | The part of `input` that was a picture, where the provider reports it apart. It cannot exceed `input`. |
@@ -58,7 +60,7 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `characters` | `0` | Characters billed: the `billableCharacterCount` of Vertex AI's `predict`. `0` means the mock counts the characters it was given. |
 | `search_units` | `0` | The search units a rerank is billed in. `0` means one per 100 documents. |
 | `decision` | – | What a decision model answers, see [Decision models](protocols.md#decision-models-system-one-and-jev): `{"probabilities": {"advantage": 0.8}}`, `{"choice": "no_advantage"}`, `{"noul": 0.2}`, `{"questions": {"route": {…}}}`. |
-| `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. Each protocol fills in its own header names. |
+| `rate_limits` | – | What the provider's rate-limit response headers say, by what they limit rather than by their names: `{"requests": {"remaining": "3", "reset": "7s"}, "tokens": {"limit": 100}}`. A subscription's usage is one of the windows: `{"five_hour": {"utilization": 0.4, "reset": 1735689600}}`, `utilization` the share used (0 to 1) and `reset` the second it resets at; `seven_day` the same. Each protocol fills in its own header names. |
 | `tag` | `""` | Any label the request log keeps with the request. |
 | `job` | – | On a request that names a job (a batch, a video, an asynchronous invocation): `complete`, `fail`, `expire` or `pending`. See [Jobs](protocols.md#jobs-batches-files-video-and-asynchronous-calls). |
 | `polls`, `pending_ms` | `0`, `0`; `1` poll for `pending` with a time alone | How many status requests find the job still in progress, and for how long at least. `pending` with neither holds the job until a later directive gives it another course. |
@@ -84,6 +86,8 @@ An *error* is an HTTP response in the provider's own format, with the provider's
 | `context_too_long` | 400: the prompt exceeds the model's context window. |
 | `unauthorized` | 401, or Bedrock's 403. |
 | `content_filter` | A 200 whose stop reason says the answer was filtered: `refusal` for Anthropic, `content_filter` for OpenAI Chat, an incomplete response for Responses, `content_filtered` for Converse. |
+| `usage_limit` | 429: a subscription's usage limit is used up for its window. Anthropic Messages answers with Claude's `anthropic-ratelimit-unified-*` headers; OpenAI Responses with ChatGPT's 429 for Codex (`usage_limit_reached`). Both send no `retry-after`. Every other protocol answers its plain `rate_limit`. |
+| `usage_not_included` | 429: the subscription does not include the model. OpenAI Responses answers with ChatGPT's 429 for Codex (`usage_not_included`), no `retry-after`; every other protocol, Anthropic Messages included, answers its plain `rate_limit`. |
 
 A *fault* is what happens to the connection or the stream instead.
 
@@ -98,6 +102,10 @@ A *fault* is what happens to the connection or the stream instead.
 
 `fail_times` and `fail_on` apply to both. A request that is outside `fail_on` neither fails
 nor spends one of `fail_times`.
+
+A subscription's limit keeps no count of anything: the test says which window is used up, and
+the mock answers as the plan's backend would. The agents it is meant for are signed in with an
+invented token (never a real account's), so nothing here reaches a provider.
 
 ## The label
 

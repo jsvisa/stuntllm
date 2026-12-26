@@ -224,6 +224,14 @@ keys](directive.md#keys)). Each protocol fills in the values of its own header n
 Images API. Bedrock, Cohere's rerank, DeepSeek and the two Google APIs report no limits in
 headers, so nothing is set for them.
 
+A subscription's usage is reported the same way, and only when the directive set a window's
+value: Anthropic Messages sends `anthropic-ratelimit-unified-5h-utilization`,
+`…-5h-reset`, `…-7d-utilization` and `…-7d-reset`; OpenAI Responses sends Codex's
+`x-codex-primary-*` for the five-hour window and `x-codex-secondary-*` for the seven-day one,
+where a window's `utilization` becomes `used-percent` (a share of 100) and `window-minutes`
+(300 or 10080), and its `reset` becomes `reset-at` unchanged. No status header is ever added
+to a 200; the statuses belong to the `usage_limit` answer.
+
 `blocks` lists the reply's blocks in the order the test chooses. Without it the shorthand keys
 stand for thinking, then text, then the tool calls.
 

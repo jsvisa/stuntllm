@@ -56,7 +56,7 @@ change should change it here first.
 | What counts as the last user turn | Anthropic and Converse: the last `user` message. Chat Completions: the last `user` or `tool` message. Responses: the last user message or function call output. Embeddings: the last input string. | A tool's result is the user's side of the conversation on every protocol; only its role differs. |
 | The directive outside a marker | The same JSON object, or a `key=value` list, under the name `stuntllm`: a path segment `stuntllm=...` in the label prefix, the query parameter `stuntllm=...`, or the header `x-stuntllm`. Path segments and the query merge, the query winning per key. | JSON does not fit a path or a header unencoded, and one name on the three channels is one thing to remember. |
 | Unknown or malformed keys | An error (400 in the provider's format) that names the key and the channel, never ignored. | A typo in a directive should fail the test it was meant to run, not silently answer the default. |
-| `fault` values | Errors are named by kind: `rate_limit`, `server_error`, `overloaded`, `context_too_long`, `content_filter`, `unauthorized`. Faults keep the starting point's names, `slow`, `cut`, `midstream`, `hang`, and add `reset` and `truncate`. `429`, `400`, `500`, `529` and any other 5xx are accepted as spellings. | Kinds keep "the same directive means the same answer on every protocol": `overloaded` is a 529 at Anthropic and a 503 elsewhere. The numeric spellings keep what existing tests write. |
+| `fault` values | Errors are named by kind: `rate_limit`, `server_error`, `overloaded`, `context_too_long`, `content_filter`, `unauthorized`, `usage_limit`, `usage_not_included`. Faults keep the starting point's names, `slow`, `cut`, `midstream`, `hang`, and add `reset` and `truncate`. `429`, `400`, `500`, `529` and any other 5xx are accepted as spellings. | Kinds keep "the same directive means the same answer on every protocol": `overloaded` is a 529 at Anthropic and a 503 elsewhere. The numeric spellings keep what existing tests write. |
 | `content_filter` | Not an HTTP error: a 200 whose stop reason says the answer was filtered, in each provider's own way. | That is what each provider sends. |
 | `slow` without `delay_ms` | Waits 1000 ms. `hang` waits 30000 ms. | A fault named slow that does not wait is a trap. `delay_ms: 0` still asks for no wait. |
 | `cut`, `hang` and `reset` | `cut` sends the first half of a stream or body (at least two events) and then closes the connection, so the client is short of what was declared. `hang` closes it without an answer after `delay_ms`. `reset` resets it before anything is answered. | Three failures a gateway handles differently: an incomplete body, a dropped connection, and a timeout. |
@@ -98,7 +98,7 @@ the rows of phase 1.
 | Bedrock's other families | Titan and Cohere embeddings, Titan Image Generator and Nova Canvas answer through `InvokeModel`, in one body and never as a stream. | One route serves every model, and the model's id says which body. |
 | A filter with nowhere to say it | Where an answer has no stop reason (an image, a sound), a content filter is the provider's own error. Where the answer has neither (embeddings, rerank), it is sent as if nothing was asked. | An error is the closest a provider comes to refusing such an answer. An invented field would be a shape the provider never sends. |
 | Usage beyond token counts | `images`, `image_tokens`, `seconds`, `characters` and `search_units` are in the directive and in the plan. A codec encodes each one it has a field for, and the request log keeps each one that is set. | The same directive means the same on every protocol. A codec with no field for a measure leaves it out rather than inventing one. |
-| Rate-limit headers | A codec lists its provider's headers by what they limit. A directive's `rate_limits` replaces their values, and a protocol that reports none lists none. | The names are the provider's and the meaning is shared, so one key serves every protocol. |
+| Rate-limit headers | A codec lists its provider's headers by what they limit. A directive's `rate_limits` replaces their values, and a protocol that reports none lists none. A subscription's usage headers (`usage_headers`) are added only when the directive set a window's value. | The names are the provider's and the meaning is shared, so one key serves every protocol. Nothing is invented on a provider's wire that the test did not ask for. |
 | Files in a request | An inline file is replaced by its type and its size wherever it sits: a `data:` URL, or base64 or a byte array under a key that holds a file. A form keeps its fields, and its files by type and size. | The log never records a file's bytes, and a prompt that carries a picture counts the same whatever the picture holds. |
 | Samples of a length the model decides | A sample writes such a list as `["<any length>"]`. A stop reason in camel case is checked exactly, as one in snake case already was. | A vector's length is the model's, so a sample of it documents a shape and not a length. `finishReason` is the one string a client branches on. |
 | The SDK fixtures and credentials | The Google SDK is given an API key. For Vertex AI it is used in express mode, with a variable set that stops it looking for a client certificate on the machine, and a test records that no lookup happens. | The tests have no credential and must not look for one. Given no key, the SDK searches the environment and then the machine. |
@@ -601,7 +601,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | What a target's program writes | A short file of its cases; the runner makes the run of it, and passes a case only when the mock's log holds a request with the case's tag. The programs run against a mock the runner starts, not the image. | One writer of the run format, and a client that answered from somewhere else does not pass. |
 | Keeping a client on the mock | `sandbox-exec` on macOS, a network and a mount namespace on Linux (`tools/confine.sh`), the way out and the configuration directories tried before any client starts. Both keep the real client configuration directories and credential files from being read or written; on Linux only those that exist, and the client cannot use sudo there. LangChain and LiteLLM stay under the suite's socket guard. | A client may hold a developer's login, and one variable it does not read is enough for a request to leave. |
 | Versions of the new targets | One each, the lockfile's. | A matrix of versions is LiteLLM's alone until someone asks. |
-| The agents | Claude Code with `--bare`, and Codex CLI with its own sandbox off inside the runner's, each with a fresh configuration directory and a placeholder key. | The runner's sandbox is around the whole process. |
+| The agents | Claude Code with `--bare`, and Codex CLI with its own sandbox off inside the runner's, each with a fresh configuration directory and a placeholder key. Their subscription cases sign in with an invented token instead: Claude Code with `CLAUDE_CODE_OAUTH_TOKEN` and no `--bare`, Codex with a `chatgpt` `auth.json` of invented values. | The runner's sandbox is around the whole process. A sign-in that was never issued can reach no one but the mock, and Claude.ai's terms do not allow a third party to log in with an account (https://code.claude.com/docs/en/legal-and-compliance.md). |
 | `client_metadata` on Responses | Taken, though OpenAI's OpenAPI file does not name it. | Codex CLI sends it, and the strict spec refused Codex. |
 | The Gemini request schema, again | Applied, in two trees, the Gemini API's and Vertex AI's, corrected against the protos and the Gemini API's reference. `contents` is a list or one `Content` object, never a string; every list takes a lone element, and an enum takes its name in any case or its number, as Google's REST examples and proto3 JSON write them. What a tool or a media setting is configured with takes any value. This overrides the earlier row. | The tests that had to change sent `contents` as a string, which neither reference defines. The lone elements and lower-case names come from `rest/system_instruction.sh` and `rest/function_calling.sh` in https://github.com/google-gemini/api-examples; for Vertex AI no example was found. |
 | InvokeModel's schema | Every Messages field and the SDK's beta body fields, whether or not Bedrock's table lists them, since no refusal of one is verified; `anthropic_version` required. `model` and `stream` are refused: the model is in the path, a stream is asked for by the route, and the SDK takes both out before it sends. A signature is asked for before the body is read. | Tests and samples that left the version out were changed: Bedrock requires it. |
@@ -613,6 +613,16 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | A model list's check | `--model` is the model retrieved. There is no documented sample to note a difference from. The Anthropic probes hold a model to the SDK's `ModelInfo`, `lifecycle` with it, so a server that leaves that out fails. | The package has no sample of a model list. |
 | OpenResponses' suite | Named in the probes and in `docs/check.md`; not run, and no case-by-case list of where the two differ. | It was not tried. |
 | The new request schemas and the sweep | `tools/spec_sweep.py` was not extended to Embeddings or InvokeModel's body. | The task asked that they be checked at the wire; what LiteLLM sends them is checked by its suite alone. |
+
+## Decisions taken in phase 7
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What Tier 1 covers | Two error kinds, `usage_limit` (a plan's window is used up) and `usage_not_included` (the plan has no such model), the `window` and `plan` keys, and the two subscription windows `five_hour` and `seven_day` in `rate_limits`. Nothing is counted: the test says which window is used up. | The agents' subscription UX is what a gateway's tests need to drive; a usage counter is a stateful simulator and stays out until someone asks. |
+| Who answers in its own way | Anthropic Messages answers `usage_limit`; OpenAI Responses answers both kinds. A codec declares this in `answers`, and `build_plan` answers any other kind as the protocol's plain `rate_limit`, so no codec is asked for a kind its tables do not hold. | The plan is built once, in `core`; a codec that cannot say a subscription's limit would otherwise have to invent a shape its provider never sends. |
+| The 429s | Anthropic Messages sends its plain `rate_limit_error` body with Claude's `anthropic-ratelimit-unified-*` status headers; OpenAI Responses sends ChatGPT's 429 for Codex, whose body names `usage_limit_reached` or `usage_not_included`, the `plan_type` and, for a limit, `limit_window_minutes` and `resets_at` — a number of seconds since the epoch, never a date in text, which makes Codex give up on the whole error. Neither sends `retry-after`, because waiting a second is not what clears a plan's limit. | Taken from Codex's source and from local probes of both agents (see [Fidelity](fidelity.md)); the mock's message texts are placeholders. |
+| Headers on a 200 | The usage headers are sent on an answer too, but only when the directive set a window's value; a status header is never sent on a 200. | Nothing is invented on a provider's wire that the test did not ask for. |
+| What is left out | A usage counter, Anthropic's rate-limit tiers, `x-codex-limit-name`, `x-codex-promo-message`, `x-codex-rate-limit-reached-type` and the `x-codex-credits-*` headers, and Claude Max's account-level variants. | Each needs a stateful model or a wire shape no probe of the agents reached; a later phase takes them when a test asks. |
 
 ## Protocols
 
@@ -647,6 +657,9 @@ create, poll, download).
   several content blocks.
 - Each provider's own error formats and status codes: 429 with `retry-after`, 5xx,
   overloaded, content filter, context too long.
+- A subscription's usage limit and a plan without the model: `usage_limit` and
+  `usage_not_included`, answered in the two formats the agents read (Anthropic Messages'
+  `anthropic-ratelimit-unified-*`, ChatGPT's 429 for Codex), a plain 429 everywhere else.
 - Rate-limit response headers.
 - Faults: slow first byte, stream cut midway, a hang with no answer, a connection reset.
 - Binary outputs (image, audio, video) answered with small fixed sample files.
@@ -802,7 +815,9 @@ Every codec implements the same interface:
   channels found in the body);
 - `encode(plan)`: the non-streaming response;
 - `stream(plan)`: an async iterator of encoded events;
-- `error(kind)`: the protocol's own body, status and headers for an error kind.
+- `error(kind)`: the protocol's own body, status and headers for an error kind;
+- `limit_error(plan)`: the protocol's own answer for a subscription limit, asked only for the
+  kinds its `answers` names.
 
 Phase 1 added two methods to the last three, because a stream needs more than its events:
 
@@ -836,6 +851,16 @@ when its vendor differs:
 - two class flags: `credential`, a route that takes a credential and not a model, which a
   declared provider does not gate; and `hides_body`, a body that carries credentials, which
   the log keeps by size and type.
+
+A subscription's limit added a method and two class tables, each with a default so a codec
+opts in only when its provider has the wire for it:
+
+- `limit_error(plan)`: the protocol's own status, headers and body for a subscription limit
+  (`plan.error` is in `answers`). Only such a codec is asked;
+- `answers`: the subscription limits this protocol has a way to say in its own format. A plan
+  that carries any other is answered as `rate_limit`, before it reaches the codec;
+- `usage_headers`: the provider's subscription-usage response headers, each as `(header name,
+  window, value)`. One is sent only when the test set its value in `rate_limits`.
 
 ### Rules that keep it maintainable
 
@@ -953,7 +978,10 @@ described above in full.
    generated coverage table, more targets, `stuntllm check`, and fidelity from the vendors'
    machine-readable specs and from samples kept outside the repository. Built; see above.
 
-All six are built. The decisions taken while building each are recorded above.
+7. Subscription limits: a plan's usage limit answered the way the agents read it, nothing
+   counted. Built; see above.
+
+All seven are built. The decisions taken while building each are recorded above.
 
 ## Starting point
 
