@@ -204,6 +204,9 @@ def test_a_request_that_asks_for_an_error_is_errored() -> None:
     line = answer_request("req-1", request("req-1", fault="teapot")["params"])
     assert line["result"]["error"]["type"] == "invalid_request_error"
     assert "fault" in line["result"]["error"]["message"]
+    # A batch line has no subscription to name a limit with: Anthropic's plain rate limit.
+    line = answer_request("req-1", request("req-1", fault="usage_limit")["params"])
+    assert line["result"]["error"]["type"] == "rate_limit_error"
 
 
 # --- a batch ---

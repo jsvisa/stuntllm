@@ -120,6 +120,13 @@ def test_rate_limit(openai_client: OpenAI) -> None:
     assert (caught.value.status_code, caught.value.code) == (429, "rate_limit_exceeded")
 
 
+def test_a_subscription_limit_is_a_rate_limit_to_the_sdk(openai_client: OpenAI) -> None:
+    with pytest.raises(openai.RateLimitError) as caught:
+        openai_client.responses.create(model=MODEL, input=ask(fault="usage_limit"))
+    assert caught.value.status_code == 429
+    assert caught.value.body["type"] == "usage_limit_reached"
+
+
 def test_overloaded(openai_client: OpenAI) -> None:
     with pytest.raises(openai.APIStatusError) as caught:
         openai_client.responses.create(model=MODEL, input=ask(fault="529"))

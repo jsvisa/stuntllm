@@ -24,6 +24,8 @@ class AnthropicMessagesCodec(Codec):
 
     name: ClassVar[str] = "anthropic_messages"
     rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = message.RATE_LIMIT_NAMES
+    answers: ClassVar[frozenset[ErrorKind]] = frozenset({ErrorKind.USAGE_LIMIT})
+    usage_headers: ClassVar[tuple[RateLimitHeader, ...]] = message.USAGE_HEADERS
 
     def routes(self) -> tuple[Route, ...]:
         return (Route("POST", MESSAGES, "messages"), Route("POST", COUNT_TOKENS, "count_tokens"))
@@ -83,6 +85,26 @@ class AnthropicMessagesCodec(Codec):
             headers,
             status if status is not None else default_status,
         )
+
+    def limit_error(self, plan: ResponsePlan) -> Response:
+        headers = [
+            *self._headers(token_hex()),
+            ("anthropic-ratelimit-unified-status", "rejected"),
+            ("anthropic-ratelimit-unified-representative-claim", self._claim(plan)),
+            ("anthropic-ratelimit-unified-5h-status", self._window_status(plan, "five_hour")),
+            ("anthropic-ratelimit-unified-7d-status", self._window_status(plan, "seven_day")),
+        ]
+        return json_response(message.error_body(ErrorKind.USAGE_LIMIT), headers, 429)
+
+    def _claim(self, plan: ResponsePlan) -> str:
+        return plan.directive.window or "five_hour"
+
+    def _window_status(self, plan: ResponsePlan, window: str) -> str:
+        """A window is rejected when the claim names it or the test used all of it."""
+        if window == self._claim(plan):
+            return "rejected"
+        used = getattr(plan.rate_limits, window)
+        return "rejected" if used is not None and used.utilization == 1 else "allowed"
 
     def not_found(self, message: str) -> Response:
         return answers.missing(message, request_id=token_hex())

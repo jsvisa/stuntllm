@@ -37,6 +37,7 @@ ERRORS: dict[ErrorKind, tuple[int, str]] = {
     ErrorKind.RATE_LIMIT: (429, "rate_limit_error"),
     ErrorKind.SERVER_ERROR: (500, "api_error"),
     ErrorKind.OVERLOADED: (529, "overloaded_error"),
+    ErrorKind.USAGE_LIMIT: (429, "rate_limit_error"),
 }
 """`(status, type)` of each error kind, as Anthropic reports it."""
 
@@ -50,6 +51,10 @@ ERROR_MESSAGES: dict[ErrorKind, str] = {
     ),
     ErrorKind.SERVER_ERROR: "Internal server error",
     ErrorKind.OVERLOADED: "Overloaded",
+    ErrorKind.USAGE_LIMIT: (
+        "This request would exceed your plan's usage limit. You can upgrade your plan or wait "
+        "for the limit to reset."
+    ),
 }
 """What each error says when the server gives no more precise text."""
 
@@ -80,6 +85,14 @@ RATE_LIMIT_VALUES = (
 RATE_LIMIT_HEADERS: tuple[tuple[str, str], ...] = tuple(
     (name, value) for (name, _, _), value in zip(RATE_LIMIT_NAMES, RATE_LIMIT_VALUES, strict=True)
 )
+
+USAGE_HEADERS: tuple[RateLimitHeader, ...] = (
+    ("anthropic-ratelimit-unified-5h-utilization", "five_hour", "utilization"),
+    ("anthropic-ratelimit-unified-5h-reset", "five_hour", "reset"),
+    ("anthropic-ratelimit-unified-7d-utilization", "seven_day", "utilization"),
+    ("anthropic-ratelimit-unified-7d-reset", "seven_day", "reset"),
+)
+"""Anthropic's subscription-usage response headers, sent when a test sets a window's values."""
 
 
 def error_body(kind: ErrorKind, message: str | None = None) -> dict[str, Any]:
