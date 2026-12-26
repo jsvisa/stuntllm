@@ -736,9 +736,20 @@ class Stuntllm:
                 account=account,
             )
         plan = build_plan(
-            directive, description, channel=resolved.channel, failure=failure, usage=usage
+            directive,
+            description,
+            channel=resolved.channel,
+            failure=failure,
+            usage=usage,
+            answers=codec.answers,
         )
-        status = await answer(plan, codec, connection, limit_headers=codec.rate_limit_headers)
+        status = await answer(
+            plan,
+            codec,
+            connection,
+            limit_headers=codec.rate_limit_headers,
+            usage_headers=codec.usage_headers,
+        )
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
         if 200 <= status < 300 and plan.error is None and not codec.hides_body:
             outcome.answer = answer_of(plan)

@@ -2,7 +2,9 @@
 //
 // CODEX_HOME is a fresh directory under the runner's throwaway HOME, holding only the
 // configuration written here, and the runner lets this process reach the mock and nothing else.
-// Codex's own sandbox is turned off: the runner's is around the whole process already.
+// Codex's own sandbox is turned off: the runner's is around the whole process already. The
+// subscription cases sign in instead: a written auth.json with invented tokens, and a config
+// that asks for OpenAI auth.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -29,10 +31,54 @@ request_max_retries = 0
 stream_max_retries = 0
 `;
 
-async function session(prompt: string) {
+const SIGNED_IN_CONFIG = `model = "gpt-5-codex"
+model_provider = "stuntllm"
+web_search = "disabled"
+
+[analytics]
+enabled = false
+
+[model_providers.stuntllm]
+name = "stuntllm"
+base_url = "${url}/v1"
+requires_openai_auth = true
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+`;
+
+/** The sign-in ChatGPT's plan gives Codex, built from invented values: nothing here was issued
+ * by anyone, and the token is left unsigned on purpose. */
+function auth(): string {
+  const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    email: "stuntllm@example.invalid",
+    exp: now + 365 * 86400,
+    "https://api.openai.com/auth": {
+      chatgpt_plan_type: "plus",
+      chatgpt_user_id: "user-stuntllm",
+      chatgpt_account_id: "acc-stuntllm",
+    },
+  };
+  return JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: `${b64({ alg: "none" })}.${b64(claims)}.stuntllm`,
+      access_token: "stuntllm-placeholder-access-token",
+      refresh_token: "stuntllm-placeholder-refresh-token",
+      account_id: "acc-stuntllm",
+    },
+    last_refresh: new Date().toISOString(),
+  });
+}
+
+async function session(prompt: string, { signedIn = false } = {}) {
   const home = join(process.env.HOME!, "codex-home");
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, "config.toml"), CONFIG);
+  writeFileSync(join(home, "config.toml"), signedIn ? SIGNED_IN_CONFIG : CONFIG);
+  if (signedIn) writeFileSync(join(home, "auth.json"), auth());
   const dir = workdir();
   const answer = await spawn(
     CODEX,
@@ -43,7 +89,14 @@ async function session(prompt: string) {
       "--dangerously-bypass-approvals-and-sandbox",
       prompt,
     ],
-    { CODEX_HOME: home, STUNTLLM_KEY: key, SHELL: "/bin/bash" },
+    signedIn
+      ? {
+          CODEX_HOME: home,
+          SHELL: "/bin/bash",
+          CODEX_REFRESH_TOKEN_URL_OVERRIDE: `${url}/oauth/token`,
+          CODEX_REVOKE_TOKEN_URL_OVERRIDE: `${url}/oauth/revoke`,
+        }
+      : { CODEX_HOME: home, STUNTLLM_KEY: key, SHELL: "/bin/bash" },
     dir,
   );
   console.log(answer.stdout.slice(-2000), answer.stderr.slice(-2000));
@@ -97,6 +150,21 @@ await run("@openai/codex", {
       const failed = events.find((event) => event.type === "turn.failed");
       assert(failed, "no turn.failed event");
       assert.match(failed.error.message, /429|rate.?limit|too many requests/i);
+    },
+    async usage_limit(prompt) {
+      const { events, status } = await session(prompt, { signedIn: true });
+      assert.notEqual(status, 0);
+      const failed = events.find((event) => event.type === "turn.failed");
+      assert(failed, "no turn.failed event");
+      assert.match(failed.error.message, /usage limit/i);
+      assert.match(failed.error.message, /try again at/);
+    },
+    async usage_not_included(prompt) {
+      const { events, status } = await session(prompt, { signedIn: true });
+      assert.notEqual(status, 0);
+      const failed = events.find((event) => event.type === "turn.failed");
+      assert(failed, "no turn.failed event");
+      assert.match(failed.error.message, /upgrade to Plus/i);
     },
   },
 });

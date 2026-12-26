@@ -199,6 +199,8 @@ ERROR_STATUS: dict[ErrorKind, int] = {
     ErrorKind.SERVER_ERROR: 500,
     ErrorKind.OVERLOADED: 503,
     ErrorKind.CONTENT_FILTER: 200,
+    ErrorKind.USAGE_LIMIT: 429,
+    ErrorKind.USAGE_NOT_INCLUDED: 429,
 }
 """The status an error kind usually has; a codec overrides where its provider differs."""
 
@@ -253,6 +255,14 @@ class Codec:
     rate_limit_headers: ClassVar[tuple[RateLimitHeader, ...]] = ()
     """The provider's rate-limit response headers, each with what it limits. A test's
     `rate_limits` replaces the values of these; a protocol that reports none lists none."""
+
+    answers: ClassVar[frozenset[ErrorKind]] = frozenset()
+    """The subscription limits this protocol has a way to say in its own format. A plan that
+    carries any other is answered as `rate_limit`, before it reaches the codec."""
+
+    usage_headers: ClassVar[tuple[RateLimitHeader, ...]] = ()
+    """The provider's subscription-usage response headers, each as `(header name, window,
+    value)`. One is sent only when the test set its value in `rate_limits`."""
 
     defaults: Mapping[str, object] | None = None
     """The keys a request gets wherever its own directive lacks one, as `parse_defaults` read
@@ -316,6 +326,11 @@ class Codec:
         retry_after: int | None = None,
     ) -> Response:
         """The protocol's status, headers and body for an error kind."""
+        raise NotImplementedError
+
+    def limit_error(self, plan: ResponsePlan) -> Response:
+        """The protocol's status, headers and body for a subscription limit the codec answers
+        (`plan.error` is in `answers`). Only such a codec is asked."""
         raise NotImplementedError
 
     def refuses(

@@ -245,3 +245,22 @@ The Realtime usage rule is the mock's own: the input is counted as text tokens, 
 `cache_read` as `cached_tokens`; the output counts as audio tokens only when the answer said
 something in audio, so a response of function calls alone in an audio session, and a filtered
 response, count their output as text tokens.
+
+### Subscription limits
+
+Verified on the lockfile's agents (Claude Code 2.1.357, Codex 0.180.0), by the targets and by
+local probes: Claude Code picks its usage-limit message by the
+`anthropic-ratelimit-unified-representative-claim` header alone (`five_hour` the 5-hour
+message, `seven_day` the weekly one); Codex by the body's `error.type` and `plan_type`, with
+`resets_at` a number of seconds since the epoch. The `usage_limit_reached` body, the
+`plan_type` strings and the `x-codex-*` headers were written from Codex's source, not from a
+recorded response
+([api_bridge.rs](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/api_bridge.rs),
+[rate_limits.rs](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/rate_limits.rs)).
+
+Not verified against a real backend: the exact text of Anthropic's usage-limit 429 body; the
+top-level `anthropic-ratelimit-unified-status` a real 429 carries; which window
+`x-codex-primary-*` and `-secondary-*` stand for (the mock reads primary as the five-hour and
+secondary as the seven-day); the `*-reset` (epoch seconds) and `*-utilization` (a share of 1)
+formats, known from community captures only; and the backends' own message texts, of which the
+mock's are placeholders.

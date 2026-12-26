@@ -30,6 +30,8 @@ from stuntllm.core.faults import (
         ("400", Failure(kind=ErrorKind.INVALID_REQUEST, status=400)),
         ("content_filter", Failure(kind=ErrorKind.CONTENT_FILTER)),
         ("context_too_long", Failure(kind=ErrorKind.CONTEXT_TOO_LONG)),
+        ("usage_limit", Failure(kind=ErrorKind.USAGE_LIMIT)),
+        ("usage_not_included", Failure(kind=ErrorKind.USAGE_NOT_INCLUDED)),
     ],
 )
 def test_parse_failure_accepts_kinds_and_statuses(value: object, expected: Failure | None) -> None:

@@ -2,7 +2,9 @@
 //
 // `--bare` reads no settings, no memory and no keychain, and authenticates with the key in the
 // environment alone. The configuration directory is a fresh one under the runner's throwaway
-// HOME, and the runner lets this process reach the mock and nothing else.
+// HOME, and the runner lets this process reach the mock and nothing else. The subscription
+// cases sign in instead: an invented OAuth token in the environment, no `--bare`, and the
+// runner's sandbox still closes the keychain.
 
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -13,21 +15,25 @@ import { TEXT, USAGE, assert, key, run, url } from "../lib/cases.ts";
 const CLAUDE = resolve("node_modules/.bin/claude");
 const GROUP = "anthropic_messages";
 
-async function session(prompt: string) {
+// An invented OAuth token: no server issued it, and the mock looks at none.
+const OAT = "sk-ant-oat01-stuntllm-placeholder-000000000000";
+
+async function session(prompt: string, { signedIn = false } = {}) {
   const config = join(process.env.HOME!, "claude-config");
   mkdirSync(config, { recursive: true });
   const dir = workdir();
   const answer = await spawn(
     CLAUDE,
     [
-      "--bare",
+      ...(signedIn ? [] : ["--bare"]),
       ...["--print", prompt, "--output-format", "json"],
       ...["--model", "claude-sonnet-4-5", "--allowedTools", "Bash"],
     ],
     {
       CLAUDE_CONFIG_DIR: config,
       ANTHROPIC_BASE_URL: url,
-      ANTHROPIC_API_KEY: key,
+      ANTHROPIC_API_KEY: signedIn ? undefined : key,
+      CLAUDE_CODE_OAUTH_TOKEN: signedIn ? OAT : undefined,
       CLAUDE_CODE_MAX_RETRIES: "0",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       DISABLE_AUTOUPDATER: "1",
@@ -75,6 +81,18 @@ await run("@anthropic-ai/claude-code", {
       assert.notEqual(status, 0);
       assert.equal(result.is_error, true);
       assert.match(result.result, /429|rate limit/i);
+    },
+    async usage_limit(prompt) {
+      const { result, status } = await session(prompt, { signedIn: true });
+      assert.notEqual(status, 0);
+      assert.equal(result.is_error, true);
+      assert.match(result.result, /5-hour limit/i);
+    },
+    async weekly_limit(prompt) {
+      const { result, status } = await session(prompt, { signedIn: true });
+      assert.notEqual(status, 0);
+      assert.equal(result.is_error, true);
+      assert.match(result.result, /weekly limit/i);
     },
   },
 });

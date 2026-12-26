@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from stuntllm.core.directives import Channel, resolve_directive
-from stuntllm.core.faults import ErrorKind, Fault, FaultKind
+from stuntllm.core.faults import SUBSCRIPTION_LIMITS, ErrorKind, Fault, FaultKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan, StopReason, build_plan
 from stuntllm.protocols.base import ERROR_STATUS, IncomingRequest, RefusedError
 from stuntllm.protocols.openai_compat.errors import ERROR_MESSAGES
@@ -997,8 +997,12 @@ def test_an_error_event_names_the_kind_as_the_sdk_names_errors() -> None:
         assert type_ in ("invalid_request_error", "server_error")
         seen.append(problems_of(event))
     assert seen == [[] for _ in REALTIME_ERRORS]
-    # A content filter is not an error: it is an answer that says nothing.
-    assert set(REALTIME_ERRORS) == set(ErrorKind) - {ErrorKind.CONTENT_FILTER}
+    # A content filter is not an error: it is an answer that says nothing. A subscription's
+    # limit is answered as the plain rate limit here, by `build_plan`.
+    assert set(REALTIME_ERRORS) == set(ErrorKind) - {
+        ErrorKind.CONTENT_FILTER,
+        *SUBSCRIPTION_LIMITS,
+    }
 
 
 def test_an_error_event_may_say_what_went_wrong_and_what_status_it_has() -> None:

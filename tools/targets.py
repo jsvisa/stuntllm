@@ -76,13 +76,13 @@ PROGRAMS = {
         "claude-code",
         "Claude Code, headless, running a scripted session",
         NODE,
-        cases("anthropic_messages"),
+        cases("anthropic_messages", names=(*FIVE, "usage_limit", "weekly_limit")),
     ),
     "codex": Program(
         "codex",
         "Codex CLI, headless, running a scripted session",
         NODE,
-        cases("openai_responses"),
+        cases("openai_responses", names=(*FIVE, "usage_limit", "usage_not_included")),
     ),
 }
 

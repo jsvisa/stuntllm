@@ -41,6 +41,7 @@ class FakeConnection:
 class FakeEncoder:
     def __init__(self) -> None:
         self.errors: list[tuple[ErrorKind, str | None, int | None, int | None]] = []
+        self.limits: list[ResponsePlan] = []
 
     def encode(self, plan: ResponsePlan) -> Response:
         return Response(status=201, headers=(("content-type", "application/json"),), body=BODY)
@@ -65,6 +66,11 @@ class FakeEncoder:
     ) -> Response:
         self.errors.append((kind, message, status, retry_after))
         return Response(status=status or 418, body=kind.value.encode())
+
+    def limit_error(self, plan: ResponsePlan) -> Response:
+        """The subscription limit's own answer, as a native codec would make it."""
+        self.limits.append(plan)
+        return Response(status=429, body=b"LIMIT")
 
 
 def send(
@@ -234,3 +240,20 @@ def test_retry_after_reaches_only_a_rate_limit_answer() -> None:
     encoder = FakeEncoder()
     asyncio.run(answer(plan, encoder, FakeConnection()))
     assert encoder.errors == [(ErrorKind.RATE_LIMIT, None, 429, 7)]
+
+
+def test_a_subscription_limit_is_answered_by_limit_error_alone() -> None:
+    """The codec names the window that is used up; nothing calls `error` for it."""
+    plan = build_plan(
+        parse_directive({"fault": "usage_limit"}),
+        RequestDescription(protocol="test"),
+        answers={ErrorKind.USAGE_LIMIT},
+    )
+    connection, encoder = FakeConnection(), FakeEncoder()
+    status = asyncio.run(answer(plan, encoder, connection))
+    assert status == 429
+    assert encoder.errors == []
+    assert [plan.error for plan in encoder.limits] == [ErrorKind.USAGE_LIMIT]
+    assert connection.names == ["start", "write", "finish"]
+    written = b"".join(data for name, data in connection.calls if name == "write")
+    assert written == b"LIMIT"
