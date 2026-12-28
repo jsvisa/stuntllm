@@ -74,6 +74,11 @@ read them back on later turns. The cache is kept per label (and per API key with
 [`partition_by_credential`](configuration.md#partitioning-by-credential)), and a request that gets an error
 is not cached.
 
+In Anthropic's Messages format, a message's `content` counts the same as a string and as a list of
+one text block. The `content` of a `tool_result` does not: the two shapes are two prompts, so a
+client or gateway that changes the shape of an earlier result between turns gets no cache read past
+it. [Not checked](fidelity.md#what-is-verified-and-what-is-not) against Anthropic's own API.
+
 ## Faults
 
 An *error* is an HTTP response in the provider's own format, with the provider's own status.

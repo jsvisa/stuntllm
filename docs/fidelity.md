@@ -145,6 +145,10 @@ were written, so these are the shapes to check first against a recorded response
   `input_tokens_details.cache_write_tokens` in Responses.
 - The thinking signature: it is the mock's own and starts with `stuntllm1.`.
 - Anthropic's `usage.iterations`, and its `message_start` usage starting at one output token.
+- How Anthropic's prompt cache compares a `tool_result` whose `content` is a string with one whose
+  `content` is a list of the same single text block. The mock keeps them apart: an
+  Anthropic-compatible backend was seen to miss its cache on the change. Anthropic's documentation
+  calls the two shapes equivalent for a message's `content` and says nothing of a `tool_result`'s.
 - Bedrock InvokeModel's stream: one Messages event per `chunk`, its JSON in `bytes`.
 - Bedrock's in-stream exceptions, which the event stream names by their member
   (`serviceUnavailableException`), and the header `x-amzn-bedrock-content-type` of a stream.

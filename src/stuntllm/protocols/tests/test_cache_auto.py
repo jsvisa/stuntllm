@@ -146,6 +146,58 @@ def test_an_anthropic_breakpoint_is_written_then_read(http: httpx.Client) -> Non
     assert third["output_tokens"] == 20
 
 
+def tool_loop_body(user: Any, result: Any, *later: dict[str, Any]) -> dict[str, Any]:
+    """A tool loop: the user's text and one tool result, each in the shape the test gives it."""
+    call = {"type": "tool_use", "id": "toolu_1", "name": "ls", "input": {}}
+    answer = {"type": "tool_result", "tool_use_id": "toolu_1", "content": result}
+    return {
+        "model": "m",
+        "max_tokens": 16,
+        "tools": [{"name": "ls", "input_schema": {"type": "object"}}],
+        "messages": [
+            {"role": "user", "content": user},
+            {"role": "assistant", "content": [call]},
+            {"role": "user", "content": [answer if later else {**answer, **BREAKPOINT}]},
+            *later,
+        ],
+    }
+
+
+def test_a_tool_result_that_changes_shape_is_not_read_back(http: httpx.Client) -> None:
+    """A string and a list of one text block are one content in a message, two in a tool result.
+
+    A client or a gateway that sends a result as a list while it is marked, and as a string on
+    the next turn, breaks its own prefix there.
+    """
+    as_list = [{"type": "text", "text": "file1"}]
+    user_list = [{"type": "text", "text": LONG}]
+    later = (
+        {"role": "assistant", "content": "One file."},
+        {"role": "user", "content": [{"type": "text", "text": "Thanks.", **BREAKPOINT}]},
+    )
+
+    headers = {"x-stuntllm": "cache=auto"}
+
+    def read_by_next_turn(first: dict[str, Any], second: dict[str, Any]) -> tuple[int, int]:
+        http.post("/stuntllm/reset")
+        wrote = http.post("/v1/messages", json=first, headers=headers).json()["usage"]
+        read = http.post("/v1/messages", json=second, headers=headers).json()["usage"]
+        return wrote["cache_creation_input_tokens"], read["cache_read_input_tokens"]
+
+    for shape in ("file1", as_list):
+        wrote, read = read_by_next_turn(
+            tool_loop_body(LONG, shape), tool_loop_body(user_list, shape, *later)
+        )
+        assert read == wrote > 2000, "the user's text has changed shape, the result has not"
+
+    for before, after in ((as_list, "file1"), ("file1", as_list)):
+        wrote, read = read_by_next_turn(
+            tool_loop_body(LONG, before), tool_loop_body(LONG, after, *later)
+        )
+        assert wrote > 2000
+        assert read == 0
+
+
 def test_an_openai_prefix_is_read_by_the_next_request(http: httpx.Client) -> None:
     def body(turn: str) -> dict[str, Any]:
         return {
