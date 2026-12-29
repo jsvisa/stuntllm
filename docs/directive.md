@@ -160,8 +160,10 @@ With `stop` this is an answer cut in the middle of a tool call:
 {"stop": "max_tokens", "tool_calls": [{"name": "get_weather", "arguments": "{\"city\": \"Par"}]}
 ```
 
-Where the wire carries the arguments as text, any string goes through, whole or split into the
-fragments of a stream as an `input` is:
+Where the wire carries the arguments as text, the string need not be JSON, and goes through
+whole or split into the fragments of a stream as an `input` is. It has to be text UTF-8 can
+carry: a lone surrogate (`\ud800`) in `arguments`, `id` or `error_message` is a 400 that names
+the key.
 
 | Protocol | `arguments` | `id` |
 | --- | --- | --- |
@@ -175,8 +177,9 @@ fragments of a stream as an `input` is:
 Where the wire holds an object, a string that is a JSON object is sent as that object. Anything
 else is a 400 in the provider's format that names the key (`tool_calls.0.arguments`) and the
 reason; in a message batch the line is errored. So is an object that would not survive as
-written: a key written twice, `NaN`, or a number with more digits than a float holds. An answer
-that sends no call (an error, `content_filter`, a count of tokens) does not read the string.
+written (a key written twice, `NaN`, or a number with more digits than a float holds), or that
+nests more than 100 objects and arrays deep. An answer that sends no call (an error,
+`content_filter`, `hang`, `reset`, a count of tokens) does not read the string.
 
 Some clients parse the arguments themselves. The `anthropic` SDK's `messages.stream()` helper
 raises `ValueError` on a string that is not the start of a JSON value, and gives `{}` for one

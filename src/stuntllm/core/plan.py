@@ -105,11 +105,16 @@ class ToolCallBlock(BaseModel):
         return f"{prefix}{self.id}" if self.call_id is None else self.call_id
 
 
+ARGUMENTS_DEPTH = 100
+"""How deeply the objects and arrays of a call's `arguments` may nest when they are sent as an
+object. No tool's input comes near it, and the encoders have to nest it further still."""
+
+
 def object_of_arguments(text: str) -> dict[str, Any]:
     """The JSON object `text` is, or a `ValueError` that says why it cannot be sent as one.
 
     What parsing would change without a word is refused too: a key written twice, and a number
-    a float cannot hold as written.
+    a float cannot hold as written. So is one that nests deeper than `ARGUMENTS_DEPTH`.
     """
 
     def pairs(found: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -120,19 +125,45 @@ def object_of_arguments(text: str) -> dict[str, Any]:
 
     def number(written: str) -> float:
         value = float(written)
-        if not math.isfinite(value) or Decimal(repr(value)) != Decimal(written):
+        try:
+            kept = math.isfinite(value) and Decimal(repr(value)) == Decimal(written)
+        except ArithmeticError:
+            # An exponent `Decimal` itself cannot hold.
+            kept = False
+        if not kept:
             raise ValueError(f"the number {written} cannot be sent as written")
         return value
 
     def constant(written: str) -> float:
         raise ValueError(f"{written} is not JSON")
 
-    value = json.loads(text, object_pairs_hook=pairs, parse_float=number, parse_constant=constant)
+    too_deep = f"it nests deeper than {ARGUMENTS_DEPTH} levels"
+    try:
+        value = json.loads(
+            text, object_pairs_hook=pairs, parse_float=number, parse_constant=constant
+        )
+    except RecursionError:
+        raise ValueError(too_deep) from None
     if not isinstance(value, dict):
         raise ValueError("it is JSON, but not an object")
+    if _deeper_than(value, ARGUMENTS_DEPTH):
+        raise ValueError(too_deep)
     # A lone surrogate has no UTF-8 form.
     json.dumps(value, ensure_ascii=False).encode()
     return value
+
+
+def _deeper_than(value: object, limit: int) -> bool:
+    """Whether `value` has more than `limit` objects and arrays one inside another."""
+    found = [(value, 1)]
+    while found:
+        item, depth = found.pop()
+        if not isinstance(item, (dict, list)):
+            continue
+        if depth > limit:
+            return True
+        found.extend((one, depth + 1) for one in (item.values() if type(item) is dict else item))
+    return False
 
 
 def arguments_problem(directive: Directive) -> str | None:

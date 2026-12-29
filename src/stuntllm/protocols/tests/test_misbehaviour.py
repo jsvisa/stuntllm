@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -509,3 +510,125 @@ def test_the_defaults_table_sets_them() -> None:
     (call,) = answer.choices[0].message.tool_calls
     assert (call.id, call.function.arguments) == ("d", BROKEN)
     assert raised.value.body["message"] == WORDS
+
+
+UNREADABLE = [
+    '{"a":1e-99999999999999999999}',
+    '{"a":' + "[" * 990 + "]" * 990 + "}",
+    '{"a":' * 100_000 + "1" + "}" * 100_000,
+    '{"a":' * 101 + "1" + "}" * 101,
+]
+"""Strings whose parsing fails in ways of its own, or nests deeper than an answer can."""
+
+
+@pytest.mark.parametrize("arguments", UNREADABLE, ids=["exponent", "deep", "deeper", "over"])
+def test_what_cannot_be_parsed_is_the_same_400(http: httpx.Client, arguments: str) -> None:
+    content = calls({"name": "f", "arguments": arguments})
+    body = {"model": "claude-test", "max_tokens": 9, "messages": ask(content)}
+    answer = http.post("/v1/messages", json=body)
+    assert answer.status_code == 400
+    assert "tool_calls.0.arguments: " in answer.json()["error"]["message"]
+
+
+def test_nesting_up_to_the_limit_is_sent(anthropic_client: Anthropic) -> None:
+    arguments = '{"a":' * 100 + "1" + "}" * 100
+    content = calls({"name": "f", "arguments": arguments})
+    answer = anthropic_client.messages.create(
+        model="claude-test", max_tokens=9, messages=ask(content)
+    )
+    assert answer.content[0].input == json.loads(arguments)
+
+
+def test_a_batch_errors_only_the_line_that_cannot_be_parsed(
+    anthropic_client: Anthropic,
+) -> None:
+    contents = [calls({"name": "f", "arguments": a}) for a in UNREADABLE[:2]] + ["hello"]
+    batch = anthropic_client.messages.batches.create(
+        requests=[
+            {
+                "custom_id": str(number),
+                "params": {"model": "claude-test", "max_tokens": 9, "messages": ask(content)},
+            }
+            for number, content in enumerate(contents)
+        ]
+    )
+    anthropic_client.messages.batches.retrieve(batch.id)
+    lines = {x.custom_id: x for x in anthropic_client.messages.batches.results(batch.id)}
+    assert [lines[key].result.type for key in "012"] == ["errored", "errored", "succeeded"]
+
+
+@pytest.mark.parametrize(
+    ("directive", "key"),
+    [
+        ({"tool_calls": [{"name": "f", "arguments": "\ud800"}]}, "tool_calls.0.arguments"),
+        ({"tool_calls": [{"name": "f", "id": "\udfff"}]}, "tool_calls.0.id"),
+        ({"fault": "500", "error_message": "\ud800"}, "error_message"),
+        ({"error_message": "\ud800"}, "error_message"),
+    ],
+)
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_lone_surrogate_is_refused_by_key(
+    http: httpx.Client, directive: dict[str, Any], key: str, stream: bool
+) -> None:
+    body = {"model": "gpt-test", "messages": ask(marker(**directive)), "stream": stream}
+    answer = http.post("/v1/chat/completions", json=body)
+    assert answer.status_code == 400
+    assert key in answer.json()["error"]["message"]
+    assert http.get("/stuntllm/requests").status_code == 200
+
+
+@pytest.mark.parametrize("directive", [{"job_error": "a\ud800"}, {"tag": "a\ud800"}])
+def test_the_log_answers_whatever_string_it_holds(
+    directive: dict[str, Any], tmp_path: Path
+) -> None:
+    log_file = tmp_path / "log.jsonl"
+    with running(log_file=str(log_file)) as mock:
+        body = {"model": "gpt-test", "messages": ask(marker(**directive) + " é")}
+        answer = httpx.post(f"{mock.url}/v1/chat/completions", json=body)
+        assert answer.status_code == 200
+        (entry,) = httpx.get(f"{mock.url}/stuntllm/requests").json()["requests"]
+    ((name, value),) = directive.items()
+    assert entry["directive"][name] == value
+    assert json.loads(log_file.read_text())["directive"][name] == value
+
+
+@pytest.mark.parametrize("fault", ["reset", "hang"])
+def test_a_fault_with_no_answer_does_not_read_the_string(server_url: str, fault: str) -> None:
+    content = marker(fault=fault, delay_ms=0, fail_times=1, tag=fault, tool_calls=BOTH)
+    body = {"model": "claude-test", "max_tokens": 9, "messages": ask(content)}
+    with pytest.raises(httpx.TransportError):
+        httpx.post(f"{server_url}/v1/messages", json=body)
+    # The count was spent by the fault, so the retry is answered, and now reads the string.
+    assert httpx.post(f"{server_url}/v1/messages", json=body).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("own", "channel"),
+    [("hello", "defaults"), (marker(output=3), "defaults"), (calls(), "body")],
+)
+def test_a_refusal_names_the_channel_the_call_came_on(own: str, channel: str) -> None:
+    defaults = {"tool_calls": [{"name": "f", "arguments": "nope"}]}
+    with running(defaults=defaults) as mock:
+        body = {"model": "claude-test", "max_tokens": 9, "messages": ask(own)}
+        answer = httpx.post(f"{mock.url}/v1/messages", json=body)
+        batch = {"requests": [{"custom_id": "a", "params": body}]}
+        made = httpx.post(f"{mock.url}/v1/messages/batches", json=batch).json()
+        httpx.get(f"{mock.url}/v1/messages/batches/{made['id']}")
+        results = httpx.get(f"{mock.url}/v1/messages/batches/{made['id']}/results")
+    assert f"({channel} channel)" in answer.json()["error"]["message"]
+    assert f"({channel} channel)" in results.json()["result"]["error"]["message"]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_stored_response_is_retrieved_as_it_was_sent(openai_client: OpenAI, stream: bool) -> None:
+    if stream:
+        events = list(openai_client.responses.create(model="gpt-test", input=calls(), stream=True))
+        created = events[-1].response
+    else:
+        created = openai_client.responses.create(model="gpt-test", input=calls())
+    kept = openai_client.responses.retrieve(created.id)
+    assert [(item.call_id, item.arguments) for item in kept.output] == [
+        ("call_1", BROKEN),
+        ("call_1", SPACED),
+    ]
+    assert kept.to_dict() == created.to_dict()

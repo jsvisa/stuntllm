@@ -30,7 +30,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from stuntllm.core import models
 from stuntllm.core.faults import Failure, parse_failure
@@ -77,6 +84,18 @@ Seconds = Annotated[float, Field(strict=True, ge=0)]
 """A duration in seconds: a whole number or a fraction, not negative."""
 
 
+def _utf8(value: str) -> str:
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise ValueError("it holds a lone surrogate, which UTF-8 cannot carry") from None
+    return value
+
+
+Sent = Annotated[str, AfterValidator(_utf8)]
+"""A string an answer sends as the test wrote it, so it has to have a UTF-8 form."""
+
+
 class DirectiveError(ValueError):
     """A directive that could not be read. `channel` says where it was."""
 
@@ -95,8 +114,8 @@ class ToolCall(BaseModel):
 
     name: str
     input: dict[str, Any] = Field(default_factory=dict)
-    arguments: str | None = None
-    id: str | None = None
+    arguments: Sent | None = None
+    id: Sent | None = None
 
     @model_validator(mode="after")
     def _one_kind_of_arguments(self) -> ToolCall:
@@ -250,7 +269,7 @@ class Directive(BaseModel):
     stop: Stop | None = None
 
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
-    error_message: str = ""
+    error_message: Sent = ""
     """The text of the error answer `fault` asks for; "" is the provider's own. Read only where
     there is an error answer; ignored, never refused, elsewhere."""
     retry_after: Count = 1
@@ -596,6 +615,21 @@ def _pieces(pieces: Iterable[str], channel: Channel) -> dict[str, Any]:
     return raw
 
 
+def channel_of(
+    key: str,
+    directive: Directive,
+    channel: Channel | None,
+    defaults: Mapping[str, object] | None,
+) -> Channel:
+    """The channel to blame for what a key of `directive` holds: `defaults` when it is what
+    the server's defaults hold, whichever channel the rest of the directive came on."""
+    if defaults is not None and key in defaults:
+        configured = Directive.model_validate({key: defaults[key]})
+        if getattr(configured, key) == getattr(directive, key):
+            return Channel.DEFAULTS
+    return Channel.BODY if channel is None else channel
+
+
 def iteration_usage(directive: Directive) -> tuple[int, int, int, int]:
     """`(input, output, cache_read, cache_write)` of a directive that lists iterations.
 
@@ -626,7 +660,9 @@ __all__ = [
     "Iteration",
     "JobStep",
     "Resolved",
+    "Sent",
     "ToolCall",
+    "channel_of",
     "iteration_usage",
     "last_turn",
     "markers_in",

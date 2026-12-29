@@ -32,11 +32,12 @@ from stuntllm.core.directives import (
     Directive,
     DirectiveError,
     Resolved,
+    channel_of,
     parse_defaults,
     parse_directive,
     resolve_directive,
 )
-from stuntllm.core.faults import ErrorKind, Failure, FaultBook, answer
+from stuntllm.core.faults import ErrorKind, Failure, FaultBook, FaultKind, answer
 from stuntllm.core.plan import (
     RequestDescription,
     ResponsePlan,
@@ -791,7 +792,10 @@ class Stuntllm:
         if codec.takes_objects(description) and _sends_calls(directive, description, failure):
             problem = arguments_problem(directive)
             if problem is not None:
-                refusal_ = DirectiveError(problem, resolved.channel or Channel.BODY)
+                blamed = channel_of(
+                    problem.partition(".")[0], directive, resolved.channel, self.defaults
+                )
+                refusal_ = DirectiveError(problem, blamed)
                 response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, str(refusal_))
                 await connection.send(response)
                 return response.status, outcome
@@ -1014,7 +1018,7 @@ class Stuntllm:
         else:
             await _reject(send, 404, f"No control endpoint for {method} {request.url.path}.")
             return
-        await _send_bytes(send, 200, jsonio.dumps(body).encode())
+        await _send_bytes(send, 200, jsonio.encoded(body))
 
     @cached_property
     def _coverage(self) -> dict[str, int]:
@@ -1072,7 +1076,10 @@ def _sends_calls(
     directive: Directive, description: RequestDescription, failure: Failure | None
 ) -> bool:
     """Whether the answer carries tool calls: an error and a content filter leave them out,
-    and `build_plan` is what says so. Asked before anything moves for the request."""
+    and `build_plan` is what says so; `hang` and `reset` answer nothing at all. Asked before
+    anything moves for the request."""
+    if failure is not None and failure.kind in (FaultKind.HANG, FaultKind.RESET):
+        return False
     plan = build_plan(directive, description, failure=failure, usage=Usage())
     return any(isinstance(block, ToolCallBlock) for block in plan.blocks)
 

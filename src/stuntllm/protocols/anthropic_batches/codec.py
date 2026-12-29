@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 from pydantic import BaseModel
 
 from stuntllm.core import jsonio, models
-from stuntllm.core.directives import Channel, DirectiveError, resolve_directive
+from stuntllm.core.directives import DirectiveError, channel_of, resolve_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import Job, JobBoard, JobState
 from stuntllm.core.plan import (
@@ -138,7 +138,9 @@ def answer_request(
         # A result carries a whole Message, whose tool use holds its input as an object.
         problem = arguments_problem(resolved.directive)
         if problem is not None and any(isinstance(b, ToolCallBlock) for b in plan.blocks):
-            raise DirectiveError(problem, resolved.channel or Channel.BODY)
+            key = problem.partition(".")[0]
+            blamed = channel_of(key, resolved.directive, resolved.channel, defaults)
+            raise DirectiveError(problem, blamed)
     except RefusedError as exc:
         return _errored(custom_id, message.ERRORS[exc.kind][1], exc.message)
     except DirectiveError as exc:

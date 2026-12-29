@@ -640,10 +640,11 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | --- | --- | --- |
 | The keys | `arguments` and `id` on a tool call, `error_message` beside `fault`. | A well-formed envelope with wrong contents is what a client's error handling meets, and `input` cannot say it. |
 | `arguments` and `input` | One or the other; a call with both is an error. | Both are the arguments. |
-| A wire that holds an object | A string that is a JSON object is sent as it; anything else, or an object that parsing would change, is a 400 naming the key. Asked before the request reaches a codec's state or the prompt cache. | Silently sending `{}` or a repaired object would let a test pass without testing anything. |
+| A wire that holds an object | A string that is a JSON object is sent as it; anything else, an object that parsing would change, or one nested over 100 deep, is a 400 naming the key. Asked before the request reaches a codec's state or the prompt cache. | Silently sending `{}` or a repaired object would let a test pass without testing anything. |
 | An explicit `id` | Sent as written, with no prefix and no check of its form, and may repeat. The items of a response keep ids of their own. | A repeated or odd id is the misbehaviour. |
 | Gemini's `functionCall.id` | Sent only for an explicit `id`. | An answer without one stays byte for byte as it was. |
 | `error_message` | Replaces the text of every error answer, subscription limits and a filter that is an error included; ignored where there is no error answer, like `retry_after`. | One rule: if the body says why it failed, the test can say it. |
+| A lone surrogate | Refused when the directive is read, in `arguments`, `id` and `error_message`; the request log writes any string, escaping what UTF-8 cannot carry. | No wire can send it, and a log that fails on one request answers none. |
 | What is left out | The text of the error inside a `midstream` stream, and random misbehaviour. | No test asks for the first; the second is not scripted. |
 
 ## Decisions taken for paced streams
