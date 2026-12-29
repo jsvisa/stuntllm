@@ -61,10 +61,9 @@ def test_raw_predict_answers_anthropics_message(mock: Running) -> None:
     assert (message["type"], message["role"], message["stop_reason"]) == (
         "message",
         "assistant",
-        "end_turn",
+        "max_tokens",
     )
     assert message["content"][0]["type"] == "text"
-    assert message["content"][0]["text"].endswith(".")
     assert message["usage"]["output_tokens"] == 64
     assert answer.headers["request-id"].startswith("req_")
     assert alias.status_code == 200

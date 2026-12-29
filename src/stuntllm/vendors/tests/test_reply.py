@@ -80,7 +80,7 @@ def test_the_text_is_about_as_long_as_the_output_and_the_same_every_time(url: st
     assert text_of(first) == text_of(again)
     assert text_of(first) != text_of(other)
     # Plain prose: sentences that end, and no marker of the mock's own in what a client sends back.
-    assert text_of(first).endswith(".")
+    assert text_of(whole).endswith(".")
     assert "stuntllm" not in text_of(first)
 
 

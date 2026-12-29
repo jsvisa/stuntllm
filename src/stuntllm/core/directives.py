@@ -70,6 +70,9 @@ PlanType = Literal[
 ]
 """The subscription an agent signed in with, as ChatGPT names it."""
 
+Stop = Literal["max_tokens"]
+"""Why the `stop` key says the answer ended, where the content alone would not say it."""
+
 Seconds = Annotated[float, Field(strict=True, ge=0)]
 """A duration in seconds: a whole number or a fraction, not negative."""
 
@@ -192,13 +195,14 @@ class Directive(BaseModel):
     part of the input that was an image, where a provider reports it apart. Content: `text` is the
     reply's text, `thinking` its reasoning, `tool_calls` the calls it makes, in that order;
     `blocks` lists the reply's blocks (text, thinking, a tool call or a picture) in the order
-    the test chooses instead. Faults: `fault` names an error or a fault, `retry_after` the 429's
-    `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on` the labels a fault applies
-    to and `fail_times` how many requests it applies to. A subscription's limit is `usage_limit`
-    or `usage_not_included`; `window` says which window the first used up and `plan` the
-    subscription the agent signed in with, and both are read only with such a fault. `tag` is
-    any label the request log keeps with the request, and `rate_limits` says what the
-    provider's rate-limit response headers carry.
+    the test chooses instead. `stop: "max_tokens"` makes the answer say the output limit cut
+    it, and changes nothing else of it. Faults: `fault` names an error or a fault,
+    `retry_after` the 429's `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on`
+    the labels a fault applies to and `fail_times` how many requests it applies to. A
+    subscription's limit is `usage_limit` or `usage_not_included`; `window` says which window
+    the first used up and `plan` the subscription the agent signed in with, and both are read
+    only with such a fault. `tag` is any label the request log keeps with the request, and
+    `rate_limits` says what the provider's rate-limit response headers carry.
 
     A decision model (System One, Jev) answers by `decision`: the option a choice question
     selects and the probability of each option, which a test sets to force a candidate.
@@ -227,6 +231,7 @@ class Directive(BaseModel):
     thinking: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     blocks: tuple[BlockSpec, ...] = ()
+    stop: Stop | None = None
 
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
     retry_after: Count = 1
@@ -285,6 +290,7 @@ class Directive(BaseModel):
             "thinking": self.thinking,
             "tool_calls": [{"name": call.name, "input": call.input} for call in self.tool_calls],
             "blocks": [block.model_dump() for block in self.blocks],
+            "stop": self.stop,
             "fault": fault,
             "retry_after": self.retry_after,
             "delay_ms": self.delay_ms,

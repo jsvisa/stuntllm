@@ -298,6 +298,12 @@ Files takes the `expires_after` policy of the upload, and keeps a file uploaded 
 `expires_in_seconds`. `POST /stuntllm/reset` forgets every job and every file as well as every
 request.
 
+## A cut answer
+
+`stop: "max_tokens"` makes an answer say the output limit cut it, in each protocol's own word:
+see [Why an answer ended](directive.md#why-an-answer-ended). A batch line's answer says it
+the same way.
+
 ## Usage in seconds
 
 A video is metered in seconds, not tokens. OpenAI Videos takes the `seconds` the create

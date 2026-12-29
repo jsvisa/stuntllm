@@ -38,6 +38,8 @@ FINISH_REASONS: Final[dict[StopReason, str]] = {
     # Gemini ends with STOP after a function call as well: the calls are in the parts.
     StopReason.TOOL_CALLS: "STOP",
     StopReason.CONTENT_FILTER: "SAFETY",
+    # `FinishReason` in the `google-genai` SDK (`types.py`).
+    StopReason.MAX_TOKENS: "MAX_TOKENS",
 }
 
 FILTERED: Final[tuple[dict[str, Any], ...]] = (

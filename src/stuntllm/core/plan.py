@@ -48,6 +48,8 @@ class StopReason(StrEnum):
     END_TURN = "end_turn"
     TOOL_CALLS = "tool_calls"
     CONTENT_FILTER = "content_filter"
+    MAX_TOKENS = "max_tokens"
+    """The request's output limit cut the answer."""
 
 
 class TextBlock(BaseModel):
@@ -247,6 +249,8 @@ def build_plan(
             blocks.append(ToolCallBlock(id=token(), name=spec.name, input=spec.input))
     calls = any(isinstance(block, ToolCallBlock) for block in blocks)
     stop = StopReason.TOOL_CALLS if calls else StopReason.END_TURN
+    if directive.stop == "max_tokens":
+        stop = StopReason.MAX_TOKENS
 
     error: ErrorKind | None = None
     error_status: int | None = None

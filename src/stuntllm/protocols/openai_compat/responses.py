@@ -22,7 +22,16 @@ STATUSES: dict[StopReason, str] = {
     StopReason.END_TURN: "completed",
     StopReason.TOOL_CALLS: "completed",
     StopReason.CONTENT_FILTER: "incomplete",
+    StopReason.MAX_TOKENS: "incomplete",
 }
+
+INCOMPLETE: dict[StopReason, str] = {
+    StopReason.CONTENT_FILTER: "content_filter",
+    StopReason.MAX_TOKENS: "max_output_tokens",
+}
+"""`incomplete_details.reason` of an incomplete response (`IncompleteDetails` in the `openai`
+SDK, `types/responses/response.py`). What status the output items of a cut response carry is
+not published: they stay `completed` (INFERRED)."""
 
 FAILED: dict[ErrorKind, str] = {
     ErrorKind.OVERLOADED: "server_error",
@@ -96,7 +105,7 @@ def response_object(
         "created_at": float(plan.created_at),
         "status": status,
         "error": error,
-        "incomplete_details": {"reason": "content_filter"} if status == "incomplete" else None,
+        "incomplete_details": {"reason": INCOMPLETE[plan.stop]} if status == "incomplete" else None,
         "instructions": _echo(plan).get("instructions"),
         "model": plan.request.model,
         "output": items if items is not None else items_of(plan) if finished else [],

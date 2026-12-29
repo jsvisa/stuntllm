@@ -250,6 +250,17 @@ The Realtime usage rule is the mock's own: the input is counted as text tokens, 
 something in audio, so a response of function calls alone in an audio session, and a filtered
 response, count their output as text tokens.
 
+### Cut answers
+
+The words for an answer the output limit cut are the vendors' SDK types: `finish_reason`
+`length` and `incomplete_details.reason` `max_output_tokens` (`openai`), Realtime's
+`status_details.reason` (`openai`), `stop_reason` `max_tokens` (`anthropic`), Converse's
+`stopReason` `max_tokens` (botocore's service model) and `finishReason` `MAX_TOKENS`
+(`google-genai`); the tests read each back through that SDK. Inferred: the output items of a
+cut Responses or Realtime response stay `completed`, as what status a real one gives them is
+not published. Not imitated: a real model can stop in the middle of a tool call's arguments;
+the mock's calls are always whole.
+
 ### Subscription limits
 
 Verified on the lockfile's agents (Claude Code 2.1.357, Codex 0.180.0), by the targets and by

@@ -237,7 +237,12 @@ or a wrong cache field. Its usage is counted from what it said:
   names none;
 - the table's `reasoning_share` of that output is reasoning when the request turned the model's
   thinking on, and the rest is text. Claude thinks when its request says so; a reasoning model
-  of OpenAI's thinks unless its effort is `none`; a Gemini unless its budget is 0.
+  of OpenAI's thinks unless its effort is `none`; a Gemini unless its budget is 0;
+- a limit under the table's `output` cuts the answer: it reports the limit as its output, its
+  text and thinking stop there, mid-sentence, and it says so in its protocol's word
+  ([why an answer ended](directive.md#why-an-answer-ended)). A limit equal to the `output` or
+  over it cuts nothing. A `[defaults]` table that sets `output`, `iterations`, `text`,
+  `thinking`, `tool_calls` or `blocks` scripts the answer, which is then not cut.
 
 ```toml
 [usage]
@@ -261,7 +266,7 @@ counted, instead of `ok`: in a session the client sends the earlier answers back
 two-letter reply would keep every later prompt short, so the input, the prompt cache and the
 cost of a long session would look nothing like a real one. The text is made from the request,
 so the same request always gets the same text and no other request gets it, in sentences that
-end on a full one. A request answered in a stream gets the text the same request gets whole. A
+end on a full one, unless the request's limit [cut the answer](#usage-with-no-directive). A request answered in a stream gets the text the same request gets whole. A
 model with thinking on also answers a thinking block as long as the reasoning, where its
 protocol shows one; each protocol carries the two its own way, as it does for a scripted
 answer. A directive's `text`, and a `[defaults]` table's, still win.

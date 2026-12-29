@@ -12,6 +12,8 @@ FINISH_REASONS: dict[StopReason, str] = {
     StopReason.END_TURN: "stop",
     StopReason.TOOL_CALLS: "tool_calls",
     StopReason.CONTENT_FILTER: "content_filter",
+    # `Choice.finish_reason` in the `openai` SDK (`types/chat/chat_completion.py`).
+    StopReason.MAX_TOKENS: "length",
 }
 
 

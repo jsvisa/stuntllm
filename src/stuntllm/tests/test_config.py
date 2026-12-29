@@ -419,7 +419,7 @@ def test_the_command_stands_in_and_keeps_a_file_of_it(tmp_path: Path) -> None:
     )
     body = {
         "model": "claude-plain",
-        "max_tokens": 64,
+        "max_tokens": 4096,
         "messages": [{"role": "user", "content": "word " * 100}],
     }
     with (
