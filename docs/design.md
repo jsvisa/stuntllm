@@ -645,6 +645,18 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | A client that leaves | Every wait of an HTTP answer watches `receive` for `http.disconnect` and gives the answer up. The entry has `client_left: true`, with status `0` before the answer started and the status sent after. | uvicorn drops what is sent on a closed connection without an error, so the wait is the only place to learn it. An entry of a client that stayed is unchanged. |
 | Without the keys | Nothing is watched and events are written in the same loop as before. | A load test must not pay for a pace it did not ask for. |
 
+## Decisions taken for stored Responses
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What is served | `GET` and `DELETE` of a Response, and `previous_response_id`, `store` and `background` on the object. No streamed retrieval, `background` work, `/cancel`, `/input_items` or conversations. | The round trip a client or gateway test needs first. |
+| Where it is kept | In the `openai_responses` codec, as the bytes sent, by label and account. The server hands a codec both on `IncomingRequest`. | `core` knows no protocol, and a retrieved Response equals the created one. |
+| How many | The last 1000 (`MAX_STORED_RESPONSES`), over all owners. | The vendor keeps 30 days; a mock's memory is bounded. |
+| An unknown `previous_response_id` | A 400 only with providers declared. | Only a stand-in for a vendor claims to know the vendor's state; tests against the bare mock keep passing. |
+| A follow-up's earlier turns | Not counted in usage or the prompt cache. | Counting them means keeping each input and rebuilding the prompt; left for a later slice. |
+| `background` | Always false. | The mock answers at once and claims no work it did not do. |
+| Azure OpenAI | Its objects carry the three fields; it keeps nothing. | Its retrieval has its own paths, errors and `api-version`: a slice of its own. |
+
 ## Protocols
 
 Text:
@@ -929,7 +941,7 @@ and set `"pinned": true`. The shape tests then compare against it unchanged.
 ## Stateful parts
 
 Video jobs, batches and files are small in-memory state machines. A directive or elapsed time
-moves a job from one state to the next.
+moves a job from one state to the next. Answered Responses are kept in memory too.
 
 ## Performance
 

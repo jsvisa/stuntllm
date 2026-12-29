@@ -94,6 +94,8 @@ show it: it has one cache per label and takes a thinking block from anyone. With
 `partition_by_credential` each credential is an account:
 
 - the [`cache: "auto"`](directive.md#keys) count is kept per label and credential;
+- a [stored Response](protocols.md#stored-responses) is only its own credential's to retrieve,
+  delete or follow;
 - a thinking signature records the credential and the model that made it. Replayed under
   another credential, the block of a model that is bound to its account is dropped: the request
   is answered 200, the block is left out of the `cache: "auto"` count, the server logs a line

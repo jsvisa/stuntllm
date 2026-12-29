@@ -173,6 +173,11 @@ class IncomingRequest:
     """Header names and values, the names lower-cased."""
     body: bytes
     session: object | None = None
+    label: str = ""
+    """The path prefix in front of the route, which keeps one test's state from another's."""
+    account: str = ""
+    """Whose credential the request carries, where the server takes each for an account of its
+    own (`partition_by_credential`); else empty."""
 
     @property
     def json(self) -> dict[str, Any] | None:
@@ -270,6 +275,10 @@ class Codec:
     call in between, as a batch codec does for each of its lines, merges them itself.
     None when the server was given none."""
 
+    standing_in: bool = False
+    """Providers are declared, so the mock stands in for vendors and may refuse what only a
+    vendor's state can tell. The server sets it on each codec."""
+
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
         raise NotImplementedError
@@ -359,6 +368,11 @@ class Codec:
         Anthropic's 404 `not_found_error`, OpenAI's 404 `model_not_found`, Bedrock's 400
         `ValidationException`, and so on. The default is `not_found`, naming the model."""
         return self.not_found(f"model: {model}")
+
+    def names_model(self, request: IncomingRequest) -> bool:
+        """Whether a request of this operation names a model, which a declared provider then
+        has to know. One that reads or deletes something kept names none."""
+        return True
 
     def open(self, request: IncomingRequest) -> object | None:
         """The state of one conversation on the codec's socket routes.

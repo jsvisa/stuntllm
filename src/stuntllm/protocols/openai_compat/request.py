@@ -72,6 +72,9 @@ class ResponsesRequest(RequestDescription):
     """A Responses request, with the parameters its answer repeats."""
 
     echo: dict[str, Any] = Field(default_factory=dict)
+    previous_response_id: str | None = None
+    store: bool = True
+    """Whether the Response is to be kept; the API's default is true."""
 
 
 def responses_turn(body: Mapping[str, Any]) -> object | None:
@@ -101,6 +104,7 @@ def responses_description(
     reasoning = body.get("reasoning")
     summary = isinstance(reasoning, Mapping) and bool(reasoning.get("summary"))
     echo = {field: body[field] for field in RESPONSE_FIELDS if field in body}
+    previous = body.get("previous_response_id")
     return ResponsesRequest(
         protocol=protocol,
         operation=operation,
@@ -111,6 +115,8 @@ def responses_description(
         cache_style=CacheStyle.PREFIX,
         body_markers=(responses_turn(body), body.get("metadata")),
         echo=echo,
+        previous_response_id=previous if isinstance(previous, str) else None,
+        store=body.get("store") is not False,
     )
 
 
