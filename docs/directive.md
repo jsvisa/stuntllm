@@ -50,6 +50,8 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `fault` | – | An error or a fault, see below. |
 | `retry_after` | `1` | The seconds a 429 sends in `retry-after`. |
 | `delay_ms` | `1000` for `slow`, `30000` for `hang` | How long a fault waits. |
+| `ttft_ms` | `0` | The wait before the first byte of an answer, in milliseconds, streamed or not. Not a fault, see [Pace](#pace). |
+| `chunk_ms` | `0` | The wait between two events of a stream, in milliseconds. Not a fault, see [Pace](#pace). |
 | `fail_on` | every label | The labels a fault applies to. |
 | `fail_times` | every request | How many requests the fault applies to; a retry can then succeed. |
 | `window` | `"five_hour"` | Which window of a subscription's usage a `usage_limit` used up: `"five_hour"` or `"seven_day"`. Read only with a subscription limit's fault; ignored elsewhere. |
@@ -107,6 +109,34 @@ With other keys:
   `slow` delivers the answer as it is;
 - an answer with no stop reason (embeddings, images, audio, rerank) ignores it.
 
+## Pace
+
+`ttft_ms` and `chunk_ms` make an answer arrive slowly, to exercise a client's loading states,
+its idle timeout, or what happens when it cancels half way:
+
+```text
+[[stuntllm:{"ttft_ms": 800, "chunk_ms": 50, "text": "A longer answer, one delta at a time."}]]
+x-stuntllm: ttft_ms=800, chunk_ms=50
+```
+
+- They are not faults. They go with an ordinary answer and with `cut`, `truncate` and
+  `midstream`, on all three channels and in `[defaults]`.
+- `ttft_ms` is waited before anything is sent, the headers included. A stream of N events then
+  waits `chunk_ms` N-1 times. An answer that does not stream waits `ttft_ms` only.
+- With `fault: slow` both waits happen: `delay_ms`, then `ttft_ms`.
+- An HTTP error answer (`429`, `500`, `usage_limit`, a refused request, ...) does not wait: it
+  is sent at once, whatever `[defaults]` says about pace. A `content_filter` is an answer, a 200,
+  and is paced. `hang` and `reset` answer nothing, so there is no first byte to wait for.
+- They apply to HTTP: server-sent events and the AWS event stream. A WebSocket conversation
+  ignores them.
+- **A stream has about one event for every 4 characters of text**, of reasoning or of a tool
+  call's arguments, plus a few around them. So `chunk_ms: 100` on 2,000 characters takes about
+  50 seconds. Set it in `[defaults]` with that in mind: it slows every stream, by as much as
+  its answer is long.
+
+When the client closes the connection during a wait, the mock stops there, and the request's
+[log entry](control.md#a-client-that-leaves) says `client_left`.
+
 ## Faults
 
 An *error* is an HTTP response in the provider's own format, with the provider's own status.
@@ -126,11 +156,11 @@ A *fault* is what happens to the connection or the stream instead.
 
 | `fault` | What the client gets |
 | --- | --- |
-| `slow` | `delay_ms` before the first byte, then a normal answer. |
+| `slow` | `delay_ms` before the first byte, then a normal answer. See [a client that leaves](control.md#a-client-that-leaves). |
 | `cut` | A stream that stops after a few events with no usage and no end event; a body that stops mid-way. |
 | `truncate` | What `cut` sends, in a response that ends normally: a stream with no usage and no end event whose HTTP body is complete, or half a body with its own `content-length`. Only the content tells the client that something is missing. |
 | `midstream` | A stream that turns into the provider's own in-stream error after a few events; a 500 when the request does not stream. |
-| `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. |
+| `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. See [a client that leaves](control.md#a-client-that-leaves). |
 | `reset` | The connection is reset before anything is answered. |
 
 `fail_times` and `fail_on` apply to both. A request that is outside `fail_on` neither fails

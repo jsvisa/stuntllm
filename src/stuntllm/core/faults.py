@@ -5,10 +5,11 @@ An *error* is an HTTP response in the provider's own format. Every codec gives t
 the stream instead of a complete answer: it is late, cut, replaced by the provider's in-stream
 error, truncated behind an orderly end, never sent, or reset.
 
-`answer()` sends one plan over a connection and applies the plan's fault on the way. It knows
-no protocol (the encoder belongs to the codec) and no server (the connection is implemented
-for ASGI in `server.py`). A subscription's limit (`usage_limit`, `usage_not_included`) is an
-error too, answered by the codec's `limit_error` where the protocol has a way to say it.
+`answer()` sends one plan over a connection, at the pace the directive asks for (`ttft_ms`,
+`chunk_ms`), and applies the plan's fault on the way. It knows no protocol (the encoder belongs
+to the codec) and no server (the connection is implemented for ASGI in `server.py`). A
+subscription's limit (`usage_limit`, `usage_not_included`) is an error too, answered by the
+codec's `limit_error` where the protocol has a way to say it.
 """
 
 from __future__ import annotations
@@ -201,6 +202,9 @@ class Connection(Protocol):
 
     async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None: ...
     async def write(self, data: bytes) -> None: ...
+    async def flush(self) -> None:
+        """Send now whatever `write` has kept back."""
+
     async def finish(self) -> None: ...
     async def drop(self) -> None: ...
     async def reset(self) -> None: ...
@@ -213,11 +217,17 @@ async def answer(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     limit_headers: Sequence[RateLimitHeader] = (),
     usage_headers: Sequence[RateLimitHeader] = (),
+    paced: bool = True,
 ) -> int:
     """Send one answer over the connection, applying the plan's fault.
 
     Returns the status the client was given, or 0 when the connection went away first.
-    `sleep` is what waits for a delay; a test may replace it.
+    `sleep` is what waits for a delay; a test may replace it, and a server may raise from it to
+    give the answer up, as when the client has gone.
+
+    The directive's `ttft_ms` is waited before the first byte of an answer, after the delay of a
+    `slow` fault, and its `chunk_ms` between two events of a stream. An HTTP error is not an
+    answer and waits for neither. `paced` False ignores both, for a transport without them.
 
     `limit_headers` names the encoder's rate-limit response headers; one of them carries the
     value the test set in the directive's `rate_limits`, on an error as on an answer.
@@ -235,6 +245,10 @@ async def answer(
             return 0
         if fault.kind is FaultKind.SLOW:
             await sleep(fault.delay_ms / 1000)
+    ttft_ms = plan.directive.ttft_ms if paced else 0
+    chunk_ms = plan.directive.chunk_ms if paced else 0
+    if ttft_ms and plan.error is None:
+        await sleep(ttft_ms / 1000)
     if plan.error is not None:
         if plan.error in SUBSCRIPTION_LIMITS:
             # The codec's own answer: it names the window that is used up, and sends no
@@ -277,8 +291,16 @@ async def answer(
     await connection.start(
         200, limited(encoder.stream_headers(plan), plan, limit_headers, usage_headers)
     )
-    for event in events:
-        await connection.write(event)
+    if chunk_ms:
+        for at, event in enumerate(events):
+            if at:
+                # The connection keeps the last write back; it has to leave before the wait.
+                await connection.flush()
+                await sleep(chunk_ms / 1000)
+            await connection.write(event)
+    else:
+        for event in events:
+            await connection.write(event)
     if kind is FaultKind.CUT:
         await connection.drop()
     else:

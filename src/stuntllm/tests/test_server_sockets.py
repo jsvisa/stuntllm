@@ -438,6 +438,20 @@ def test_slow_delays_the_answer(chat: tuple[Running, ChatCodec]) -> None:
         read(socket, 2)
 
 
+def test_the_pace_keys_do_not_touch_a_socket_conversation(
+    chat: tuple[Running, ChatCodec],
+) -> None:
+    running, _ = chat
+    with connect(running) as socket:
+        read(socket, 2)
+        say(socket, marker(text="abcdefgh", ttft_ms=60_000, chunk_ms=60_000))
+        assert read(socket, 4)[-1] == {"type": "echo.done"}
+        # A wait reads nothing of the client's: the next event is still answered.
+        say(socket, marker(fault="slow", delay_ms=100))
+        say(socket, "after")
+        assert [read(socket, 3)[0]["type"] for _ in range(2)] == ["echo.created"] * 2
+
+
 # --- the control endpoints ---
 
 

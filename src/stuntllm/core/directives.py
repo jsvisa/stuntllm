@@ -204,6 +204,9 @@ class Directive(BaseModel):
     only with such a fault. `tag` is any label the request log keeps with the request, and
     `rate_limits` says what the provider's rate-limit response headers carry.
 
+    Pace: `ttft_ms` is the wait before the first byte of an answer and `chunk_ms` the wait between
+    two events of a stream. They are not faults and go with any of them.
+
     A decision model (System One, Jev) answers by `decision`: the option a choice question
     selects and the probability of each option, which a test sets to force a candidate.
 
@@ -236,6 +239,8 @@ class Directive(BaseModel):
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
     retry_after: Count = 1
     delay_ms: Count | None = None
+    ttft_ms: Count = 0
+    chunk_ms: Count = 0
     fail_on: tuple[str, ...] = ()
     fail_times: Count = 0
     window: UsageWindow | None = None
@@ -294,6 +299,8 @@ class Directive(BaseModel):
             "fault": fault,
             "retry_after": self.retry_after,
             "delay_ms": self.delay_ms,
+            "ttft_ms": self.ttft_ms,
+            "chunk_ms": self.chunk_ms,
             "fail_on": list(self.fail_on),
             "fail_times": self.fail_times,
             "window": self.window,
