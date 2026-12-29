@@ -135,7 +135,7 @@ x-stuntllm: ttft_ms=800, chunk_ms=50
   its answer is long.
 
 When the client closes the connection during a wait, the mock stops there, and the request's
-[log entry](control.md) says `client_left`.
+[log entry](control.md#a-client-that-leaves) says `client_left`.
 
 ## Faults
 
@@ -156,11 +156,11 @@ A *fault* is what happens to the connection or the stream instead.
 
 | `fault` | What the client gets |
 | --- | --- |
-| `slow` | `delay_ms` before the first byte, then a normal answer. |
+| `slow` | `delay_ms` before the first byte, then a normal answer. See [a client that leaves](control.md#a-client-that-leaves). |
 | `cut` | A stream that stops after a few events with no usage and no end event; a body that stops mid-way. |
 | `truncate` | What `cut` sends, in a response that ends normally: a stream with no usage and no end event whose HTTP body is complete, or half a body with its own `content-length`. Only the content tells the client that something is missing. |
 | `midstream` | A stream that turns into the provider's own in-stream error after a few events; a 500 when the request does not stream. |
-| `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. |
+| `hang` | No answer. After `delay_ms` the connection closes; until then the client's timeout decides. See [a client that leaves](control.md#a-client-that-leaves). |
 | `reset` | The connection is reset before anything is answered. |
 
 `fail_times` and `fail_on` apply to both. A request that is outside `fail_on` neither fails

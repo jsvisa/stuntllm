@@ -266,6 +266,91 @@ def test_an_answer_that_is_not_paced_is_not_watched() -> None:
     assert received == ["receive"]
 
 
+def by_hand(request: dict[str, Any], after: Callable[[], Any]) -> tuple[list[Message], int]:
+    """Answer one request of a harness written by hand: its `receive` gives the body, and from
+    then on does what `after` does. Gives what was sent and how often `receive` was called."""
+    body_message = {"type": "http.request", "body": json.dumps(request).encode()}
+    sent: list[Message] = []
+    calls = 0
+
+    async def receive() -> Message:
+        nonlocal calls
+        calls += 1
+        return body_message if calls == 1 else await after()
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {"type": "http", "method": "POST", "path": PATH, "headers": [], "query_string": b""}
+    app = Stuntllm(default_codecs())
+    asyncio.run(asyncio.wait_for(app(scope, receive, send), 5))
+    assert "client_left" not in app.request_log()[0]
+    return sent, calls
+
+
+def whole_stream(sent: list[Message]) -> bool:
+    answered = b"".join(message.get("body", b"") for message in sent)
+    return sent[0]["status"] == 200 and b"message_stop" in answered
+
+
+@pytest.mark.parametrize("directive", [{"fault": "slow", "delay_ms": 100}, {"chunk_ms": 10}])
+def test_a_receive_that_repeats_the_body_is_not_a_client_leaving(
+    directive: dict[str, Any],
+) -> None:
+    repeats = 0
+
+    async def again() -> Message:
+        nonlocal repeats
+        repeats += 1
+        if repeats > 1000:  # a watcher that spins would otherwise block the loop for good
+            await asyncio.Event().wait()
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    started = time.monotonic()
+    sent, calls = by_hand(body(**directive), again)
+    assert whole_stream(sent)
+    assert calls == 2
+    assert time.monotonic() - started >= 0.05
+
+
+@pytest.mark.parametrize("directive", [{"fault": "slow", "delay_ms": 100}, {"chunk_ms": 10}])
+def test_a_receive_that_has_run_out_is_not_a_client_leaving(directive: dict[str, Any]) -> None:
+    async def nothing_left() -> Message:
+        raise RuntimeError("no more messages")
+
+    started = time.monotonic()
+    sent, calls = by_hand(body(**directive), nothing_left)
+    assert whole_stream(sent)
+    assert calls == 2
+    assert time.monotonic() - started >= 0.05
+
+
+def test_a_wait_that_is_cancelled_stays_cancelled() -> None:
+    async def main() -> set[asyncio.Task[Any]]:
+        async def send(message: Message) -> None: ...
+
+        async def receive() -> Message:
+            await asyncio.Event().wait()
+            raise AssertionError
+
+        connection = AsgiConnection(send, receive)
+
+        async def wait() -> None:
+            try:
+                await connection.sleep(60)
+            finally:
+                await connection.close()
+
+        waiting = asyncio.create_task(wait())
+        await asyncio.sleep(0.01)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        return asyncio.all_tasks() - {asyncio.current_task()}
+
+    assert asyncio.run(main()) == set()
+
+
 def leave(request: dict[str, Any], *, until: bytes) -> tuple[dict[str, Any], set[str]]:
     """Send one request to a uvicorn server on this loop, read up to `until`, close the
     connection, and give the log entry and the tasks left over."""
@@ -311,7 +396,9 @@ def test_a_client_that_leaves_mid_stream_ends_the_answer() -> None:
 
 
 @pytest.mark.parametrize(
-    "directive", [{"ttft_ms": 60_000}, {"fault": "slow", "delay_ms": 60_000}], ids=["ttft", "slow"]
+    "directive",
+    [{"ttft_ms": 60_000}, {"fault": "slow", "delay_ms": 60_000}, {"fault": "hang"}],
+    ids=["ttft", "slow", "hang"],
 )
 def test_a_client_that_leaves_during_a_wait_got_no_answer(directive: dict[str, Any]) -> None:
     entry, left = leave(body(**directive), until=b"")

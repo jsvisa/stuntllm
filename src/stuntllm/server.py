@@ -146,7 +146,7 @@ class AsgiConnection:
         self.started = False
         self.status = 0
         """The status the client has been given; 0 before the answer starts."""
-        self._gone: asyncio.Task[None] | None = None
+        self._gone: asyncio.Task[bool] | None = None
         self._held: bytes | None = None
         self.ending: Callable[[], None] = _nothing
 
@@ -171,17 +171,21 @@ class AsgiConnection:
 
         Only for an HTTP request whose body has been read: all `receive` has left to say then
         is that the client is gone. A server drops what is sent after that without a word, so
-        this is the one way to learn it.
+        this is the one way to learn it. A `receive` that says anything else, or fails, is not
+        watched any further, and the wait runs its full length.
         """
         if seconds <= 0:
             await asyncio.sleep(0)
             return
         if self._gone is None:
             self._gone = asyncio.create_task(self._disconnect())
+        loop = asyncio.get_running_loop()
+        until = loop.time() + seconds
         done, _ = await asyncio.wait((self._gone,), timeout=seconds)
         if done:
-            self._gone.result()
-            raise ClientLeftError
+            if self._gone.result():
+                raise ClientLeftError
+            await asyncio.sleep(max(0.0, until - loop.time()))
 
     async def close(self) -> None:
         """Stop watching for the client, if a wait started to."""
@@ -190,9 +194,12 @@ class AsgiConnection:
             watcher.cancel()
             await asyncio.wait((watcher,))
 
-    async def _disconnect(self) -> None:
-        while (await self._receive())["type"] != "http.disconnect":
-            pass
+    async def _disconnect(self) -> bool:
+        """Whether the next thing `receive` says is that the client has gone."""
+        try:
+            return bool((await self._receive())["type"] == "http.disconnect")
+        except Exception:
+            return False
 
     async def finish(self) -> None:
         self.ending()

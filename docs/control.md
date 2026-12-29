@@ -9,12 +9,24 @@
 An entry in the log has the request's `id`, `received` time, `method`, `path`, `label`,
 `protocol`, sanitized `headers`, `body`, `model`, `stream`, `tag`, `channel` the directive
 came on, `directive`, `status`, `duration_ms` and `usage`. A status of `0` means the
-connection went away before an answer. `client_left: true` is on an entry only when the client
-closed the connection while its answer was waiting (a [paced answer](directive.md#pace), or the
-delay of `slow` or `hang`): `status` is then `0` if nothing had been sent, else the status the
-client was given. Such an entry is written when the mock notices, so a test that has just
-cancelled may have to read the log again. Once the mock [stands in for vendors](vendors.md#standing-in-for-a-vendor)
+connection went away before an answer. Once the mock [stands in for vendors](vendors.md#standing-in-for-a-vendor)
 an entry also names its `provider` and keeps the `answer` it sent.
+
+## A client that leaves
+
+`client_left: true` is on an entry only when the client closed the connection while its answer
+was waiting: a [paced answer](directive.md#pace), or the delay of `slow` or `hang`. The mock
+stops waiting there.
+
+- A client that left before the first byte: `status` is `0` and `usage` is null.
+- A client that left mid-stream: `status` is the one it was given, and `usage` and `answer` are
+  the full ones planned, not what had reached the client.
+- The entry is written when the mock notices, so a test that has just cancelled may have to
+  read the log again.
+- Under uvicorn's httptools parser, a client that leaves with a pipelined request queued may go
+  unnoticed. The entry is then that of a client that stayed.
+
+## What the log keeps
 
 **A credential header is never recorded.** A header whose name contains `auth`, `key`,
 `token`, `secret`, `cookie`, `signature`, `credential`, `session`, `password`, `jwt` or

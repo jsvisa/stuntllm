@@ -6,10 +6,10 @@ the stream instead of a complete answer: it is late, cut, replaced by the provid
 error, truncated behind an orderly end, never sent, or reset.
 
 `answer()` sends one plan over a connection, at the pace the directive asks for (`ttft_ms`,
-`chunk_ms`), and applies the plan's fault on the way. It knows
-no protocol (the encoder belongs to the codec) and no server (the connection is implemented
-for ASGI in `server.py`). A subscription's limit (`usage_limit`, `usage_not_included`) is an
-error too, answered by the codec's `limit_error` where the protocol has a way to say it.
+`chunk_ms`), and applies the plan's fault on the way. It knows no protocol (the encoder belongs
+to the codec) and no server (the connection is implemented for ASGI in `server.py`). A
+subscription's limit (`usage_limit`, `usage_not_included`) is an error too, answered by the
+codec's `limit_error` where the protocol has a way to say it.
 """
 
 from __future__ import annotations
