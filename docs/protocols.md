@@ -60,9 +60,14 @@ client.responses.delete(first.id)
 ```
 
 - `store: false` keeps nothing; a missing `store` is true. An error is not kept, nor is an
-  answer that a `cut`, `truncate` or `midstream` fault broke. An answer is kept as it is
-  sent, so a client that leaves before reading it all does not undo that (INFERRED: what the
-  vendor keeps then is not published).
+  answer that a `cut`, `truncate` or `midstream` fault broke. One cut at its output limit is
+  kept as sent, `incomplete`.
+- An answer is kept from the moment its first byte goes out, whole. A client that leaves
+  during a [`ttft_ms` or `slow`](directive.md#pace) wait leaves nothing kept; one that leaves a
+  paced stream half way leaves the whole Response, which can also be retrieved while the
+  stream is still running. INFERRED: what the vendor keeps then is not published.
+- A retrieval or deletion waits `ttft_ms` as any answer does, `[defaults]` included; `stop`
+  changes nothing in it.
 - A Response says `previous_response_id`, `store` and `background`. `background` is always
   false: the mock answers at once, whatever the request asked.
 - A Response is its label's, and with

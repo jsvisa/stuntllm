@@ -654,6 +654,8 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | How many | The last 1000 (`MAX_STORED_RESPONSES`) in at most 64 MiB of bodies (`MAX_STORED_BYTES`), over all owners. | The vendor keeps 30 days; a mock's memory is bounded, however large an answer is. |
 | The routes | They take only an id that starts with `resp_` (`Route.param_prefix`). | A bare `{response_id}` took the last segment from a label that ends in `responses`. |
 | The log | A retrieval or deletion keeps no `answer`. | It generates none. |
+| A client that leaves | The Response is kept from its first byte on, whole; a client that left before that leaves none. | The answer is made before it is sent, and taking it back would need the server to tell the codec how the sending ended. |
+| Pace on a retrieval or deletion | `ttft_ms` is waited, as on any answer. | One rule for every answer of every protocol. |
 | An unknown `previous_response_id` | A 400 only with providers declared. | Only a stand-in for a vendor claims to know the vendor's state; tests against the bare mock keep passing. |
 | A follow-up's earlier turns | Not counted in usage or the prompt cache. | Counting them means keeping each input and rebuilding the prompt; left for a later slice. |
 | `background` | Always false. | The mock answers at once and claims no work it did not do. |

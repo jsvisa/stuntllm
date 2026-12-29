@@ -184,8 +184,10 @@ class OpenAIResponsesCodec(Codec):
     def _keep(self, plan: ResponsePlan, body: dict[str, Any]) -> None:
         """Keep a Response whose answer is made whole, unless the request asked not to.
 
-        It is kept as it is sent: a client that leaves before it has read it all does not
-        undo that. INFERRED: what the vendor keeps then is not published."""
+        It is kept when it is made, just before its first byte is sent: a client that leaves
+        during a wait before that leaves nothing kept, and one that leaves a paced stream half
+        way (`client_left` in the log) leaves it kept whole. INFERRED: what the vendor keeps
+        then is not published."""
         request = plan.request
         if not (isinstance(request, OwnedRequest) and request.store):
             return

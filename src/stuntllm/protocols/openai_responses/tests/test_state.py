@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -345,3 +346,87 @@ def test_the_log_keeps_no_answer_for_a_retrieval_or_a_deletion(declared: Running
 
     assert entries[0]["answer"] is not None
     assert [entry.get("answer") for entry in entries[1:]] == [None, None]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_an_answer_cut_at_its_limit_is_kept_as_it_was_sent(mock: Running, stream: bool) -> None:
+    sdk = client(mock.url)
+
+    created = made(sdk, stream, input=ask(stop="max_tokens", text="Hi th"))
+
+    assert created.status == "incomplete"
+    assert created.incomplete_details.reason == "max_output_tokens"
+    assert sdk.responses.retrieve(created.id).to_dict() == created.to_dict()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_stand_ins_answer_cut_by_the_request_is_kept(declared: Running, stream: bool) -> None:
+    sdk = client(f"{declared.url}/oa")
+
+    created = made(sdk, stream, max_output_tokens=16)
+
+    assert created.status == "incomplete"
+    assert sdk.responses.retrieve(created.id).to_dict() == created.to_dict()
+    assert made(sdk, stream, previous_response_id=created.id).previous_response_id == created.id
+
+
+def left_entry(served: Running) -> dict[str, Any]:
+    """The log's entry of a request whose client left, once the server has noticed."""
+    for _ in range(500):
+        entries = served.requests()
+        if entries:
+            return entries[0]
+        time.sleep(0.01)
+    raise AssertionError("the request never ended")
+
+
+def test_a_client_that_leaves_before_the_first_byte_leaves_nothing_kept(mock: Running) -> None:
+    body = {"model": MODEL, "input": ask(ttft_ms=60_000)}
+
+    with pytest.raises(httpx.ReadTimeout):
+        httpx.post(f"{mock.url}/v1/responses", json=body, timeout=0.3)
+
+    assert left_entry(mock)["client_left"] is True
+    assert_nothing_stored(mock)
+
+
+def test_an_answer_that_has_started_is_kept_whole_though_the_client_leaves(mock: Running) -> None:
+    body = {"model": MODEL, "input": ask(chunk_ms=60_000, text="Hi there"), "stream": True}
+
+    with httpx.stream("POST", f"{mock.url}/v1/responses", json=body) as answer:
+        lines = answer.iter_lines()
+        first = next(line for line in lines if line.startswith("data: "))
+        created_id = json.loads(first.removeprefix("data: "))["response"]["id"]
+        url = f"{mock.url}/v1/responses/{created_id}"
+        # Whole already, while its stream is still running.
+        assert httpx.get(url).json()["status"] == "completed"
+    for _ in range(500):
+        entries = [entry for entry in mock.requests() if entry["method"] == "POST"]
+        if entries:
+            break
+        time.sleep(0.01)
+
+    assert entries[0]["client_left"] is True
+    assert httpx.get(url).json()["output"][0]["content"][0]["text"] == "Hi there"
+
+
+def test_retrieval_and_deletion_under_defaults_that_pace_and_cut() -> None:
+    defaults = {"ttft_ms": 150, "chunk_ms": 1, "stop": "max_tokens"}
+    with running(quiet=True, defaults=defaults) as mock:
+        sdk = client(mock.url)
+        created = made(sdk, True)
+
+        started = time.monotonic()
+        kept = sdk.responses.retrieve(created.id)
+        waited = time.monotonic() - started
+
+        # Paced as every answer is, and the stored Response is as it was sent.
+        assert waited >= 0.15
+        assert kept.to_dict() == created.to_dict()
+        assert kept.status == "incomplete"
+        assert sdk.responses.with_raw_response.delete(created.id).http_response.json() == {
+            "id": created.id,
+            "object": "response.deleted",
+            "deleted": True,
+        }
+        missing(sdk, created.id)

@@ -156,7 +156,8 @@ were written, so these are the shapes to check first against a recorded response
 - What a content filter looks like on each protocol.
 - Stored Responses: the text of the 404 for a Response that is not there, its `type` and its
   null `code`; the text of the 400 for a `previous_response_id` that is not kept, with its
-  status and `param`; and that an answer the client did not read to the end is kept. OpenAI's OpenAPI file
+  status and `param`; and that a Response whose stream the client left is kept, whole, and
+  can be retrieved while that stream is still running. OpenAI's OpenAPI file
   gives the 404 and no text; the official Python SDK names the code
   `previous_response_not_found`; the wordings are as users published them
   (https://github.com/BerriAI/litellm/issues/34422,
