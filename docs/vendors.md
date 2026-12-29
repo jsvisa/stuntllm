@@ -271,12 +271,13 @@ default: an embedding's usage.
 Such a request is answered with text of about its output, four bytes a token as the input is
 counted, instead of `ok`: in a session the client sends the earlier answers back, and a
 two-letter reply would keep every later prompt short, so the input, the prompt cache and the
-cost of a long session would look nothing like a real one. The text is made from the request,
-so the same request always gets the same text and no other request gets it, in sentences that
-end on a full one, unless the request's limit [cut the answer](#usage-with-no-directive). A request answered in a stream gets the text the same request gets whole. A
-model with thinking on also answers a thinking block as long as the reasoning, where its
-protocol shows one; each protocol carries the two its own way, as it does for a scripted
-answer. A directive's `text`, and a `[defaults]` table's, still win.
+cost of a long session would look nothing like a real one. The text is made from the
+request, so the same request always gets the same text and no other request gets it, in
+sentences that end on a full one, unless the request's limit [cut the
+answer](#usage-with-no-directive). A request answered in a stream gets the text the same
+request gets whole. A model with thinking on also answers a thinking block as long as the
+reasoning, where its protocol shows one; each protocol carries the two its own way, as it
+does for a scripted answer. A directive's `text`, and a `[defaults]` table's, still win.
 
 ## The request log's file
 

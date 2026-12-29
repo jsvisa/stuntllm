@@ -767,6 +767,9 @@ class Stuntllm:
             keys = {**standing, **self.defaults} if self.defaults else standing
             if self.defaults and INPUT_SIDE & self.defaults.keys():
                 keys.pop("cache", None)
+            if self.defaults and self.defaults.get("blocks"):
+                # The list is the whole content: the stand-in's own text and thinking go.
+                del keys["text"], keys["thinking"]
             directive = parse_directive(keys, resolved.channel or Channel.BODY)
             outcome.resolved = Resolved(directive, resolved.channel)
         failure = self.faults.should_fail(

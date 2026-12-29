@@ -284,3 +284,22 @@ def test_with_no_provider_declared_the_text_stays_ok() -> None:
         finally:
             claude.close()
     assert text_of(message) == "ok"
+
+
+def test_a_defaults_blocks_list_replaces_the_stand_in_s_whole_content() -> None:
+    blocks = [{"type": "text", "text": "pong"}]
+    with running(
+        providers={"anthropic": PROVIDERS["anthropic"]}, usage=USAGE, defaults={"blocks": blocks}
+    ) as mock:
+        claude = claude_at(mock.url)
+        try:
+            answer = claude.messages.create(
+                model="claude-plain",
+                max_tokens=64,
+                thinking={"type": "enabled", "budget_tokens": 1024},
+                messages=ask(),
+            )
+        finally:
+            claude.close()
+    assert [block.type for block in answer.content] == ["text"]
+    assert (text_of(answer), answer.usage.output_tokens) == ("pong", 64)

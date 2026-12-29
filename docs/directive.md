@@ -99,7 +99,8 @@ The key changes that word and nothing else: the content, the tool calls and the 
 directive's, as long as they are set, and the request's own limit is not read. A scripted
 answer is never cut or relabelled because of that limit: `output=1000` under `max_tokens: 100`
 still ends on its own. (With providers declared, an answer to a request with no directive
-[is cut at the limit](vendors.md#usage-with-no-directive).)
+[is cut at the limit](vendors.md#usage-with-no-directive).) A batch line and a Realtime response
+are never cut automatically; the `stop` key works on both.
 
 With other keys:
 
