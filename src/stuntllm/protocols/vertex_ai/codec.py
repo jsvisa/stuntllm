@@ -123,6 +123,11 @@ class VertexAICodec(GoogleCodec):
             return messages_spec.validate_vertex
         return super().spec_of(request)
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        if request.operation in CLAUDE_OPERATIONS.values():
+            return not request.stream
+        return super().takes_objects(request)
+
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.request.operation in CLAUDE_OPERATIONS.values():
             return json_response(message.message(plan), self._claude_headers(plan))

@@ -130,7 +130,7 @@ class AzureOpenAICodec(Codec):
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.stop is StopReason.CONTENT_FILTER and plan.request.operation in WITHOUT_STOP_REASON:
             # An image or an audio answer has no stop reason to say it with: it is an error.
-            return self.error(ErrorKind.CONTENT_FILTER)
+            return self.error(ErrorKind.CONTENT_FILTER, plan.directive.error_message or None)
         return shape.with_azure_headers(_body_of(plan), plan.id)
 
     async def stream(self, plan: ResponsePlan) -> AsyncIterator[bytes]:

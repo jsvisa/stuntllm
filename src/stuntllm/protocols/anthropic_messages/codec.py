@@ -49,6 +49,9 @@ class AnthropicMessagesCodec(Codec):
             return messages_spec.validate_count
         return messages_spec.validate
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        return request.operation == "messages" and not request.stream
+
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.request.operation == "count_tokens":
             body: dict[str, Any] = message.count_tokens_body(plan)
@@ -94,7 +97,8 @@ class AnthropicMessagesCodec(Codec):
             ("anthropic-ratelimit-unified-5h-status", self._window_status(plan, "five_hour")),
             ("anthropic-ratelimit-unified-7d-status", self._window_status(plan, "seven_day")),
         ]
-        return json_response(message.error_body(ErrorKind.USAGE_LIMIT), headers, 429)
+        body = message.error_body(ErrorKind.USAGE_LIMIT, plan.error_message)
+        return json_response(body, headers, 429)
 
     def _claim(self, plan: ResponsePlan) -> str:
         return plan.directive.window or "five_hour"

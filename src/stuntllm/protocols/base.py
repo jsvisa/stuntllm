@@ -321,6 +321,11 @@ class Codec:
         """
         return request
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        """Whether this request's answer holds a tool call's input as an object, where a
+        string of `arguments` that is none has no place."""
+        return False
+
     def encode(self, plan: ResponsePlan) -> Response:
         """The non-streaming response."""
         raise NotImplementedError

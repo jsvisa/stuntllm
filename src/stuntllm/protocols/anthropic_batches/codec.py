@@ -18,10 +18,17 @@ from typing import Any, ClassVar
 from pydantic import BaseModel
 
 from stuntllm.core import jsonio, models
-from stuntllm.core.directives import DirectiveError, resolve_directive
+from stuntllm.core.directives import Channel, DirectiveError, resolve_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import Job, JobBoard, JobState
-from stuntllm.core.plan import RequestDescription, ResponsePlan, build_plan, token_hex
+from stuntllm.core.plan import (
+    RequestDescription,
+    ResponsePlan,
+    ToolCallBlock,
+    arguments_problem,
+    build_plan,
+    token_hex,
+)
 from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
@@ -128,6 +135,10 @@ def answer_request(
         )
         resolved = resolve_directive(body=description.body_markers, defaults=defaults)
         plan = build_plan(resolved.directive, description, channel=resolved.channel)
+        # A result carries a whole Message, whose tool use holds its input as an object.
+        problem = arguments_problem(resolved.directive)
+        if problem is not None and any(isinstance(b, ToolCallBlock) for b in plan.blocks):
+            raise DirectiveError(problem, resolved.channel or Channel.BODY)
     except RefusedError as exc:
         return _errored(custom_id, message.ERRORS[exc.kind][1], exc.message)
     except DirectiveError as exc:
@@ -138,7 +149,7 @@ def answer_request(
             "result": {"type": "succeeded", "message": message.message(plan)},
         }
     _, type_ = message.ERRORS[plan.error]
-    return _errored(custom_id, type_, message.ERROR_MESSAGES[plan.error])
+    return _errored(custom_id, type_, plan.error_message or message.ERROR_MESSAGES[plan.error])
 
 
 def _errored(custom_id: str | None, type_: str, text: str) -> dict[str, Any]:

@@ -43,6 +43,7 @@ from stuntllm.core.plan import (
     TextBlock,
     ThinkingBlock,
     ToolCallBlock,
+    arguments_problem,
     build_plan,
     counted,
 )
@@ -342,6 +343,18 @@ class _Outcome:
     """Whether the client closed the connection while the answer waited."""
 
 
+def _logged_call(block: ToolCallBlock) -> dict[str, Any]:
+    """A call as the log keeps it, under the names the directive gives it."""
+    kept: dict[str, Any] = {"name": block.name}
+    if block.raw is None:
+        kept["input"] = block.input
+    else:
+        kept["arguments"] = block.raw
+    if block.call_id is not None:
+        kept["id"] = block.call_id
+    return kept
+
+
 def answer_of(plan: ResponsePlan) -> dict[str, Any]:
     """The answer a plan carries, as the log keeps it: what was said, thought and called.
 
@@ -352,11 +365,7 @@ def answer_of(plan: ResponsePlan) -> dict[str, Any]:
         "thinking": "".join(
             block.text for block in plan.blocks if isinstance(block, ThinkingBlock)
         ),
-        "tool_calls": [
-            {"name": block.name, "input": block.input}
-            for block in plan.blocks
-            if isinstance(block, ToolCallBlock)
-        ],
+        "tool_calls": [_logged_call(b) for b in plan.blocks if isinstance(b, ToolCallBlock)],
         "stop": str(plan.stop),
     }
 
@@ -779,6 +788,13 @@ class Stuntllm:
             fail_times=directive.fail_times,
             tag=directive.tag,
         )
+        if codec.takes_objects(description) and _sends_calls(directive, description, failure):
+            problem = arguments_problem(directive)
+            if problem is not None:
+                refusal_ = DirectiveError(problem, resolved.channel or Channel.BODY)
+                response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, str(refusal_))
+                await connection.send(response)
+                return response.status, outcome
         usage = None
         if _is_answered(failure):
             # The codec's state moves with the directive in hand, and the plan is built from
@@ -1050,6 +1066,15 @@ def _in_account(
             dropped,
         )
     return description.model_copy(update=changes), dropped
+
+
+def _sends_calls(
+    directive: Directive, description: RequestDescription, failure: Failure | None
+) -> bool:
+    """Whether the answer carries tool calls: an error and a content filter leave them out,
+    and `build_plan` is what says so. Asked before anything moves for the request."""
+    plan = build_plan(directive, description, failure=failure, usage=Usage())
+    return any(isinstance(block, ToolCallBlock) for block in plan.blocks)
 
 
 def _is_answered(failure: Failure | None) -> bool:

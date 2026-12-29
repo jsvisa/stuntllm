@@ -72,6 +72,9 @@ class BedrockInvokeCodec(Codec):
             return family.describe(self.name, request.operation, model, body)
         return describe(self.name, request.operation, model, body, stream=stream)
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        return request.operation == "invoke" and families.family_of(request.model) is None
+
     def encode(self, plan: ResponsePlan) -> Response:
         headers = (
             ("content-type", "application/json"),
@@ -82,7 +85,7 @@ class BedrockInvokeCodec(Codec):
             model = plan.request.model
             if families.answers_images(model) and plan.stop is StopReason.CONTENT_FILTER:
                 # An image answer has no stop reason to say it was filtered with: it is an error.
-                return self.error(ErrorKind.CONTENT_FILTER)
+                return self.error(ErrorKind.CONTENT_FILTER, plan.directive.error_message or None)
             return Response(
                 status=200, headers=headers, body=jsonio.dumps(family.body_of(plan)).encode()
             )

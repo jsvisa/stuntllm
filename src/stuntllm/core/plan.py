@@ -8,9 +8,11 @@ then encodes it, so the same directive means the same answer on every protocol.
 from __future__ import annotations
 
 import json
+import math
 import time
 import uuid
 from collections.abc import Callable, Collection
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 
@@ -25,6 +27,7 @@ from stuntllm.core.directives import (
     ImageSpec,
     TextSpec,
     ThinkingSpec,
+    ToolCall,
     iteration_usage,
 )
 from stuntllm.core.faults import (
@@ -71,19 +74,83 @@ class ThinkingBlock(BaseModel):
 
 
 class ToolCallBlock(BaseModel):
-    """One call to a tool: `input` is the call's arguments as an object."""
+    """One call to a tool. Its arguments are the object `input`, or the string `raw` that a
+    test wrote, sent as it is. `call_id` is the id the test wrote; without one a codec makes
+    the wire's id from `id`, which is the block's own and never shared."""
 
     model_config = models.STRICT
 
     type: Literal["tool_call"] = "tool_call"
     id: str
     name: str
-    input: dict[str, Any]
+    input: dict[str, Any] = Field(default_factory=dict)
+    raw: str | None = None
+    call_id: str | None = None
 
     @property
     def arguments(self) -> str:
         """The arguments as the JSON text a protocol sends them as."""
+        if self.raw is not None:
+            return self.raw
         return json.dumps(self.input, separators=(",", ":"), ensure_ascii=False)
+
+    @property
+    def arguments_object(self) -> dict[str, Any]:
+        """The arguments for a wire that holds them as an object. The server refuses a
+        directive whose string is none before any codec asks."""
+        return self.input if self.raw is None else object_of_arguments(self.raw)
+
+    def wire_id(self, prefix: str) -> str:
+        """The call's id on the wire: the one the test wrote, else `prefix` and the block's."""
+        return f"{prefix}{self.id}" if self.call_id is None else self.call_id
+
+
+def object_of_arguments(text: str) -> dict[str, Any]:
+    """The JSON object `text` is, or a `ValueError` that says why it cannot be sent as one.
+
+    What parsing would change without a word is refused too: a key written twice, and a number
+    a float cannot hold as written.
+    """
+
+    def pairs(found: list[tuple[str, Any]]) -> dict[str, Any]:
+        value = dict(found)
+        if len(value) != len(found):
+            raise ValueError("an object writes a key twice")
+        return value
+
+    def number(written: str) -> float:
+        value = float(written)
+        if not math.isfinite(value) or Decimal(repr(value)) != Decimal(written):
+            raise ValueError(f"the number {written} cannot be sent as written")
+        return value
+
+    def constant(written: str) -> float:
+        raise ValueError(f"{written} is not JSON")
+
+    value = json.loads(text, object_pairs_hook=pairs, parse_float=number, parse_constant=constant)
+    if not isinstance(value, dict):
+        raise ValueError("it is JSON, but not an object")
+    # A lone surrogate has no UTF-8 form.
+    json.dumps(value, ensure_ascii=False).encode()
+    return value
+
+
+def arguments_problem(directive: Directive) -> str | None:
+    """Why a wire that holds a call's input as an object cannot send this directive's calls,
+    naming the key; None when it can."""
+    key = "blocks" if directive.blocks else "tool_calls"
+    written = directive.blocks or directive.tool_calls
+    for number, call in enumerate(written):
+        if not isinstance(call, ToolCall) or call.arguments is None:
+            continue
+        try:
+            object_of_arguments(call.arguments)
+        except ValueError as exc:
+            return (
+                f"{key}.{number}.arguments: this answer holds a tool call's input as a JSON "
+                f"object, and the string cannot be sent as one ({exc})"
+            )
+    return None
 
 
 class ImageBlock(BaseModel):
@@ -249,7 +316,15 @@ def build_plan(
         elif isinstance(spec, ImageSpec):
             blocks.append(ImageBlock(id=token()))
         else:
-            blocks.append(ToolCallBlock(id=token(), name=spec.name, input=spec.input))
+            blocks.append(
+                ToolCallBlock(
+                    id=token(),
+                    name=spec.name,
+                    input=spec.input,
+                    raw=spec.arguments,
+                    call_id=spec.id,
+                )
+            )
     calls = any(isinstance(block, ToolCallBlock) for block in blocks)
     stop = StopReason.TOOL_CALLS if calls else StopReason.END_TURN
     if directive.stop == "max_tokens":
@@ -300,6 +375,7 @@ def build_plan(
         created_at=created,
         error=error,
         error_status=error_status,
+        error_message=(directive.error_message or None) if error is not None else None,
         fault=fault,
         rate_limits=rate_limits,
     )
@@ -329,7 +405,7 @@ def content_of(directive: Directive) -> list[BlockSpec]:
         specs.append(ThinkingSpec(type="thinking", text=directive.thinking))
     specs.append(TextSpec(type="text", text=directive.text))
     specs.extend(
-        CallSpec(type="tool_call", name=call.name, input=call.input)
+        CallSpec(type="tool_call", **call.model_dump(exclude_unset=True))
         for call in directive.tool_calls
     )
     return specs

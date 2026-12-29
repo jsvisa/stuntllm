@@ -52,7 +52,7 @@ class OpenAIAudioCodec(Codec):
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.stop is StopReason.CONTENT_FILTER:
             # An audio answer has no stop reason to say it with: it is an error instead.
-            return self.error(ErrorKind.CONTENT_FILTER)
+            return self.error(ErrorKind.CONTENT_FILTER, plan.directive.error_message or None)
         if plan.request.operation == "speech":
             return audio.speech_response(plan)
         return audio.transcript_response(plan)

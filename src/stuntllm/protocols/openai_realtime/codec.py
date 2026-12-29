@@ -562,7 +562,7 @@ def _message(run: _Run, plan: ResponsePlan, text: str, modality: str) -> dict[st
 def _function_call(run: _Run, index: int, call: ToolCallBlock) -> dict[str, Any]:
     """The events of one function call at `index` in the response: announced with no arguments,
     its arguments in deltas, the whole of them at the end, and the item reported done."""
-    item_id, call_id = f"item_{call.id}", f"call_{call.id}"
+    item_id, call_id = f"item_{call.id}", call.wire_id("call_")
     item = {"response_id": run.response_id, "output_index": index}
     arguments = {**item, "item_id": item_id, "call_id": call_id}
     opening = {

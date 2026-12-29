@@ -55,7 +55,7 @@ def usage_limit_body(plan: ResponsePlan) -> dict[str, Any]:
         if used is not None and used.reset is not None:
             error["resets_at"] = used.reset
         error["limit_window_minutes"] = WINDOW_MINUTES[window]
-    error["message"] = LIMIT_MESSAGES[kind]
+    error["message"] = plan.error_message or LIMIT_MESSAGES[kind]
     return {"error": error}
 
 

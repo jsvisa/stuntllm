@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from stuntllm.core import jsonio
 from stuntllm.core.directives import Iteration
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import (
@@ -143,8 +142,12 @@ def iteration_usage(iteration: Iteration) -> dict[str, Any]:
     return counted
 
 
-def content(plan: ResponsePlan) -> list[dict[str, Any]]:
-    """The reply's content blocks: thinking, text and tool use, in the plan's order."""
+def content(plan: ResponsePlan, *, streamed: bool = False) -> list[dict[str, Any]]:
+    """The reply's content blocks: thinking, text and tool use, in the plan's order.
+
+    A tool use's `input` is the object. With `streamed` it is the text of it, which a stream
+    sends in fragments and a test may have written as no object at all.
+    """
     blocks: list[dict[str, Any]] = []
     for block in plan.blocks:
         if isinstance(block, ThinkingBlock):
@@ -161,22 +164,22 @@ def content(plan: ResponsePlan) -> list[dict[str, Any]]:
             blocks.append(
                 {
                     "type": "tool_use",
-                    "id": f"toolu_{block.id}",
+                    "id": block.wire_id("toolu_"),
                     "name": block.name,
-                    "input": block.input,
+                    "input": block.arguments if streamed else block.arguments_object,
                 }
             )
     return blocks
 
 
-def message(plan: ResponsePlan) -> dict[str, Any]:
-    """A complete Message."""
+def message(plan: ResponsePlan, *, streamed: bool = False) -> dict[str, Any]:
+    """A complete Message; with `streamed`, the one `events` cuts into its events."""
     complete: dict[str, Any] = {
         "id": f"msg_{plan.id}",
         "type": "message",
         "role": "assistant",
         "model": plan.request.model,
-        "content": content(plan),
+        "content": content(plan, streamed=streamed),
         "stop_reason": STOP_REASONS[plan.stop],
         "stop_sequence": None,
         "usage": usage(plan),
@@ -201,7 +204,7 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
     `message_delta`. Text, thinking and tool arguments arrive in deltas of a few characters,
     so a client's assembly of them is exercised.
     """
-    complete = message(plan)
+    complete = message(plan, streamed=True)
     started = {
         **complete,
         "content": [],
@@ -224,9 +227,9 @@ def events(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
             deltas = [{"type": "text_delta", "text": piece} for piece in pieces(block["text"])]
         else:
             opening = {**block, "input": {}}
-            arguments = jsonio.dumps(block["input"])
             deltas = [
-                {"type": "input_json_delta", "partial_json": piece} for piece in pieces(arguments)
+                {"type": "input_json_delta", "partial_json": piece}
+                for piece in pieces(block["input"])
             ]
         stream.append(("content_block_start", {"index": index, "content_block": opening}))
         if index == 0:

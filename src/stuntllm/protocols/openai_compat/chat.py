@@ -57,7 +57,7 @@ def message_of(plan: ResponsePlan) -> dict[str, Any]:
         message["content"] = message["content"] or None
         message["tool_calls"] = [
             {
-                "id": f"call_{call.id}",
+                "id": call.wire_id("call_"),
                 "type": "function",
                 "function": {"name": call.name, "arguments": call.arguments},
             }
@@ -109,7 +109,7 @@ def chunks(plan: ResponsePlan) -> list[dict[str, Any]]:
     for index, call in enumerate(calls_of(plan)):
         opening = {
             "index": index,
-            "id": f"call_{call.id}",
+            "id": call.wire_id("call_"),
             "type": "function",
             "function": {"name": call.name, "arguments": ""},
         }

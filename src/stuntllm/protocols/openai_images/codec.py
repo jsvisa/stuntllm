@@ -60,7 +60,7 @@ class OpenAIImagesCodec(Codec):
             return self._file(request.asked)
         if plan.stop is StopReason.CONTENT_FILTER:
             # An image answer has no stop reason to say it with: it is an error instead.
-            return self.error(ErrorKind.CONTENT_FILTER)
+            return self.error(ErrorKind.CONTENT_FILTER, plan.directive.error_message or None)
         return json_response(images.body_of(plan), images.response_headers(plan.id))
 
     async def stream(self, plan: ResponsePlan) -> AsyncIterator[bytes]:
