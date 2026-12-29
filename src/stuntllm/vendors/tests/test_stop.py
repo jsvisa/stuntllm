@@ -3,6 +3,7 @@ a limit under the `[usage]` output ends the answer at the limit and says so."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -154,3 +155,20 @@ def test_a_defaults_table_of_faults_alone_keeps_the_cut() -> None:
     ):
         message = claude.messages.create(model="claude-plain", max_tokens=10, messages=ask())
     assert message.stop_reason == "max_tokens"
+
+
+def test_a_paced_answer_is_still_cut() -> None:
+    providers = {"anthropic": PROVIDERS["anthropic"]}
+    defaults = {"ttft_ms": 100, "chunk_ms": 10}
+    with (
+        running(providers=providers, usage=USAGE, defaults=defaults) as mock,
+        claude_at(mock.url) as claude,
+    ):
+        started = time.monotonic()
+        with claude.messages.stream(model="claude-plain", max_tokens=10, messages=ask()) as stream:
+            events = sum(1 for event in stream if event.type != "text")
+            message = stream.get_final_message()
+        took = time.monotonic() - started
+    assert (message.stop_reason, message.usage.output_tokens) == ("max_tokens", 10)
+    assert cut_to(message.content[0].text, 40 // 4)
+    assert took >= (0.1 + 0.01 * (events - 1)) * 0.8
