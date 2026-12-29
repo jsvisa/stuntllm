@@ -74,6 +74,18 @@ https://github.com/Brontir/NInferno/issues/513)."""
 NOT_STREAMED = "stuntllm does not stream a retrieved response."
 
 
+ID_PREFIX = "resp_"
+"""How a Response's id starts, the mock's and the vendor's alike (the examples of OpenAI's
+OpenAPI file). The routes that name one take no other segment."""
+
+
+class PreviousResponseNotFoundError(RefusedError):
+    """The request follows a Response that is not kept."""
+
+    def __init__(self, response_id: str) -> None:
+        super().__init__(ErrorKind.INVALID_REQUEST, PREVIOUS_NOT_FOUND.format(id=response_id))
+
+
 class OwnedRequest(ResponsesRequest):
     """A Responses request, with whose it is."""
 
@@ -103,11 +115,11 @@ class OpenAIResponsesCodec(Codec):
     def routes(self) -> tuple[Route, ...]:
         return (
             Route("POST", "/v1/responses", "responses"),
-            Route("GET", "/v1/responses/{response_id}", "retrieve"),
-            Route("DELETE", "/v1/responses/{response_id}", "delete"),
+            Route("GET", "/v1/responses/{response_id}", "retrieve", param_prefix=ID_PREFIX),
+            Route("DELETE", "/v1/responses/{response_id}", "delete", param_prefix=ID_PREFIX),
             Route("POST", "/responses", "responses"),
-            Route("GET", "/responses/{response_id}", "retrieve"),
-            Route("DELETE", "/responses/{response_id}", "delete"),
+            Route("GET", "/responses/{response_id}", "retrieve", param_prefix=ID_PREFIX),
+            Route("DELETE", "/responses/{response_id}", "delete", param_prefix=ID_PREFIX),
         )
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
@@ -121,6 +133,7 @@ class OpenAIResponsesCodec(Codec):
                 response_id=request.params["response_id"],
                 owner=owner,
                 carries_tokens=False,
+                carries_answer=False,
             )
         body = request.json
         if body is None:
@@ -141,17 +154,14 @@ class OpenAIResponsesCodec(Codec):
             return request
         previous = request.previous_response_id
         if previous is not None and self.responses.get(request.owner, previous) is None:
-            raise RefusedError(ErrorKind.INVALID_REQUEST, PREVIOUS_NOT_FOUND.format(id=previous))
+            raise PreviousResponseNotFoundError(previous)
         return request
 
-    def refuses(
-        self, request: IncomingRequest, kind: ErrorKind, message: str | None = None
-    ) -> Response:
-        previous = (request.json or {}).get("previous_response_id")
-        if message != PREVIOUS_NOT_FOUND.format(id=previous):
-            return self.error(kind, message)
+    def refused(self, request: IncomingRequest, error: RefusedError) -> Response:
+        if not isinstance(error, PreviousResponseNotFoundError):
+            return super().refused(request, error)
         # This refusal alone names its parameter and has a code of its own.
-        body = errors.responses_error_body(kind, message)
+        body = errors.responses_error_body(error.kind, error.message)
         body["error"].update(param="previous_response_id", code="previous_response_not_found")
         return json_response(body, response_headers(token_hex()), 400)
 
@@ -172,7 +182,10 @@ class OpenAIResponsesCodec(Codec):
         self.responses.reset()
 
     def _keep(self, plan: ResponsePlan, body: dict[str, Any]) -> None:
-        """Keep a Response the client is about to get whole, unless it asked not to."""
+        """Keep a Response whose answer is made whole, unless the request asked not to.
+
+        It is kept as it is sent: a client that leaves before it has read it all does not
+        undo that. INFERRED: what the vendor keeps then is not published."""
         request = plan.request
         if not (isinstance(request, OwnedRequest) and request.store):
             return

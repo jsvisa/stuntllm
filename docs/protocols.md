@@ -60,13 +60,18 @@ client.responses.delete(first.id)
 ```
 
 - `store: false` keeps nothing; a missing `store` is true. An error is not kept, nor is an
-  answer that a `cut`, `truncate` or `midstream` fault broke.
+  answer that a `cut`, `truncate` or `midstream` fault broke. An answer is kept as it is
+  sent, so a client that leaves before reading it all does not undo that (INFERRED: what the
+  vendor keeps then is not published).
 - A Response says `previous_response_id`, `store` and `background`. `background` is always
   false: the mock answers at once, whatever the request asked.
 - A Response is its label's, and with
   [`partition_by_credential`](configuration.md#partitioning-by-credential) its credential's.
-  The last 1000 are kept in memory, over all of them, the oldest dropped first;
+  Over all of them, the last 1000 are kept in memory, in at most 64 MiB of bodies, the
+  oldest dropped first; an answer larger than that by itself is not kept.
   `POST /stuntllm/reset` forgets them.
+- An id is a segment that starts with `resp_`; any other after `/responses/` is not this
+  route's, so a [label](directive.md) may end in `responses`.
 - A retrieval or deletion of a Response that is not there is a 404. Both take a directive in
   the URL or a header, as any request does, and are metered in nothing.
 - With [providers declared](vendors.md#standing-in-for-a-vendor), a `previous_response_id`
@@ -74,7 +79,8 @@ client.responses.delete(first.id)
 - A follow-up's earlier turns are **not counted**: its usage and its `cache: "auto"` count
   are those of what the request itself carries.
 - Not served: streaming a retrieval, `background` execution, `/cancel`, `/input_items` and
-  conversations. Azure OpenAI's paths keep nothing: its answers say `store` as asked, and
+  conversations. The Responses answers of a batch are not kept, and say `store: false`.
+  Azure OpenAI's paths keep nothing: its answers say `store` as asked, and
   there is no retrieval or deletion under them.
 
 # Gemini, Vertex AI, Azure, images, audio and rerank

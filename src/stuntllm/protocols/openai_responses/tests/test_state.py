@@ -11,7 +11,11 @@ import openai
 import pytest
 from openai import OpenAI
 
-from stuntllm.protocols.openai_responses.store import MAX_STORED_RESPONSES, ResponseStore
+from stuntllm.protocols.openai_responses.store import (
+    MAX_STORED_BYTES,
+    MAX_STORED_RESPONSES,
+    ResponseStore,
+)
 from stuntllm.testing import Running, running
 
 MODEL = "gpt-test"
@@ -248,3 +252,96 @@ def test_the_store_drops_its_oldest() -> None:
     assert len(store) == MAX_STORED_RESPONSES
     assert store.get(("", ""), "resp_0") is None
     assert store.get(("", ""), "resp_1") == b"{}"
+
+
+def test_the_store_is_bounded_in_bytes() -> None:
+    store = ResponseStore()
+    half = b"x" * (MAX_STORED_BYTES // 2)
+    for name in ("resp_a", "resp_b", "resp_c"):
+        store.put(("", ""), name, half)
+
+    assert store.get(("", ""), "resp_a") is None
+    assert (len(store), store.size) == (2, MAX_STORED_BYTES)
+
+    # One that is over the bound by itself is not kept, and costs the others nothing.
+    store.put(("", ""), "resp_d", b"x" * (MAX_STORED_BYTES + 1))
+
+    assert store.get(("", ""), "resp_d") is None
+    assert (len(store), store.size) == (2, MAX_STORED_BYTES)
+
+    store.drop(("", ""), "resp_b")
+    assert store.size == MAX_STORED_BYTES // 2
+    store.reset()
+    assert store.size == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/responses/responses",
+        "/responses/embeddings",
+        "/v1/responses/embeddings",
+        "/responses/token",
+    ],
+)
+def test_a_label_that_ends_in_responses_still_posts(mock: Running, path: str) -> None:
+    body = {
+        "model": MODEL,
+        "input": "hi",
+        "grant_type": "refresh_token",
+        "refresh_token": "r",
+        "client_id": "c",
+        "client_secret": "s",
+    }
+    if path.endswith("token"):
+        answer = httpx.post(f"{mock.url}{path}", data=body)
+    else:
+        answer = httpx.post(f"{mock.url}{path}", json={"model": MODEL, "input": "hi"})
+
+    assert answer.status_code == 200, answer.text
+
+
+@pytest.mark.parametrize("path", ["/responses/files", "/responses/videos", "/responses/batches"])
+def test_a_label_that_ends_in_responses_still_lists(mock: Running, path: str) -> None:
+    answer = httpx.get(f"{mock.url}{path}")
+
+    assert (answer.status_code, answer.json()["object"]) == (200, "list")
+
+
+def test_a_provider_prefix_that_ends_in_responses() -> None:
+    providers = {
+        "team": {
+            "prefix": "team/responses",
+            "protocols": ["openai_responses", "openai_embeddings"],
+            "models": {MODEL: {}},
+        }
+    }
+    with running(quiet=True, providers=providers) as mock:
+        body = {"model": MODEL, "input": "hi"}
+        base = f"{mock.url}/team/responses"
+        created = httpx.post(f"{base}/responses", json=body)
+
+        assert created.status_code == 200, created.text
+        assert httpx.post(f"{base}/embeddings", json=body).status_code == 200
+        kept = httpx.get(f"{base}/responses/{created.json()['id']}")
+        assert kept.json() == created.json()
+
+
+@pytest.mark.parametrize("path", ["/v1/responses/compact", "/v1/responses/input_tokens"])
+def test_what_is_no_response_id_is_no_route(mock: Running, path: str) -> None:
+    answer = httpx.post(f"{mock.url}{path}", json={"model": MODEL})
+
+    assert answer.status_code == 404
+    assert answer.json()["error"]["message"].startswith("No route for POST")
+
+
+def test_the_log_keeps_no_answer_for_a_retrieval_or_a_deletion(declared: Running) -> None:
+    sdk = client(f"{declared.url}/oa")
+    created = made(sdk, False)
+    sdk.responses.retrieve(created.id)
+    sdk.responses.delete(created.id)
+
+    entries = httpx.get(f"{declared.url}/stuntllm/requests").json()["requests"]
+
+    assert entries[0]["answer"] is not None
+    assert [entry.get("answer") for entry in entries[1:]] == [None, None]

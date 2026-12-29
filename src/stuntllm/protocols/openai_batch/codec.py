@@ -110,7 +110,9 @@ def _chat(plan: ResponsePlan) -> Response:
 
 
 def _responses(plan: ResponsePlan) -> Response:
-    return json_response(responses.response_object(plan, responses.STATUSES[plan.stop]))
+    body = responses.response_object(plan, responses.STATUSES[plan.stop])
+    # A batch's answers are not kept for retrieval, and do not say they are.
+    return json_response({**body, "store": False})
 
 
 _CHAT = _Endpoint(

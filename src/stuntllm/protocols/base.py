@@ -35,6 +35,10 @@ class Route:
     """What the route does, such as `messages`; the codec tells its methods apart by it."""
     socket: bool = False
     """The route is a WebSocket conversation: its GET is a handshake, not a request for a body."""
+    param_prefix: str = ""
+    """What every parameter of the route has to start with, and be longer than, as a vendor's
+    ids do (`resp_`). A segment without it is not the route's: a label in front of another
+    route may then end in the word this route starts with."""
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/"):
@@ -87,7 +91,13 @@ class Route:
         ended = _match_all(pattern[split + 1 :], segments[len(segments) - trailing :])
         if matched is None or taken is None or ended is None:
             return None
-        return {**matched, **taken, **ended}
+        params = {**matched, **taken, **ended}
+        prefix = self.param_prefix
+        if prefix and not all(
+            value.startswith(prefix) and len(value) > len(prefix) for value in params.values()
+        ):
+            return None
+        return params
 
 
 def _is_parameter(segment: str) -> bool:
@@ -352,6 +362,12 @@ class Codec:
         request. Every other codec answers as `error` does.
         """
         return self.error(kind, message)
+
+    def refused(self, request: IncomingRequest, error: RefusedError) -> Response:
+        """How a refusal the codec raised itself is answered: by default as `refuses` answers
+        its kind and message. A codec whose refusal says more raises a subclass and reads it
+        here."""
+        return self.refuses(request, error.kind, error.message)
 
     def not_found(self, message: str) -> Response:
         """The protocol's own answer to a request for something that is not there, said in

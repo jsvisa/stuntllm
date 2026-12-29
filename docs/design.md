@@ -651,7 +651,9 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | --- | --- | --- |
 | What is served | `GET` and `DELETE` of a Response, and `previous_response_id`, `store` and `background` on the object. No streamed retrieval, `background` work, `/cancel`, `/input_items` or conversations. | The round trip a client or gateway test needs first. |
 | Where it is kept | In the `openai_responses` codec, as the bytes sent, by label and account. The server hands a codec both on `IncomingRequest`. | `core` knows no protocol, and a retrieved Response equals the created one. |
-| How many | The last 1000 (`MAX_STORED_RESPONSES`), over all owners. | The vendor keeps 30 days; a mock's memory is bounded. |
+| How many | The last 1000 (`MAX_STORED_RESPONSES`) in at most 64 MiB of bodies (`MAX_STORED_BYTES`), over all owners. | The vendor keeps 30 days; a mock's memory is bounded, however large an answer is. |
+| The routes | They take only an id that starts with `resp_` (`Route.param_prefix`). | A bare `{response_id}` took the last segment from a label that ends in `responses`. |
+| The log | A retrieval or deletion keeps no `answer`. | It generates none. |
 | An unknown `previous_response_id` | A 400 only with providers declared. | Only a stand-in for a vendor claims to know the vendor's state; tests against the bare mock keep passing. |
 | A follow-up's earlier turns | Not counted in usage or the prompt cache. | Counting them means keeping each input and rebuilding the prompt; left for a later slice. |
 | `background` | Always false. | The mock answers at once and claims no work it did not do. |
@@ -941,7 +943,8 @@ and set `"pinned": true`. The shape tests then compare against it unchanged.
 ## Stateful parts
 
 Video jobs, batches and files are small in-memory state machines. A directive or elapsed time
-moves a job from one state to the next. Answered Responses are kept in memory too.
+moves a job from one state to the next. Answered Responses are kept in memory too,
+bounded in number and bytes.
 
 ## Performance
 

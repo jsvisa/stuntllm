@@ -163,6 +163,9 @@ class RequestDescription(BaseModel):
     carries_tokens: bool = True
     """Whether the answer carries token usage. A job's status, a list or a file's bytes carry
     none, so the request log keeps no usage for them."""
+    carries_answer: bool = True
+    """Whether there is an answer for the request log to keep. One that reads or deletes
+    something kept generates none."""
     seconds: int = Field(default=0, ge=0)
     """How many seconds of media the answer stands for, such as a generated video's length. Such
     an answer is metered in those seconds and in no tokens; the directive's `seconds` says how

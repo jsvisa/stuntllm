@@ -713,7 +713,7 @@ class Stuntllm:
             _check_spec(codec, incoming)
             description = codec.parse(incoming)
         except RefusedError as refused:
-            response = codec.refuses(incoming, refused.kind, refused.message)
+            response = codec.refused(incoming, refused)
             await connection.send(response)
             return response.status, outcome
         outcome = _Outcome(model=description.model, stream=description.stream)
@@ -783,7 +783,7 @@ class Stuntllm:
             try:
                 description = codec.settle(description, directive)
             except RefusedError as refused:
-                response = codec.refuses(incoming, refused.kind, refused.message)
+                response = codec.refused(incoming, refused)
                 await connection.send(response)
                 return response.status, outcome
             usage = self._counted_usage(
@@ -817,7 +817,8 @@ class Stuntllm:
         finally:
             await connection.close()
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
-        if 200 <= status < 300 and plan.error is None and not codec.hides_body:
+        answered = 200 <= status < 300 and plan.error is None
+        if answered and plan.request.carries_answer and not codec.hides_body:
             outcome.answer = answer_of(plan)
         return status, outcome
 
