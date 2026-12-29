@@ -124,6 +124,9 @@ class GoogleCodec(Codec):
             f"{', '.join(self.methods)}, each after a model's name and a colon"
         )
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        return request.operation in (OPERATIONS[GENERATE], OPERATIONS[STREAM])
+
     def encode(self, plan: ResponsePlan) -> Response:
         return json_response(self._body_of(plan), http.response_headers())
 

@@ -52,6 +52,9 @@ class BedrockConverseCodec(Codec):
             stream=request.operation == "converse_stream",
         )
 
+    def takes_objects(self, request: RequestDescription) -> bool:
+        return request.operation == "converse"
+
     def encode(self, plan: ResponsePlan) -> Response:
         if plan.request.operation == "count_tokens":
             body: dict[str, object] = converse.count_tokens_of(plan)

@@ -113,7 +113,11 @@ def picture_part() -> dict[str, Any]:
 
 
 def _call_part(block: ToolCallBlock) -> dict[str, Any]:
-    return {"functionCall": {"name": block.name, "args": block.input}}
+    call: dict[str, Any] = {"name": block.name, "args": block.arguments_object}
+    if block.call_id is not None:
+        # `FunctionCall.id` in the `google-genai` SDK (`types.py`); sent only when written.
+        call["id"] = block.call_id
+    return {"functionCall": call}
 
 
 def _thought_part(

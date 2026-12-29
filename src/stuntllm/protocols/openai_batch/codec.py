@@ -438,7 +438,7 @@ def answer_line(
         return _line(custom_id, response.status, json.loads(response.body)), plan.usage, True
     # A test may name Anthropic's 529; OpenAI's formats answer an overload with 503.
     status = 503 if plan.error is ErrorKind.OVERLOADED else plan.error_status
-    error = endpoint.error_body(plan.error, None)
+    error = endpoint.error_body(plan.error, plan.error_message)
     return _failed(custom_id, status or endpoint.table[plan.error][0], error), None, False
 
 

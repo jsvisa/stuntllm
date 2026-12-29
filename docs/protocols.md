@@ -344,6 +344,13 @@ request.
 see [Why an answer ended](directive.md#why-an-answer-ended). A batch line's answer says it
 the same way.
 
+## A call that misbehaves, and the words of an error
+
+A tool call's [`arguments` and `id`](directive.md#a-model-that-misbehaves) reach a batch line's
+answer and a Realtime response too. A message batch's result holds a call's input as an object,
+so a string that is none errors the line. [`error_message`](directive.md#the-words-of-an-error)
+is the text of a batch line's error and of Realtime's `error` event.
+
 ## Usage in seconds
 
 A video is metered in seconds, not tokens. OpenAI Videos takes the `seconds` the create
@@ -401,7 +408,7 @@ The faults read as the Realtime API reads them:
 
 | `fault` | What the client gets |
 | --- | --- |
-| An error (`429`, `server_error`, ...) | One `error` event: `type` `invalid_request_error` for the 4xx kinds and `server_error` for the rest, with the provider's own text. The conversation goes on. |
+| An error (`429`, `server_error`, ...) | One `error` event: `type` `invalid_request_error` for the 4xx kinds and `server_error` for the rest, with the provider's own text, or `error_message`. The conversation goes on. |
 | `content_filter` | A `response.done` whose status is `incomplete`, with no output. |
 | `cut` | The socket is closed in the middle of the answer: no `response.done`. |
 | `truncate` | The events up to the cut and no `response.done`. The socket stays. |

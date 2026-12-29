@@ -268,8 +268,18 @@ The words for an answer the output limit cut are the vendors' SDK types: `finish
 `stopReason` `max_tokens` (botocore's service model) and `finishReason` `MAX_TOKENS`
 (`google-genai`); the tests read each back through that SDK. Inferred: the output items of a
 cut Responses or Realtime response stay `completed`, as what status a real one gives them is
-not published. Not imitated: a real model can stop in the middle of a tool call's arguments;
-the mock's calls are always whole.
+not published. A real model can stop in the middle of a tool call's arguments; the mock's
+calls are whole unless a test writes their `arguments` short.
+
+### Scripted tool calls
+
+That arguments are text on the wire, and need not be JSON, is in the SDKs' types: `arguments`
+(`openai`, whose Chat Completions docstring says the model does not always generate valid
+JSON), `InputJSONDelta.partial_json` (`anthropic`) and `ToolUseBlockDelta.input` (botocore's
+service model). `ToolUseBlock.input` (`anthropic`), Converse's `toolUse.input` and
+`FunctionCall.args` (`google-genai`) are objects. Inferred: that a real provider ever repeats a
+call's id, or sends `functionCall.id` alone among the parts of an answer; the mock does both only
+when a test asks. An explicit `id` is not held to Converse's pattern for `toolUseId`.
 
 ### Subscription limits
 

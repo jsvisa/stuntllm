@@ -84,8 +84,12 @@ def usage_of(plan: ResponsePlan) -> dict[str, Any]:
     return usage
 
 
-def content_of(plan: ResponsePlan) -> list[dict[str, Any]]:
-    """The blocks of the assistant's message: reasoning, text and tool uses, in the plan's order."""
+def content_of(plan: ResponsePlan, *, streamed: bool = False) -> list[dict[str, Any]]:
+    """The blocks of the assistant's message: reasoning, text and tool uses, in the plan's order.
+
+    A tool use's `input` is the object, or with `streamed` the text of it, which the stream
+    sends in fragments (`ToolUseBlockDelta.input` is a string in botocore's model).
+    """
     blocks: list[dict[str, Any]] = []
     for block in plan.blocks:
         if isinstance(block, ThinkingBlock):
@@ -105,9 +109,9 @@ def content_of(plan: ResponsePlan) -> list[dict[str, Any]]:
             blocks.append(
                 {
                     "toolUse": {
-                        "toolUseId": f"toolu_{block.id}",
+                        "toolUseId": block.wire_id("toolu_"),
                         "name": block.name,
-                        "input": block.input,
+                        "input": block.arguments if streamed else block.arguments_object,
                     }
                 }
             )
@@ -133,7 +137,7 @@ def events_of(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
     the last event, `metadata`.
     """
     stream: list[tuple[str, dict[str, Any]]] = [("messageStart", {"role": "assistant"})]
-    for index, block in enumerate(content_of(plan)):
+    for index, block in enumerate(content_of(plan, streamed=True)):
         at = {"contentBlockIndex": index}
         if "text" in block:
             # `start` names a tool use or a result; for text the event carries the index only.
@@ -161,7 +165,7 @@ def events_of(plan: ResponsePlan) -> list[tuple[str, dict[str, Any]]]:
             stream.append(("contentBlockStart", {**at, "start": start}))
             stream.extend(
                 ("contentBlockDelta", {**at, "delta": {"toolUse": {"input": piece}}})
-                for piece in pieces(jsonio.dumps(tool["input"]))
+                for piece in pieces(tool["input"])
             )
         stream.append(("contentBlockStop", at))
     stream.append(("messageStop", {"stopReason": STOP_REASONS[plan.stop]}))

@@ -13,6 +13,18 @@ def dumps(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+def encoded(value: object) -> bytes:
+    """`dumps` as bytes, whatever strings `value` holds.
+
+    A lone surrogate, which a client may send as `\\ud800`, has no UTF-8 form: what holds one
+    is written with every character escaped instead, and reads back the same.
+    """
+    try:
+        return dumps(value).encode()
+    except UnicodeEncodeError:
+        return json.dumps(value, separators=(",", ":")).encode()
+
+
 def canonical(value: object) -> str:
     """Compact JSON with its keys sorted: the same value always reads the same.
 

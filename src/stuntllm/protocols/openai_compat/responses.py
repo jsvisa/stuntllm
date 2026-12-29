@@ -66,7 +66,7 @@ def items_of(plan: ResponsePlan) -> list[dict[str, Any]]:
                 {
                     "type": "function_call",
                     "id": f"fc_{block.id}",
-                    "call_id": f"call_{block.id}",
+                    "call_id": block.wire_id("call_"),
                     "name": block.name,
                     "arguments": block.arguments,
                     "status": "completed",

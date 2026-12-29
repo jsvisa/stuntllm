@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from stuntllm.core import bodies
+from stuntllm.core import bodies, jsonio
 from stuntllm.core.directives import Resolved
 from stuntllm.core.usage import Usage
 
@@ -269,7 +269,7 @@ class Recorder:
             return
         try:
             with open(self.log_file, "a", encoding="utf-8") as target:
-                target.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+                target.write(jsonio.encoded(entry).decode() + "\n")
         except OSError as error:
             logger.warning(
                 "the request log could not be appended to %s: %s",

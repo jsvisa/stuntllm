@@ -30,7 +30,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from stuntllm.core import models
 from stuntllm.core.faults import Failure, parse_failure
@@ -77,6 +84,18 @@ Seconds = Annotated[float, Field(strict=True, ge=0)]
 """A duration in seconds: a whole number or a fraction, not negative."""
 
 
+def _utf8(value: str) -> str:
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise ValueError("it holds a lone surrogate, which UTF-8 cannot carry") from None
+    return value
+
+
+Sent = Annotated[str, AfterValidator(_utf8)]
+"""A string an answer sends as the test wrote it, so it has to have a UTF-8 form."""
+
+
 class DirectiveError(ValueError):
     """A directive that could not be read. `channel` says where it was."""
 
@@ -87,12 +106,28 @@ class DirectiveError(ValueError):
 
 
 class ToolCall(BaseModel):
-    """One tool call the answer makes: the tool's `name` and its `input` object."""
+    """One tool call the answer makes: the tool's `name`, and its arguments, either the `input`
+    object or `arguments`, a string sent exactly as written. `id` is the call's id, which two
+    calls may share; the mock makes one up where there is none."""
 
     model_config = models.STRICT
 
     name: str
     input: dict[str, Any] = Field(default_factory=dict)
+    arguments: Sent | None = None
+    id: Sent | None = None
+
+    @model_validator(mode="after")
+    def _one_kind_of_arguments(self) -> ToolCall:
+        if self.arguments is not None and "input" in self.model_fields_set:
+            raise ValueError("input and arguments cannot be combined: both are the arguments")
+        return self
+
+    def as_written(self) -> dict[str, Any]:
+        """The call as the request log keeps it: `input`, or `arguments` in its place, and the
+        `id` where one was written."""
+        unwritten = {"input"} if self.arguments is not None else set()
+        return self.model_dump(exclude=unwritten, exclude_none=True)
 
 
 class TextSpec(BaseModel):
@@ -113,14 +148,10 @@ class ThinkingSpec(BaseModel):
     text: str
 
 
-class CallSpec(BaseModel):
+class CallSpec(ToolCall):
     """A tool call the reply makes, in the order the test lists it."""
 
-    model_config = models.STRICT
-
     type: Literal["tool_call"]
-    name: str
-    input: dict[str, Any] = Field(default_factory=dict)
 
 
 class ImageSpec(BaseModel):
@@ -197,6 +228,7 @@ class Directive(BaseModel):
     `blocks` lists the reply's blocks (text, thinking, a tool call or a picture) in the order
     the test chooses instead. `stop: "max_tokens"` makes the answer say the output limit cut
     it, and changes nothing else of it. Faults: `fault` names an error or a fault,
+    `error_message` the text of the error answer it asks for,
     `retry_after` the 429's `retry-after` seconds, `delay_ms` the wait a fault uses, `fail_on`
     the labels a fault applies to and `fail_times` how many requests it applies to. A
     subscription's limit is `usage_limit` or `usage_not_included`; `window` says which window
@@ -237,6 +269,9 @@ class Directive(BaseModel):
     stop: Stop | None = None
 
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
+    error_message: Sent = ""
+    """The text of the error answer `fault` asks for; "" is the provider's own. Read only where
+    there is an error answer; ignored, never refused, elsewhere."""
     retry_after: Count = 1
     delay_ms: Count | None = None
     ttft_ms: Count = 0
@@ -293,10 +328,14 @@ class Directive(BaseModel):
             "search_units": self.search_units,
             "text": self.text,
             "thinking": self.thinking,
-            "tool_calls": [{"name": call.name, "input": call.input} for call in self.tool_calls],
-            "blocks": [block.model_dump() for block in self.blocks],
+            "tool_calls": [call.as_written() for call in self.tool_calls],
+            "blocks": [
+                block.as_written() if isinstance(block, CallSpec) else block.model_dump()
+                for block in self.blocks
+            ],
             "stop": self.stop,
             "fault": fault,
+            "error_message": self.error_message,
             "retry_after": self.retry_after,
             "delay_ms": self.delay_ms,
             "ttft_ms": self.ttft_ms,
@@ -576,6 +615,21 @@ def _pieces(pieces: Iterable[str], channel: Channel) -> dict[str, Any]:
     return raw
 
 
+def channel_of(
+    key: str,
+    directive: Directive,
+    channel: Channel | None,
+    defaults: Mapping[str, object] | None,
+) -> Channel:
+    """The channel to blame for what a key of `directive` holds: `defaults` when it is what
+    the server's defaults hold, whichever channel the rest of the directive came on."""
+    if defaults is not None and key in defaults:
+        configured = Directive.model_validate({key: defaults[key]})
+        if getattr(configured, key) == getattr(directive, key):
+            return Channel.DEFAULTS
+    return Channel.BODY if channel is None else channel
+
+
 def iteration_usage(directive: Directive) -> tuple[int, int, int, int]:
     """`(input, output, cache_read, cache_write)` of a directive that lists iterations.
 
@@ -606,7 +660,9 @@ __all__ = [
     "Iteration",
     "JobStep",
     "Resolved",
+    "Sent",
     "ToolCall",
+    "channel_of",
     "iteration_usage",
     "last_turn",
     "markers_in",
