@@ -4,7 +4,7 @@
 | --- | --- |
 | `GET /stuntllm/health` | The version, the protocols served, and the [coverage table](development.md#the-results-site) in four counts. |
 | `GET /stuntllm/requests?tag=&label=&limit=` | The request log, oldest first, narrowed to a tag or a label. |
-| `POST /stuntllm/reset` | Forgets every request, every fault spent and every prompt cached. |
+| `POST /stuntllm/reset` | Forgets every request, every fault spent, every prompt cached and everything a protocol keeps, such as files, jobs and stored Responses. |
 
 An entry in the log has the request's `id`, `received` time, `method`, `path`, `label`,
 `protocol`, sanitized `headers`, `body`, `model`, `stream`, `tag`, `channel` the directive

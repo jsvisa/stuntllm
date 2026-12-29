@@ -6,7 +6,7 @@ What each protocol serves, what differs between them, jobs and the Realtime API.
 | --- | --- | --- |
 | Anthropic Messages | `/v1/messages`, `/v1/messages/count_tokens` | named server-sent events |
 | OpenAI Chat Completions | `/v1/chat/completions`, `/chat/completions` | `data:` lines, ended by `[DONE]` |
-| OpenAI Responses | `/v1/responses`, `/responses` | named events with sequence numbers |
+| OpenAI Responses | `/v1/responses`, `/responses`; `GET` and `DELETE` of `/v1/responses/{response_id}`, `/responses/{response_id}` | named events with sequence numbers |
 | OpenAI Embeddings | `/v1/embeddings`, `/embeddings` | never |
 | Amazon Bedrock Converse | `/model/{modelId}/converse`, `/converse-stream`, `/count-tokens` | AWS event stream |
 | Gemini API | `/v1beta/models/{model}:generateContent` (also under `v1`, and `tunedModels/`), `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents` | `data:` lines with `?alt=sse`, otherwise one JSON array |
@@ -47,6 +47,46 @@ Embeddings, whose request has none.
 
 Chat Completions sends its usage chunk only when the request asks for it with
 `stream_options.include_usage`. The other protocols always report their usage.
+
+## Stored Responses
+
+OpenAI Responses keeps each answer, streamed or not, so that it can be read back and deleted:
+
+```python
+first = client.responses.create(model="gpt-test", input="hello")
+assert client.responses.retrieve(first.id) == first
+client.responses.create(model="gpt-test", input="again", previous_response_id=first.id)
+client.responses.delete(first.id)
+```
+
+- `store: false` keeps nothing; a missing `store` is true. An error is not kept, nor is an
+  answer that a `cut`, `truncate` or `midstream` fault broke. One cut at its output limit is
+  kept as sent, `incomplete`.
+- An answer is kept from the moment its first byte goes out, whole. A client that leaves
+  during a [`ttft_ms` or `slow`](directive.md#pace) wait leaves nothing kept; one that leaves a
+  paced stream half way leaves the whole Response, which can also be retrieved while the
+  stream is still running. INFERRED: what the vendor keeps then is not published.
+- A retrieval or deletion waits `ttft_ms` as any answer does, `[defaults]` included; `stop`
+  changes nothing in it.
+- A Response says `previous_response_id`, `store` and `background`. `background` is always
+  false: the mock answers at once, whatever the request asked.
+- A Response is its label's, and with
+  [`partition_by_credential`](configuration.md#partitioning-by-credential) its credential's.
+  Over all of them, the last 1000 are kept in memory, in at most 64 MiB of bodies, the
+  oldest dropped first; an answer larger than that by itself is not kept.
+  `POST /stuntllm/reset` forgets them.
+- An id is a segment that starts with `resp_`; any other after `/responses/` is not this
+  route's, so a [label](directive.md) may end in `responses`.
+- A retrieval or deletion of a Response that is not there is a 404. Both take a directive in
+  the URL or a header, as any request does, and are metered in nothing.
+- With [providers declared](vendors.md#standing-in-for-a-vendor), a `previous_response_id`
+  that is not kept is a 400, `previous_response_not_found`. Without them it is answered.
+- A follow-up's earlier turns are **not counted**: its usage and its `cache: "auto"` count
+  are those of what the request itself carries.
+- Not served: streaming a retrieval, `background` execution, `/cancel`, `/input_items` and
+  conversations. The Responses answers of a batch are not kept, and say `store: false`.
+  Azure OpenAI's paths keep nothing: its answers say `store` as asked, and
+  there is no retrieval or deletion under them.
 
 # Gemini, Vertex AI, Azure, images, audio and rerank
 

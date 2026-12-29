@@ -222,6 +222,13 @@ gateway built on LiteLLM believes that same map, so a mock seeded from it alone 
 the map's own mistakes: for the models a deployment relies on, check the table against the
 vendor's documentation, as the preset does.
 
+### Following a stored Response
+
+A vendor knows which Responses it keeps. With providers declared, a `previous_response_id`
+that this label (and, partitioned by credential, this credential) has no
+[stored Response](protocols.md#stored-responses) for is a 400,
+`previous_response_not_found`. This needs no rule pack.
+
 ## Usage with no directive
 
 With providers declared, a request with no directive of its own is not answered with the fixed

@@ -196,3 +196,19 @@ def test_midstream_fails_the_response(openai_client: OpenAI) -> None:
 def test_a_body_the_api_refuses_is_refused_in_its_words(openai_client: OpenAI) -> None:
     with pytest.raises(openai.BadRequestError, match=r"Unknown parameter: 'bogus'\."):
         openai_client.responses.create(model=MODEL, input=ask(), extra_body={"bogus": 1})
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_retrieve_and_delete(openai_client: OpenAI, stream: bool) -> None:
+    if stream:
+        with openai_client.responses.stream(model=MODEL, input=ask(text="Hi there")) as events:
+            created_id = events.get_final_response().id
+    else:
+        created_id = openai_client.responses.create(model=MODEL, input=ask(text="Hi there")).id
+
+    kept = openai_client.responses.retrieve(created_id)
+    assert (kept.id, kept.status, kept.output_text) == (created_id, "completed", "Hi there")
+
+    openai_client.responses.delete(created_id)
+    with pytest.raises(openai.NotFoundError):
+        openai_client.responses.retrieve(created_id)

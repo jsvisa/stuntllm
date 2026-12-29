@@ -115,6 +115,20 @@ def response_object(
         "tool_choice": "auto",
         "parallel_tool_calls": True,
         **{key: value for key, value in _echo(plan).items() if key != "instructions"},
+        **_state(plan),
+    }
+
+
+def _state(plan: ResponsePlan) -> dict[str, Any]:
+    """What the Response object says of its state. `background` is always false: the mock
+    answers at once whatever the request asked, and does not claim work it did not do."""
+    request = plan.request
+    if not isinstance(request, ResponsesRequest):
+        return {}
+    return {
+        "previous_response_id": request.previous_response_id,
+        "store": request.store,
+        "background": False,
     }
 
 

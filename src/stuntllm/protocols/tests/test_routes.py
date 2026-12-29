@@ -224,3 +224,10 @@ def test_between_rest_routes_the_longer_one_wins() -> None:
     )
     routed = route_of(app, "POST", f"/model-invocation-job/{arn}")
     assert (routed.route.operation, routed.method_allowed) == ("get", False)
+
+
+def test_a_parameter_may_have_to_start_with_a_prefix() -> None:
+    route = Route("GET", "/responses/{response_id}", "retrieve", param_prefix="resp_")
+    assert route.matches(["responses", "resp_1"]) == {"response_id": "resp_1"}
+    assert route.matches(["responses", "files"]) is None
+    assert route.matches(["responses", "resp_"]) is None

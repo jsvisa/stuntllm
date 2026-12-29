@@ -154,6 +154,16 @@ were written, so these are the shapes to check first against a recorded response
   (`serviceUnavailableException`), and the header `x-amzn-bedrock-content-type` of a stream.
   The SDKs' parsers settled these two shapes.
 - What a content filter looks like on each protocol.
+- Stored Responses: the text of the 404 for a Response that is not there, its `type` and its
+  null `code`; the text of the 400 for a `previous_response_id` that is not kept, with its
+  status and `param`; and that a Response whose stream the client left is kept, whole, and
+  can be retrieved while that stream is still running. OpenAI's OpenAPI file
+  gives the 404 and no text; the official Python SDK names the code
+  `previous_response_not_found`; the wordings are as users published them
+  (https://github.com/BerriAI/litellm/issues/34422,
+  https://github.com/Soju06/codex-lb/issues/395,
+  https://github.com/Brontir/NInferno/issues/513). The delete answer's body is the OpenAPI
+  file's. `store` on the Response object is in that file's examples and not in the SDK's type.
 - The embedding vectors: fixed, reproducible values that are not a model's.
 - Context editing: an empty `applied_edits` where no edit changed anything, the token counts
   of what was cleared, and every refusal of `context_management`.

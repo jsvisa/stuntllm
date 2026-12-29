@@ -42,7 +42,11 @@ WEATHER = {"name": "get_weather", "input": {"city": "Paris"}}
 def test_routes() -> None:
     assert CODEC.routes() == (
         Route("POST", "/v1/responses", "responses"),
+        Route("GET", "/v1/responses/{response_id}", "retrieve", param_prefix="resp_"),
+        Route("DELETE", "/v1/responses/{response_id}", "delete", param_prefix="resp_"),
         Route("POST", "/responses", "responses"),
+        Route("GET", "/responses/{response_id}", "retrieve", param_prefix="resp_"),
+        Route("DELETE", "/responses/{response_id}", "delete", param_prefix="resp_"),
     )
 
 
@@ -136,6 +140,9 @@ def test_response_body() -> None:
         "tools": [],
         "tool_choice": "auto",
         "parallel_tool_calls": True,
+        "previous_response_id": None,
+        "store": True,
+        "background": False,
     }
 
 

@@ -516,3 +516,11 @@ def test_errors_are_in_openais_format() -> None:
     response = CODEC.error(ErrorKind.RATE_LIMIT, retry_after=7)
     assert (response.status, dict(response.headers)["retry-after"]) == (429, "7")
     assert body_of(response)["error"]["code"] == "rate_limit_exceeded"
+
+
+def test_a_responses_line_does_not_say_its_answer_is_stored() -> None:
+    body = {"model": "gpt-test", "input": "hi", "store": True}
+    answered, _, ok = answer_line(line("request-1", "/v1/responses", **body))
+
+    assert ok is True
+    assert answered["response"]["body"]["store"] is False

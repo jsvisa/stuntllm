@@ -408,6 +408,8 @@ class Stuntllm:
             problem = self.vendors.served_by(served) or self.vendors.shadowed_by(paths)
             if problem is not None:
                 raise ProviderError(problem)
+        for codec in self.codecs:
+            codec.standing_in = self.vendors.declared
         # An entry of the log then names the provider that answered it.
         self.recorder.standing_in = self.vendors.declared
         if self.vendors.declared:
@@ -703,16 +705,20 @@ class Stuntllm:
             if isinstance(reached, Refused):
                 return await self._refuse(connection, codec, incoming, reached)
             provider = reached
+        account = ""
+        if self.partition_by_credential:
+            account = credentials.fingerprint(incoming.headers, query)
+        incoming = replace(incoming, label=routed.label, account=account)
         try:
             _check_spec(codec, incoming)
             description = codec.parse(incoming)
         except RefusedError as refused:
-            response = codec.refuses(incoming, refused.kind, refused.message)
+            response = codec.refused(incoming, refused)
             await connection.send(response)
             return response.status, outcome
         outcome = _Outcome(model=description.model, stream=description.stream)
         model: Model | None = None
-        if provider is not None:
+        if provider is not None and codec.names_model(incoming):
             served = self.vendors.model(provider, codec.name, description.model)
             if isinstance(served, Refused):
                 return await self._refuse(connection, codec, incoming, served)
@@ -730,9 +736,7 @@ class Stuntllm:
                 response = codec.refuses(incoming, ErrorKind.INVALID_REQUEST, found)
                 await connection.send(response)
                 return response.status, outcome
-        account = ""
         if self.partition_by_credential:
-            account = credentials.fingerprint(incoming.headers, query)
             description, outcome.dropped_thinking = _in_account(
                 codec, incoming, description, account
             )
@@ -779,7 +783,7 @@ class Stuntllm:
             try:
                 description = codec.settle(description, directive)
             except RefusedError as refused:
-                response = codec.refuses(incoming, refused.kind, refused.message)
+                response = codec.refused(incoming, refused)
                 await connection.send(response)
                 return response.status, outcome
             usage = self._counted_usage(
@@ -813,7 +817,8 @@ class Stuntllm:
         finally:
             await connection.close()
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
-        if 200 <= status < 300 and plan.error is None and not codec.hides_body:
+        answered = 200 <= status < 300 and plan.error is None
+        if answered and plan.request.carries_answer and not codec.hides_body:
             outcome.answer = answer_of(plan)
         return status, outcome
 

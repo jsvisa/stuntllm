@@ -35,6 +35,10 @@ class Route:
     """What the route does, such as `messages`; the codec tells its methods apart by it."""
     socket: bool = False
     """The route is a WebSocket conversation: its GET is a handshake, not a request for a body."""
+    param_prefix: str = ""
+    """What every parameter of the route has to start with, and be longer than, as a vendor's
+    ids do (`resp_`). A segment without it is not the route's: a label in front of another
+    route may then end in the word this route starts with."""
 
     def __post_init__(self) -> None:
         if not self.path.startswith("/"):
@@ -87,7 +91,13 @@ class Route:
         ended = _match_all(pattern[split + 1 :], segments[len(segments) - trailing :])
         if matched is None or taken is None or ended is None:
             return None
-        return {**matched, **taken, **ended}
+        params = {**matched, **taken, **ended}
+        prefix = self.param_prefix
+        if prefix and not all(
+            value.startswith(prefix) and len(value) > len(prefix) for value in params.values()
+        ):
+            return None
+        return params
 
 
 def _is_parameter(segment: str) -> bool:
@@ -173,6 +183,11 @@ class IncomingRequest:
     """Header names and values, the names lower-cased."""
     body: bytes
     session: object | None = None
+    label: str = ""
+    """The path prefix in front of the route, which keeps one test's state from another's."""
+    account: str = ""
+    """Whose credential the request carries, where the server takes each for an account of its
+    own (`partition_by_credential`); else empty."""
 
     @property
     def json(self) -> dict[str, Any] | None:
@@ -270,6 +285,10 @@ class Codec:
     call in between, as a batch codec does for each of its lines, merges them itself.
     None when the server was given none."""
 
+    standing_in: bool = False
+    """Providers are declared, so the mock stands in for vendors and may refuse what only a
+    vendor's state can tell. The server sets it on each codec."""
+
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
         raise NotImplementedError
@@ -344,6 +363,12 @@ class Codec:
         """
         return self.error(kind, message)
 
+    def refused(self, request: IncomingRequest, error: RefusedError) -> Response:
+        """How a refusal the codec raised itself is answered: by default as `refuses` answers
+        its kind and message. A codec whose refusal says more raises a subclass and reads it
+        here."""
+        return self.refuses(request, error.kind, error.message)
+
     def not_found(self, message: str) -> Response:
         """The protocol's own answer to a request for something that is not there, said in
         `message`: a path it does not serve, or one a provider declared in the configuration
@@ -359,6 +384,11 @@ class Codec:
         Anthropic's 404 `not_found_error`, OpenAI's 404 `model_not_found`, Bedrock's 400
         `ValidationException`, and so on. The default is `not_found`, naming the model."""
         return self.not_found(f"model: {model}")
+
+    def names_model(self, request: IncomingRequest) -> bool:
+        """Whether a request of this operation names a model, which a declared provider then
+        has to know. One that reads or deletes something kept names none."""
+        return True
 
     def open(self, request: IncomingRequest) -> object | None:
         """The state of one conversation on the codec's socket routes.
