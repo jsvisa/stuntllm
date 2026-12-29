@@ -124,7 +124,7 @@ def test_the_adapter_refreshes_its_token_at_the_mock_and_then_reaches_claude(
     assert request["body"]["anthropic_version"] == "vertex-2023-10-16"
     assert "model" not in request["body"]
     # What the client got is Anthropic's answer, with the usage counted from the request.
-    assert answer.choices[0].message.content.endswith(".")
+    assert answer.choices[0].finish_reason == "length"
     assert answer.usage.completion_tokens == 64
 
 
@@ -156,7 +156,9 @@ def test_a_stream_of_claude_on_vertex_is_anthropics_event_stream(
     text = "".join(
         chunk.choices[0].delta.content or "" for chunk in chunks if getattr(chunk, "choices", None)
     )
-    assert text.endswith(".")
+    assert text
+    reasons = [c.choices[0].finish_reason for c in chunks if getattr(c, "choices", None)]
+    assert [reason for reason in reasons if reason] == ["length"]
     request = [entry for entry in vendors.requests() if entry["protocol"] == "vertex_ai"][-1]
     assert request["path"].endswith(f"{MODEL}:streamRawPredict")
     assert request["stream"] is True

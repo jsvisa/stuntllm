@@ -267,3 +267,24 @@ def test_a_plan_reads_its_blocks_back_from_json() -> None:
         }
     )
     assert block_types(plan) == ["text", "tool_call"]
+
+
+def test_a_stop_key_says_why_the_answer_ended_and_leaves_its_content_alone() -> None:
+    plan = build_plan(parse_directive({"text": "abc", "stop": "max_tokens"}), request())
+    assert plan.stop == "max_tokens"
+    assert [block.text for block in plan.blocks if block.type == "text"] == ["abc"]
+    calls = build_plan(parse_directive({**TOOLS, "stop": "max_tokens"}), request())
+    assert (calls.stop, block_types(calls)) == ("max_tokens", ["text", "tool_call"])
+
+
+def test_a_content_filter_wins_over_the_stop_key_and_an_error_has_no_answer_to_stop() -> None:
+    directive = parse_directive({"stop": "max_tokens"})
+    filtered = build_plan(directive, request(), failure=Failure(kind=ErrorKind.CONTENT_FILTER))
+    assert (filtered.stop, filtered.blocks) == ("content_filter", ())
+    failed = build_plan(directive, request(), failure=Failure(kind=ErrorKind.RATE_LIMIT))
+    assert (failed.error, failed.blocks) == (ErrorKind.RATE_LIMIT, ())
+
+
+def test_an_unknown_stop_is_refused() -> None:
+    with pytest.raises(ValueError, match="stop"):
+        parse_directive({"stop": "end_turn"})

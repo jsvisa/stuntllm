@@ -9,20 +9,23 @@ cache field. So a request with no directive is answered as a vendor would, from 
 - its output is the least of the limit the request names and the `[usage]` table's `output`,
   and with no limit in the request the table's own; with thinking or reasoning on, the table's
   `reasoning_share` of that output is reasoning;
+- a limit under the table's `output` cuts the answer: its text and thinking stop at the limit,
+  mid-sentence, and it says it stopped there (`stop: "max_tokens"`);
 - its text is about as long as its output, four bytes a token as the input is counted, made
   from the request so the same request always gets the same text, and a thinking block as long
   as the reasoning.
 
 Every rule is deterministic, so the same request always reports the same usage. A key a
 directive or the `[defaults]` table sets still wins: the stand-in lies under the defaults, key
-by key, and a request that carries a directive of its own is scripted as it always was.
+by key, and a request that carries a directive of its own is scripted as it always was. An
+answer whose output or content the `[defaults]` table scripts is not cut.
 """
 
 from __future__ import annotations
 
 import hashlib
 import random
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from stuntllm.core import jsonio
@@ -48,6 +51,10 @@ VOCABULARY = (
     "between both being under never day same another know while last might"
 )
 """The plain words a reply's text is made of, as a sentence, the same on every run."""
+
+SCRIPTING = frozenset({"output", "iterations", "text", "thinking", "tool_calls", "blocks"})
+"""The keys that script what is answered: a `[defaults]` table that sets one of them keeps the
+stand-in from cutting the answer at the request's limit."""
 
 WORDS = VOCABULARY.split()
 """What the reply's text is made of: plain words, the same on every run."""
@@ -111,10 +118,12 @@ def stand_in(
     model: Model | None,
     usage: Usage,
     description: RequestDescription,
+    scripted: Collection[str] = (),
 ) -> dict[str, Any]:
     """The directive a request with none is answered by, as the keys a test would write: the
     input counted from the prompt, and the output, the reasoning and the text the `[usage]`
-    table and the request's own limit decide."""
+    table and the request's own limit decide. `scripted` is the keys the `[defaults]` table
+    lays over these."""
     limit = limit_of(body)
     output = usage.output if limit is None else min(limit, usage.output)
     if reasoning_on(protocol, body, model, description):
@@ -122,13 +131,23 @@ def stand_in(
     else:
         reasoning = 0
     text = output - reasoning
-    return {
+    cut = limit is not None and limit < usage.output and SCRIPTING.isdisjoint(scripted)
+
+    def reply(part: str, tokens: int) -> str:
+        whole = reply_text(seed(part, body), tokens)
+        # The words are ASCII, so a character is a byte.
+        return whole[: tokens * BYTES_PER_TOKEN] if cut else whole
+
+    keys: dict[str, Any] = {
         "cache": "auto",
         "output": output,
         "reasoning": reasoning,
-        "text": reply_text(seed("text", body), text),
-        "thinking": reply_text(seed("thinking", body), reasoning),
+        "text": reply("text", text),
+        "thinking": reply("thinking", reasoning),
     }
+    if cut:
+        keys["stop"] = "max_tokens"
+    return keys
 
 
 TRANSPORT = ("stream", "stream_options")

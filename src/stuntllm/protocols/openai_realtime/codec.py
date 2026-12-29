@@ -66,6 +66,7 @@ from stuntllm.core.response import Response
 from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, error_status
 from stuntllm.protocols.openai_compat.errors import ERROR_MESSAGES, ERRORS
+from stuntllm.protocols.openai_compat.responses import INCOMPLETE
 from stuntllm.transports import websocket
 
 HANDSHAKE = "handshake"
@@ -451,7 +452,7 @@ class OpenAIRealtimeCodec(Codec):
         # the same plan is not added twice.
         if output and (not talk.items or talk.items[-1].get("id") != output[-1]["id"]):
             talk.items.extend(deepcopy(output))
-        status = "incomplete" if filtered else "completed"
+        status = "incomplete" if plan.stop in INCOMPLETE else "completed"
         done = self._response_object(plan, request, talk, status, [modality], output)
         done["usage"] = usage_object(plan.usage, audio=spoke)
         run.emit("response.done", response=done)
@@ -491,7 +492,9 @@ class OpenAIRealtimeCodec(Codec):
             "usage": None,
         }
         if status == "incomplete":
-            object_["status_details"] = {"type": "incomplete", "reason": "content_filter"}
+            # `RealtimeResponseStatus.reason` in the `openai` SDK
+            # (`types/realtime/realtime_response_status.py`).
+            object_["status_details"] = {"type": "incomplete", "reason": INCOMPLETE[plan.stop]}
         return object_
 
     def _conversation(self, request: IncomingRequest | RealtimeRequest) -> Conversation:

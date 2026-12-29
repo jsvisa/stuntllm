@@ -624,6 +624,16 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | Headers on a 200 | The usage headers are sent on an answer too, but only when the directive set a window's value; a status header is never sent on a 200. | Nothing is invented on a provider's wire that the test did not ask for. |
 | What is left out | A usage counter, Anthropic's rate-limit tiers, `x-codex-limit-name`, `x-codex-promo-message`, `x-codex-rate-limit-reached-type` and the `x-codex-credits-*` headers, and Claude Max's account-level variants. | Each needs a stateful model or a wire shape no probe of the agents reached; a later phase takes them when a test asks. |
 
+## Decisions taken for cut answers
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| The key | `stop`, with the one value `max_tokens`. It sets the word the answer ends with and touches nothing else. | A test scripts content and usage already; the reason they ended was all that was missing. |
+| With other keys | An error sends no answer, `content_filter` wins over `stop`, and a stream a fault breaks off never says why it ended. `stop` with `tool_calls` is taken as written. | A fault is what goes wrong with the answer; a script that asks for both gets both. |
+| The stand-in | With providers declared and no directive, a limit under the `[usage]` output cuts the text and thinking to it and ends with `max_tokens`. An equal or higher limit changes nothing. | A client's truncation handling cannot be tested against a mock that always finishes. |
+| Scripted answers | Never cut or relabelled by the request's limit: not a directive's, not one whose `[defaults]` set `output` or content, and nothing on a mock with no providers. | What a test wrote is what it gets, and the defaults stay compatible. |
+| What is left out | A cut in the middle of a tool call, and stop sequences. | Neither has a test asking for it, and a partial call needs a shape of its own on every protocol. |
+
 ## Protocols
 
 Text:

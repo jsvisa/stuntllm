@@ -796,6 +796,7 @@ class Stuntllm:
                 model,
                 self.vendors.usage_for(provider, model),
                 description,
+                scripted=self.defaults or (),
             )
         )
 

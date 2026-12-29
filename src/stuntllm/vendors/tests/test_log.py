@@ -146,7 +146,9 @@ def test_the_body_limit_cuts_a_long_body_and_says_so() -> None:
     with running(providers=LIMITED, usage=USAGE, body_limit=400) as mock:
         claude = claude_at(mock.url)
         try:
-            claude.messages.create(model="claude-plain", max_tokens=64, messages=ask("word " * 200))
+            claude.messages.create(
+                model="claude-plain", max_tokens=4096, messages=ask("word " * 200)
+            )
         finally:
             claude.close()
         (entry,) = mock.requests()

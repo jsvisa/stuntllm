@@ -68,7 +68,7 @@ def claude(standing: Running) -> Iterator[anthropic.Anthropic]:
 def messages(claude: anthropic.Anthropic, bound: bool, header: str | None) -> Any:
     return claude.messages.create(
         model="claude-opus-5-5",
-        max_tokens=64,
+        max_tokens=4096,
         messages=[{"role": "user", "content": "hi"}],
         extra_body={"thinking": thinking(bound)},
         extra_headers={"anthropic-beta": header} if header is not None else {},
@@ -144,7 +144,7 @@ def test_converse(standing: Running) -> None:
 def invoke(bedrock: Any, bound: bool, listed: list[str] | None) -> Any:
     body: dict[str, Any] = {
         "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": 64,
+        "max_tokens": 4096,
         "messages": [{"role": "user", "content": "hi"}],
         "thinking": thinking(bound),
     }

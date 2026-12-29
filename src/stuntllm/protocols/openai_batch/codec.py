@@ -26,7 +26,7 @@ from stuntllm.core import jsonio, models
 from stuntllm.core.directives import DirectiveError, resolve_directive
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.jobs import FileStore, Job, JobBoard, JobState
-from stuntllm.core.plan import RequestDescription, ResponsePlan, StopReason, build_plan, token_hex
+from stuntllm.core.plan import RequestDescription, ResponsePlan, build_plan, token_hex
 from stuntllm.core.response import Response
 from stuntllm.core.usage import Usage
 from stuntllm.protocols.base import (
@@ -110,8 +110,7 @@ def _chat(plan: ResponsePlan) -> Response:
 
 
 def _responses(plan: ResponsePlan) -> Response:
-    status = "incomplete" if plan.stop is StopReason.CONTENT_FILTER else "completed"
-    return json_response(responses.response_object(plan, status))
+    return json_response(responses.response_object(plan, responses.STATUSES[plan.stop]))
 
 
 _CHAT = _Endpoint(

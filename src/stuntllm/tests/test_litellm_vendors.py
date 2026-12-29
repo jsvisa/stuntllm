@@ -73,7 +73,7 @@ def test_an_anthropic_model_reaches_the_anthropic_provider(
     )
     assert entry["model"] == "claude-haiku-4-5"
     # No directive anywhere: the text is made from the request, and the usage counted from it.
-    assert answer.choices[0].message.content.endswith(".")
+    assert answer.choices[0].finish_reason == "length"
     assert answer.usage.completion_tokens == 64
     assert entry["answer"]["text"] == answer.choices[0].message.content
 

@@ -31,6 +31,8 @@ STOP_REASONS: dict[StopReason, str] = {
     StopReason.END_TURN: "end_turn",
     StopReason.TOOL_CALLS: "tool_use",
     StopReason.CONTENT_FILTER: "content_filtered",
+    # `StopReason` in botocore's bedrock-runtime service model.
+    StopReason.MAX_TOKENS: "max_tokens",
 }
 
 

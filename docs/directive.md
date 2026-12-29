@@ -45,6 +45,7 @@ Every key is optional. An unknown key is an error, so a typo never passes silent
 | `text` | `"ok"` | The reply's text. `""` leaves it out. |
 | `thinking` | – | The reply's reasoning text. Anthropic answers it only when the request enabled thinking; Responses puts it in the reasoning summary only when the request asked for one; Chat Completions reports no reasoning text. |
 | `tool_calls` | `[]` | `[{"name": "get_weather", "input": {"city": "Paris"}}]`: the calls the reply makes, with arguments split across the chunks of a stream. |
+| `stop` | – | `"max_tokens"`, the only value: the answer says the request's output limit cut it, see [Why an answer ended](#why-an-answer-ended). |
 | `iterations` | `[]` | Anthropic's inner inferences of a multi-inference answer; the reply's own usage is then the sum of the `message` ones. |
 | `fault` | – | An error or a fault, see below. |
 | `retry_after` | `1` | The seconds a 429 sends in `retry-after`. |
@@ -78,6 +79,33 @@ In Anthropic's Messages format, a message's `content` counts the same as a strin
 one text block. The `content` of a `tool_result` does not: the two shapes are two prompts, so a
 client or gateway that changes the shape of an earlier result between turns gets no cache read past
 it. [Not checked](fidelity.md#what-is-verified-and-what-is-not) against Anthropic's own API.
+
+## Why an answer ended
+
+An answer ends by its own content: with tool calls where it makes any, else at the end of its
+turn. `stop: "max_tokens"` says instead that the output limit cut it:
+
+| Protocol | What the answer says |
+| --- | --- |
+| Anthropic Messages, Vertex AI's Claude, Bedrock InvokeModel and Converse | stop reason `max_tokens` |
+| OpenAI Chat Completions, Azure and the OpenAI-compatible providers | `finish_reason: "length"` |
+| OpenAI and Azure Responses | `status: "incomplete"` with `incomplete_details.reason: "max_output_tokens"`; a stream ends in `response.incomplete` |
+| Realtime | a `response.done` with status `incomplete`, reason `max_output_tokens` |
+| Gemini API and Vertex AI | `finishReason: "MAX_TOKENS"` |
+
+The key changes that word and nothing else: the content, the tool calls and the usage are the
+directive's, as long as they are set, and the request's own limit is not read. A scripted
+answer is never cut or relabelled because of that limit: `output=1000` under `max_tokens: 100`
+still ends on its own. (With providers declared, an answer to a request with no directive
+[is cut at the limit](vendors.md#usage-with-no-directive).)
+
+With other keys:
+
+- an error `fault` sends no answer, so `stop` says nothing;
+- `content_filter` wins: the answer says it was filtered;
+- under `cut`, `truncate` or `midstream` a stream breaks off before it could say why it ended;
+  `slow` delivers the answer as it is;
+- an answer with no stop reason (embeddings, images, audio, rerank) ignores it.
 
 ## Faults
 

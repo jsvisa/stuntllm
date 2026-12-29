@@ -28,6 +28,8 @@ STOP_REASONS: dict[StopReason, str] = {
     StopReason.END_TURN: "end_turn",
     StopReason.TOOL_CALLS: "tool_use",
     StopReason.CONTENT_FILTER: "refusal",
+    # `StopReason` in the `anthropic` SDK (`types/stop_reason.py`).
+    StopReason.MAX_TOKENS: "max_tokens",
 }
 
 ERRORS: dict[ErrorKind, tuple[int, str]] = {
