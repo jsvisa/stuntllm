@@ -82,6 +82,10 @@ class ConnectionDroppedError(RuntimeError):
     """
 
 
+class ClientLeftError(Exception):
+    """The client closed the connection while its answer was waiting."""
+
+
 def find_transport(*callables: Callable[..., object]) -> asyncio.Transport | None:
     """The connection's transport, when the server is uvicorn.
 
@@ -140,6 +144,9 @@ class AsgiConnection:
         self._send = send
         self._receive = receive
         self.started = False
+        self.status = 0
+        """The status the client has been given; 0 before the answer starts."""
+        self._gone: asyncio.Task[None] | None = None
         self._held: bytes | None = None
         self.ending: Callable[[], None] = _nothing
 
@@ -147,12 +154,45 @@ class AsgiConnection:
         raw = [(name.lower().encode("latin-1"), value.encode("latin-1")) for name, value in headers]
         await self._send({"type": "http.response.start", "status": status, "headers": raw})
         self.started = True
+        self.status = status
 
     async def write(self, data: bytes) -> None:
         if data:
             held, self._held = self._held, data
             if held is not None:
                 await self._emit(held)
+
+    async def flush(self) -> None:
+        """Send the message kept back now: a paced stream waits before its next one."""
+        await self._release()
+
+    async def sleep(self, seconds: float) -> None:
+        """Wait, or raise `ClientLeftError` as soon as the client closes the connection.
+
+        Only for an HTTP request whose body has been read: all `receive` has left to say then
+        is that the client is gone. A server drops what is sent after that without a word, so
+        this is the one way to learn it.
+        """
+        if seconds <= 0:
+            await asyncio.sleep(0)
+            return
+        if self._gone is None:
+            self._gone = asyncio.create_task(self._disconnect())
+        done, _ = await asyncio.wait((self._gone,), timeout=seconds)
+        if done:
+            self._gone.result()
+            raise ClientLeftError
+
+    async def close(self) -> None:
+        """Stop watching for the client, if a wait started to."""
+        watcher, self._gone = self._gone, None
+        if watcher is not None:
+            watcher.cancel()
+            await asyncio.wait((watcher,))
+
+    async def _disconnect(self) -> None:
+        while (await self._receive())["type"] != "http.disconnect":
+            pass
 
     async def finish(self) -> None:
         self.ending()
@@ -224,6 +264,10 @@ class SocketConnection(AsgiConnection):
     async def start(self, status: int, headers: Sequence[tuple[str, str]]) -> None:
         self.started = True
 
+    async def sleep(self, seconds: float) -> None:
+        # The next message of a conversation is the client's to send, not a sign it left.
+        await asyncio.sleep(seconds)
+
     async def _emit(self, data: bytes) -> None:
         await self.channel.write(data.decode())
 
@@ -287,6 +331,8 @@ class _Outcome:
     calls and stop reason. None for an error, a refusal, or nothing that carried an answer."""
     dropped_thinking: int = 0
     """How many replayed thinking blocks of another account were left out of the prompt."""
+    client_left: bool = False
+    """Whether the client closed the connection while the answer waited."""
 
 
 def answer_of(plan: ResponsePlan) -> dict[str, Any]:
@@ -455,6 +501,7 @@ class Stuntllm:
             provider=provider,
             answer=outcome.answer,
             dropped_thinking=outcome.dropped_thinking,
+            client_left=outcome.client_left,
         )
         if self.access_log:
             logger.info("%s %s -> %s", method, path, status or "dropped")
@@ -743,13 +790,21 @@ class Stuntllm:
             usage=usage,
             answers=codec.answers,
         )
-        status = await answer(
-            plan,
-            codec,
-            connection,
-            limit_headers=codec.rate_limit_headers,
-            usage_headers=codec.usage_headers,
-        )
+        try:
+            status = await answer(
+                plan,
+                codec,
+                connection,
+                sleep=connection.sleep,
+                limit_headers=codec.rate_limit_headers,
+                usage_headers=codec.usage_headers,
+                # The pace is for HTTP answers; a socket conversation has none.
+                paced=not isinstance(connection, SocketConnection),
+            )
+        except ClientLeftError:
+            status, outcome.client_left = connection.status, True
+        finally:
+            await connection.close()
         outcome.usage = plan.usage if 0 < status < 400 and _is_metered(plan.request) else None
         if 200 <= status < 300 and plan.error is None and not codec.hides_body:
             outcome.answer = answer_of(plan)

@@ -214,6 +214,7 @@ class Recorder:
         provider: str | None = None,
         answer: Mapping[str, Any] | None = None,
         dropped_thinking: int = 0,
+        client_left: bool = False,
     ) -> None:
         """Put the request in the log, with what was asked and what was answered.
 
@@ -222,7 +223,9 @@ class Recorder:
         provider the request reached, or None under none, and `answer` what was sent: an
         entry carries both when the server stands in for vendors (`standing_in`).
         `dropped_thinking`, on an entry only when it is not 0, is how many replayed thinking
-        blocks of another account were left out of the prompt.
+        blocks of another account were left out of the prompt. `client_left`, on an entry only
+        when it is true, says the client closed the connection while the answer waited: `status`
+        is then 0, or the status it had been given if the answer had started.
         """
         with self._lock:
             self._sending.discard(arrival.id)
@@ -247,6 +250,8 @@ class Recorder:
             entry["answer"] = answer
         if dropped_thinking:
             entry["dropped_thinking"] = dropped_thinking
+        if client_left:
+            entry["client_left"] = True
         if self.enabled:
             with self._lock:
                 self._entries.append(entry)

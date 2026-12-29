@@ -369,6 +369,8 @@ The faults read as the Realtime API reads them:
 | `reset` | The socket is closed before anything is answered. |
 | `midstream` | The events up to the cut, then an `error` event with `type` `server_error`. The socket stays. |
 
+[`ttft_ms` and `chunk_ms`](directive.md#pace) are for HTTP answers; a conversation ignores them.
+
 In the request log the handshake is one entry, method `GET` with status `101`, and each event
 the client sends is an entry of its own, with method `WS` and the event as its body. Only a
 `response.create` has usage. A binary frame is logged as any binary body is, by its size and

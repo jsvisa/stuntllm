@@ -634,6 +634,17 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | Scripted answers | Never cut or relabelled by the request's limit: not a directive's, not one whose `[defaults]` set `output` or content, and nothing on a mock with no providers. | What a test wrote is what it gets, and the defaults stay compatible. |
 | What is left out | A cut in the middle of a tool call, and stop sequences. | Neither has a test asking for it, and a partial call needs a shape of its own on every protocol. |
 
+## Decisions taken for paced streams
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| The keys | `ttft_ms`, the wait before the first byte, and `chunk_ms`, the wait between two stream events, both `0` by default. They are directive keys, not `fault` values. | A pace goes with an answer and with a fault alike, and one `fault` value could not be combined. |
+| With `slow` | The waits add: `delay_ms`, then `ttft_ms`. | A pace set in `[defaults]` then does not make a request's `slow` any faster, and `slow` means what it did. |
+| HTTP errors | Not paced. `content_filter`, a 200, is. | The keys are about an answer being generated, and a provider refuses before it generates. A `[defaults]` pace then leaves a test's errors and retries quick. |
+| Jitter, rates, WebSocket | Left out: no jitter, no tokens per second, no rate per block, and a WebSocket conversation ignores both keys. | A fixed pace is what a test can assert on. A socket's next message is the client's to send, so it cannot say that the client left. |
+| A client that leaves | Every wait of an HTTP answer watches `receive` for `http.disconnect` and gives the answer up. The entry has `client_left: true`, with status `0` before the answer started and the status sent after. | uvicorn drops what is sent on a closed connection without an error, so the wait is the only place to learn it. An entry of a client that stayed is unchanged. |
+| Without the keys | Nothing is watched and events are written in the same loop as before. | A load test must not pay for a pace it did not ask for. |
+
 ## Protocols
 
 Text:
@@ -672,6 +683,7 @@ create, poll, download).
   `anthropic-ratelimit-unified-*`, ChatGPT's 429 for Codex), a plain 429 everywhere else.
 - Rate-limit response headers.
 - Faults: slow first byte, stream cut midway, a hang with no answer, a connection reset.
+- A chosen pace: a wait before the first byte and between stream events.
 - Binary outputs (image, audio, video) answered with small fixed sample files.
 
 ## How a test controls a response
