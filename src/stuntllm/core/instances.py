@@ -13,18 +13,26 @@ arguments, or a structured output's JSON. It is not a general solver. What it co
   `minimum`, `maximum`, the exclusive two and `multipleOf`.
 
 Nothing is handed out unchecked: a value is kept only where `_Checker` says the schema takes
-it. What the checker cannot judge (`pattern`, `not`, `if`, `contains`, `patternProperties`,
-`propertyNames`, `dependentRequired`, `unevaluated*`, `$dynamicRef`, a `$ref` that leaves the
-document) it does not vouch for, and there is then no instance, as there is none past a cap
-on depth, work or size.
+it. Its verdict is one of three: yes, no, or unknown, and only a yes is kept. Unknown is what
+it cannot judge (`pattern`, `not`, `if`, `contains`, `patternProperties`, `propertyNames`,
+`dependentRequired`, `unevaluated*`, `$dynamicRef`, a `$ref` that leaves the document or
+crosses a nested `$id`, a string outside its `format`, a malformed keyword), and it stays
+unknown under `anyOf` and `oneOf` until the other branches settle it.
+
+The request is the caller's to write, so every step of work is charged to one budget, by the
+size of what it reads, and there is no instance past it or past a cap on depth or size.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import math
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
+from datetime import date, datetime, time
 from fractions import Fraction
-from typing import Any, Final
+from typing import Any, Final, TypeGuard
+from urllib.parse import unquote
 
 from stuntllm.core import jsonio
 
@@ -33,7 +41,13 @@ BUILD_DEPTH: Final = 32
 CHECK_DEPTH: Final = 100
 """The same for the walk that checks a value against its schema."""
 STEPS: Final = 20_000
-"""The most work one instance may take, building and checking together."""
+"""The most work one instance may take, building, checking and measuring together: a unit for
+each schema, value or name read, and more for a long one. It bounds the time any request can
+cost to some tens of milliseconds."""
+REFERENCE: Final = 1000
+"""The longest `$ref` that is followed."""
+NUMBER_BITS: Final = 1100
+"""The largest integer read, in bits: every float fits."""
 ITEMS: Final = 100
 """The largest `minItems` that is honoured."""
 CHARACTERS: Final = 10_000
@@ -84,15 +98,17 @@ class NoInstance(ValueError):  # noqa: N818
     """There is no instance this module can vouch for."""
 
 
-def instance_of(schema: object) -> Any:
-    """A minimal instance of `schema`, or `NoInstance`."""
+def instance_of(schema: object, *also: object) -> Any:
+    """A minimal instance of `schema`, which takes each schema of `also` too, or `NoInstance`.
+    A `$ref` points into `schema`."""
     try:
         builder = _Builder(schema)
-        value = builder.build(schema, 0, frozenset())
-        if not builder.checker.takes(value, schema):
+        goals = [(one, frozenset[str]()) for one in (schema, *also)]
+        value = builder.build(goals, 0, frozenset())
+        if not all(builder.checker.takes(value, one) is True for one in (schema, *also)):
             raise NoInstance("no value was found that the schema takes")
         # A `const`, `enum` or `default` comes from the request as it is.
-        _measure(value)
+        _measure(value, builder.budget)
     except (_Unbuildable, _OverBudget, ArithmeticError, TypeError, ValueError) as error:
         raise NoInstance(str(error)) from None
     except RecursionError:
@@ -100,56 +116,96 @@ def instance_of(schema: object) -> Any:
     return value
 
 
-def _measure(value: object) -> None:
-    """Refuse a value too large or too deep to send, or one that has no JSON."""
-    found = [(value, 0)]
-    size = 0
-    while found:
-        item, depth = found.pop()
-        size += 1
-        if isinstance(item, str):
-            size += len(item)
-        elif isinstance(item, dict):
-            size += sum(len(key) for key in item)
-            found.extend((one, depth + 1) for one in item.values())
-        elif isinstance(item, list):
-            found.extend((one, depth + 1) for one in item)
-        elif isinstance(item, float) and not math.isfinite(item):
-            raise _OverBudget("a number that JSON cannot write")
-        if size > SIZE or depth > BUILD_DEPTH:
-            raise _OverBudget("the instance is too large")
-    # A lone surrogate or an endless integer has no wire form.
-    jsonio.dumps(value).encode()
+Goal = tuple[object, frozenset[str]]
+"""A schema a value has to take, with the references followed to reach it: following one of
+them again would build a schema inside itself. Each schema has its own, so two that share a
+base do not see each other's."""
+Part = tuple[Mapping[str, Any], frozenset[str]]
+"""A goal whose keywords apply, once its `$ref` and `allOf` are goals of their own."""
+Used = frozenset[tuple[int, str]]
+"""The `anyOf`s and `oneOf`s a branch has been taken from, by schema and keyword."""
 
 
 class _Budget:
     def __init__(self) -> None:
         self.left = STEPS
 
-    def step(self) -> None:
-        self.left -= 1
+    def charge(self, cost: int = 1) -> None:
+        self.left -= cost
         if self.left < 0:
             raise _OverBudget("the schema takes too much work")
 
 
-def _resolve(root: object, ref: object) -> object:
-    """What a local `$ref` points at."""
-    if not isinstance(ref, str) or not (ref == "#" or ref.startswith("#/")):
-        raise _Unbuildable(f"only a local $ref is followed, not {ref!r}")
+def _weight(value: object) -> int:
+    """What reading one value costs: more for a long string or a long integer."""
+    if isinstance(value, str):
+        return 1 + len(value) // 64
+    if isinstance(value, int):
+        return 1 + value.bit_length() // 64
+    return 1
+
+
+def _measure(value: object, budget: _Budget) -> None:
+    """Refuse a value too large or too deep to send, or one that has no JSON."""
+    found = [(value, 0)]
+    size = 0
+    while found:
+        item, depth = found.pop()
+        budget.charge(_weight(item))
+        size += 1
+        if isinstance(item, str):
+            size += len(item)
+        elif isinstance(item, int):
+            size += item.bit_length() // 3
+        elif isinstance(item, dict):
+            budget.charge(len(item))
+            size += sum(len(key) for key in item)
+            found.extend((one, depth + 1) for one in item.values())
+        elif isinstance(item, list):
+            budget.charge(len(item))
+            found.extend((one, depth + 1) for one in item)
+        elif isinstance(item, float) and not math.isfinite(item):
+            raise _OverBudget("a number that JSON cannot write")
+        if size > SIZE or depth > BUILD_DEPTH:
+            raise _OverBudget("the instance is too large")
+    # A lone surrogate has no wire form.
+    jsonio.dumps(value).encode()
+
+
+def _nested_base(schema: object, root: object) -> bool:
+    """Whether a schema below the root has an `$id`, which changes what a `$ref` in it
+    points into."""
+    return schema is not root and isinstance(schema, Mapping) and isinstance(schema.get("$id"), str)
+
+
+def _resolve(root: object, ref: object, budget: _Budget) -> object:
+    """What a local `$ref` points at: a JSON pointer, percent-encoded as a URI fragment."""
+    if not isinstance(ref, str):
+        raise _Unbuildable("a $ref is a string")
+    budget.charge(1 + len(ref) // 8)
+    if len(ref) > REFERENCE or not (ref == "#" or ref.startswith("#/")):
+        raise _Unbuildable("only a short local $ref is followed")
     target = root
-    for part in ref[2:].split("/") if ref != "#" else ():
+    for part in unquote(ref[2:]).split("/") if ref != "#" else ():
         name = part.replace("~1", "/").replace("~0", "~")
         if isinstance(target, Mapping) and name in target:
             target = target[name]
-        elif isinstance(target, list) and name.isdigit() and int(name) < len(target):
+        elif (
+            isinstance(target, list)
+            and name.isascii()
+            and name.isdecimal()
+            and int(name) < len(target)
+        ):
             target = target[int(name)]
         else:
             raise _Unbuildable(f"$ref {ref!r} points at nothing")
+        if _nested_base(target, root):
+            raise _Unbuildable("a $ref across a nested $id is not followed")
     return target
 
 
 class _Builder:
-    """Proposes a value for a schema; `checker` says whether it stands."""
+    """Proposes a value for some schemas; `checker` says whether it stands."""
 
     def __init__(self, root: object) -> None:
         self.root = root
@@ -157,146 +213,239 @@ class _Builder:
         self.checker = _Checker(root, self.budget)
         self.written = 0
 
-    def build(self, schema: object, depth: int, refs: frozenset[str]) -> Any:
-        self.budget.step()
+    def build(self, goals: list[Goal], depth: int, used: Used) -> Any:
+        self.budget.charge()
         if depth > BUILD_DEPTH:
             raise _Unbuildable("the schema nests too deeply")
-        if schema is True:
+        parts = self.flatten(goals)
+        if not parts:
             return None
-        if not isinstance(schema, Mapping):
-            raise _Unbuildable("no value is taken")
-        merged, refs = self.flatten(schema, depth, refs)
-        if "const" in merged:
-            return merged["const"]
-        if "enum" in merged:
-            return self.first_of(merged["enum"], merged)
-        if "default" in merged and self.checker.takes(merged["default"], merged):
-            return merged["default"]
+        for schema, _ in parts:
+            if "const" in schema:
+                return schema["const"]
+        for schema, _ in parts:
+            if "enum" in schema:
+                return self.first_of(schema["enum"], parts)
+        for schema, _ in parts:
+            if "default" in schema and self.holds(schema["default"], parts):
+                return schema["default"]
         for keyword in ("anyOf", "oneOf"):
-            if keyword in merged:
-                return self.branch(merged, keyword, depth, refs)
-        for kind in _types(merged):
+            for schema, refs in parts:
+                if keyword in schema and (id(schema), keyword) not in used:
+                    return self.branch(goals, (schema, refs), keyword, depth, used)
+        for kind in self.types(parts):
+            self.budget.charge()
             try:
-                return self.typed(kind, merged, depth, refs)
+                return self.typed(kind, parts, depth)
             except _Unbuildable:
                 continue
         raise _Unbuildable("no type of the schema can be built")
 
-    def flatten(
-        self, schema: Mapping[str, Any], depth: int, refs: frozenset[str]
-    ) -> tuple[dict[str, Any], frozenset[str]]:
-        """The schema with its `$ref` and `allOf` merged into its own keywords, and the
-        references now being built."""
-        self.budget.step()
-        if depth > BUILD_DEPTH:
-            raise _Unbuildable("the schema nests too deeply")
-        merged = {key: value for key, value in schema.items() if key not in ("$ref", "allOf")}
-        parts: list[object] = []
-        if "$ref" in schema:
-            ref = schema["$ref"]
-            target = _resolve(self.root, ref)
-            if ref in refs:
-                raise _Unbuildable("a schema is not built inside itself")
-            refs |= {ref}
-            parts.append(target)
-        if isinstance(schema.get("allOf"), list):
-            parts.extend(schema["allOf"])
-        for part in parts:
-            if part is True:
+    def flatten(self, goals: list[Goal]) -> list[Part]:
+        """Every schema whose keywords apply: the goals, what they refer to and the members of
+        their `allOf`, each once."""
+        stack = goals[::-1]
+        seen: set[tuple[int, frozenset[str]]] = set()
+        parts: list[Part] = []
+        while stack:
+            schema, refs = stack.pop()
+            self.budget.charge()
+            if schema is True:
                 continue
-            if not isinstance(part, Mapping):
+            if not isinstance(schema, Mapping) or _nested_base(schema, self.root):
                 raise _Unbuildable("no value is taken")
-            flat, refs = self.flatten(part, depth + 1, refs)
-            merged = _merge(merged, flat)
-        return merged, refs
+            if (id(schema), refs) in seen:
+                continue
+            seen.add((id(schema), refs))
+            parts.append((schema, refs))
+            more: list[Goal] = []
+            if "$ref" in schema:
+                ref = schema["$ref"]
+                target = _resolve(self.root, ref, self.budget)
+                if ref in refs or len(refs) >= BUILD_DEPTH:
+                    raise _Unbuildable("a schema is not built inside itself")
+                more.append((target, refs | {ref}))
+            if "allOf" in schema:
+                members = schema["allOf"]
+                if not isinstance(members, list):
+                    raise _Unbuildable("allOf is a list")
+                self.budget.charge(len(members))
+                more.extend((member, refs) for member in members)
+            stack.extend(reversed(more))
+        return parts
 
-    def first_of(self, values: object, schema: Mapping[str, Any]) -> Any:
+    def holds(self, value: object, parts: list[Part]) -> bool:
+        return all(self.checker.takes(value, schema) is True for schema, _ in parts)
+
+    def first_of(self, values: object, parts: list[Part]) -> Any:
         for value in values if isinstance(values, list) else ():
-            if self.checker.takes(value, schema):
+            self.budget.charge()
+            if self.holds(value, parts):
                 return value
         raise _Unbuildable("no value of the enum is taken")
 
-    def branch(
-        self, schema: Mapping[str, Any], keyword: str, depth: int, refs: frozenset[str]
-    ) -> Any:
-        base = {key: value for key, value in schema.items() if key != keyword}
+    def branch(self, goals: list[Goal], part: Part, keyword: str, depth: int, used: Used) -> Any:
+        schema, refs = part
         branches = schema[keyword]
         for branch in branches if isinstance(branches, list) else ():
+            self.budget.charge()
             if branch is False:
                 continue
             try:
-                joined = base if branch is True else {**base, "allOf": [branch]}
-                value = self.build(joined, depth + 1, refs)
-                if self.checker.takes(value, schema):
+                taken = used | {(id(schema), keyword)}
+                value = self.build([*goals, (branch, refs)], depth + 1, taken)
+                if self.checker.takes(value, schema) is True:
                     return value
             except _Unbuildable:
                 continue
         raise _Unbuildable(f"no branch of {keyword} can be built")
 
-    def typed(
-        self, kind: object, schema: Mapping[str, Any], depth: int, refs: frozenset[str]
-    ) -> Any:
+    def types(self, parts: list[Part]) -> list[str]:
+        """The types to try: the ones every declaration names, else what the keywords speak
+        of."""
+        common: list[str] | None = None
+        for schema, _ in parts:
+            if "type" in schema:
+                named = schema["type"]
+                listed = named if isinstance(named, list) else [named]
+                self.budget.charge(len(listed))
+                kinds = [kind for kind in listed if isinstance(kind, str)]
+                common = kinds if common is None else _common_types(common, kinds)
+        if common is not None:
+            return common
+        for kind, keywords in INFERRED_TYPES:
+            if any(key in schema for schema, _ in parts for key in keywords):
+                return [kind]
+        return ["null"]
+
+    def typed(self, kind: str, parts: list[Part], depth: int) -> Any:
         if kind == "null":
             return None
         if kind == "boolean":
             return False
         if kind in ("integer", "number"):
-            return _number(schema, integer=kind == "integer")
+            return self.number(parts, integer=kind == "integer")
         if kind == "string":
-            return self.string(schema)
+            return self.string(parts)
         if kind == "array":
-            return self.array(schema, depth, refs)
+            return self.array(parts, depth)
         if kind == "object":
-            return self.object(schema, depth, refs)
+            return self.object(parts, depth)
         raise _Unbuildable(f"unknown type {kind!r}")
 
-    def string(self, schema: Mapping[str, Any]) -> str:
-        least = _count(schema.get("minLength"))
+    def number(self, parts: list[Part], *, integer: bool) -> int | float:
+        """Zero where the schemas take it, else the number next to the bound that rules zero
+        out."""
+        schemas = [schema for schema, _ in parts]
+        self.budget.charge(len(schemas))
+
+        def taken(value: int | float) -> bool:
+            self.budget.charge(len(schemas))
+            return all(_in_range(value, schema) for schema in schemas)
+
+        if taken(0):
+            return 0
+        lows, highs = zip(*(_bounds(schema) for schema in schemas), strict=True)
+        low = max((one for one in lows if one is not None), default=None)
+        high = min(
+            (one for one in highs if one is not None),
+            key=lambda bound: (bound[0], not bound[1]),
+            default=None,
+        )
+        up = low is not None and (low[0] > 0 or (low[0] == 0 and low[1]))
+        bound = low if up else high
+        if bound is None:
+            raise _Unbuildable("no number is taken")
+        sign = 1 if up else -1
+        step = Fraction(1) if integer else None
+        for schema in schemas:
+            written = schema.get("multipleOf")
+            if _is_number(written) and written > 0:
+                # A decimal as it was written: 0.1 and not the float nearest it.
+                exact = _exact(written)
+                if isinstance(written, float):
+                    exact = Fraction(str(written))
+                if step is None:
+                    step = exact
+                else:
+                    step = Fraction(
+                        math.lcm(step.numerator, exact.numerator),
+                        math.gcd(step.denominator, exact.denominator),
+                    )
+                self.budget.charge(1 + step.numerator.bit_length() // 64)
+        if step is not None and integer:
+            step = Fraction(step.numerator)
+        candidates: list[Fraction] = []
+        if step is None:
+            other = high if up else low
+            candidates.append(bound[0] if not bound[1] else bound[0] + sign)
+            if other is not None:
+                candidates.append((bound[0] + other[0]) / 2)
+        else:
+            start = math.ceil(bound[0] / step) if up else math.floor(bound[0] / step)
+            candidates.extend((start + sign * at) * step for at in range(8))
+        for candidate in candidates:
+            value = int(candidate) if candidate.denominator == 1 else float(candidate)
+            if taken(value):
+                return value
+        raise _Unbuildable("no number is taken")
+
+    def string(self, parts: list[Part]) -> str:
+        least = max(_count(schema.get("minLength")) for schema, _ in parts)
         if least > CHARACTERS:
             raise _Unbuildable("minLength is over the cap")
-        written = schema.get("format")
-        value = FORMATS.get(written) if isinstance(written, str) else None
+        value = None
+        for schema, _ in parts:
+            written = schema.get("format")
+            if value is None and isinstance(written, str):
+                value = FORMATS.get(written)
         if value is None:
             value = "a" * least
         self.written += len(value)
         if self.written > SIZE:
             raise _OverBudget("the instance is too large")
+        self.budget.charge(_weight(value))
         return value
 
-    def array(self, schema: Mapping[str, Any], depth: int, refs: frozenset[str]) -> list[Any]:
-        least = _count(schema.get("minItems"))
+    def array(self, parts: list[Part], depth: int) -> list[Any]:
+        least = max(_count(schema.get("minItems")) for schema, _ in parts)
         if least > ITEMS:
             raise _Unbuildable("minItems is over the cap")
-        return [self.build(_item(schema, at), depth + 1, refs) for at in range(least)]
+        built = []
+        for at in range(least):
+            self.budget.charge(len(parts))
+            goals = [(_item(schema, at), refs) for schema, refs in parts]
+            built.append(self.build(goals, depth + 1, frozenset()))
+        return built
 
-    def object(self, schema: Mapping[str, Any], depth: int, refs: frozenset[str]) -> dict[str, Any]:
-        properties = schema.get("properties")
-        known: Mapping[str, Any] = properties if isinstance(properties, Mapping) else {}
-        required = schema.get("required")
-        other = schema.get("additionalProperties", True)
-        return {
-            name: self.build(known.get(name, other), depth + 1, refs)
-            for name in (required if isinstance(required, list) else ())
-            if isinstance(name, str)
-        }
+    def object(self, parts: list[Part], depth: int) -> dict[str, Any]:
+        required: dict[str, None] = {}
+        for schema, _ in parts:
+            names = schema.get("required")
+            if isinstance(names, list):
+                self.budget.charge(len(names))
+                required.update(dict.fromkeys(name for name in names if isinstance(name, str)))
+        built = {}
+        for name in required:
+            self.budget.charge(len(parts) + _weight(name))
+            goals: list[Goal] = []
+            for schema, refs in parts:
+                properties = schema.get("properties")
+                if isinstance(properties, Mapping) and name in properties:
+                    goals.append((properties[name], refs))
+                elif "additionalProperties" in schema:
+                    goals.append((schema["additionalProperties"], refs))
+            built[name] = self.build(goals, depth + 1, frozenset())
+        return built
 
 
-def _types(schema: Mapping[str, Any]) -> list[object]:
-    """The types to try: the ones named, else what the keywords speak of."""
-    named = schema.get("type")
-    if isinstance(named, str):
-        return [named]
-    if isinstance(named, list):
-        return named
-    if any(key in schema for key in ("properties", "required", "additionalProperties")):
-        return ["object"]
-    if any(key in schema for key in ("items", "prefixItems", "minItems")):
-        return ["array"]
-    if any(key in schema for key in ("minLength", "maxLength", "format", "pattern")):
-        return ["string"]
-    if any(key in schema for key in ("minimum", "maximum", "multipleOf")):
-        return ["number"]
-    return ["null"]
+INFERRED_TYPES: Final = (
+    ("object", ("properties", "required", "additionalProperties")),
+    ("array", ("items", "prefixItems", "minItems")),
+    ("string", ("minLength", "maxLength", "format", "pattern")),
+    ("number", ("minimum", "maximum", "multipleOf")),
+)
+"""The type a schema that names none is built as, by the first of these keywords it has."""
 
 
 def _item(schema: Mapping[str, Any], at: int) -> object:
@@ -310,6 +459,10 @@ def _item(schema: Mapping[str, Any], at: int) -> object:
     return items
 
 
+def _is_number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _count(value: object) -> int:
     """A keyword that counts, such as `minItems`: 0 when it is not one."""
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -317,33 +470,42 @@ def _count(value: object) -> int:
     return max(0, math.ceil(value))
 
 
-def _numeric(value: object) -> Fraction | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return Fraction(str(value))
+def _exact(value: int | float) -> Fraction:
+    """A number's exact value: a float's is the binary one, which validators compare by."""
+    if isinstance(value, int) and value.bit_length() > NUMBER_BITS:
+        raise _Unbuildable("a number is too large")
+    return Fraction(value)
 
 
-def _bounds(schema: Mapping[str, Any]) -> tuple[Any, Any]:
-    """The lower and the upper bound as `(value, exclusive)`, or None where there is none."""
-    found: list[tuple[Fraction, bool] | None] = []
-    for plain, strict, tighter in (
-        ("minimum", "exclusiveMinimum", max),
-        ("maximum", "exclusiveMaximum", min),
+Bound = tuple[Fraction, bool]
+"""A bound and whether it is exclusive."""
+
+
+def _bounds(schema: Mapping[str, Any]) -> tuple[Bound | None, Bound | None]:
+    """The lower and the upper bound of one schema, or None where there is none."""
+    found: list[Bound | None] = []
+    for plain, strict, upper in (
+        ("minimum", "exclusiveMinimum", False),
+        ("maximum", "exclusiveMaximum", True),
     ):
-        inclusive, exclusive = _numeric(schema.get(plain)), _numeric(schema.get(strict))
-        # Draft 4 wrote the exclusive bound as a flag on the plain one.
-        flag = schema.get(strict) is True
-        bounds = [] if inclusive is None else [(inclusive, flag)]
-        if exclusive is not None:
-            bounds.append((exclusive, True))
-        if len(bounds) == 2 and bounds[0][0] == bounds[1][0]:
-            bounds = [bounds[1]]
-        found.append(tighter(bounds) if bounds else None)
+        bounds: list[Bound] = []
+        inclusive, exclusive = schema.get(plain), schema.get(strict)
+        if _is_number(inclusive):
+            # Draft 4 wrote the exclusive bound as a flag on the plain one.
+            bounds.append((_exact(schema[plain]), exclusive is True))
+        if _is_number(exclusive):
+            bounds.append((_exact(schema[strict]), True))
+        if not bounds:
+            found.append(None)
+        elif upper:
+            found.append(min(bounds, key=lambda bound: (bound[0], not bound[1])))
+        else:
+            found.append(max(bounds))
     return found[0], found[1]
 
 
 def _in_range(value: int | float, schema: Mapping[str, Any]) -> bool:
-    exact = Fraction(str(value))
+    exact = _exact(value)
     low, high = _bounds(schema)
     if low is not None and (exact < low[0] or (low[1] and exact == low[0])):
         return False
@@ -359,99 +521,47 @@ def _in_range(value: int | float, schema: Mapping[str, Any]) -> bool:
     return int(quotient) == quotient
 
 
-def _number(schema: Mapping[str, Any], *, integer: bool) -> int | float:
-    """Zero where the schema takes it, else the number next to the bound that rules zero out."""
-    if _in_range(0, schema):
-        return 0
-    low, high = _bounds(schema)
-    up = low is not None and (low[0] > 0 or (low[0] == 0 and low[1]))
-    bound = low if up else high
-    if bound is None:
-        raise _Unbuildable("no number is taken")
-    sign = 1 if up else -1
-    written = _numeric(schema.get("multipleOf"))
-    step: Fraction | None = None
-    if written is not None and written > 0:
-        step = Fraction(written.numerator) if integer else written
-    elif integer:
-        step = Fraction(1)
-    candidates: list[Fraction] = []
-    if step is None:
-        other = high if up else low
-        candidates.append(bound[0] if not bound[1] else bound[0] + sign)
-        if other is not None:
-            candidates.append((bound[0] + other[0]) / 2)
-    else:
-        start = math.ceil(bound[0] / step) if up else math.floor(bound[0] / step)
-        candidates.extend((start + sign * at) * step for at in range(8))
-    for candidate in candidates:
-        value = int(candidate) if candidate.denominator == 1 else float(candidate)
-        if _in_range(value, schema):
-            return value
-    raise _Unbuildable("no number is taken")
-
-
-def _merge(first: Mapping[str, Any], second: Mapping[str, Any]) -> dict[str, Any]:
-    """Two schemas' keywords as one, the tighter of each. It only has to propose well: the
-    value is checked against the schema as written."""
-    merged = dict(first)
-    for key, value in second.items():
-        if key not in merged:
-            merged[key] = value
-            continue
-        held = merged[key]
-        if key == "properties" and isinstance(held, Mapping) and isinstance(value, Mapping):
-            both = dict(held)
-            for name, schema in value.items():
-                both[name] = {"allOf": [both[name], schema]} if name in both else schema
-            merged[key] = both
-        elif key == "required" and isinstance(held, list) and isinstance(value, list):
-            merged[key] = list(dict.fromkeys(n for n in held + value if isinstance(n, str)))
-        elif key == "type":
-            merged[key] = _common_types(held, value)
-        elif key == "enum" and isinstance(held, list) and isinstance(value, list):
-            merged[key] = [
-                one for one in held[:ITEMS] if any(_equal(one, other) for other in value[:ITEMS])
-            ]
-        elif _numeric(held) is not None and _numeric(value) is not None:
-            if key in ("minimum", "exclusiveMinimum", "minLength", "minItems"):
-                merged[key] = max(held, value)
-            elif key in ("maximum", "exclusiveMaximum", "maxLength", "maxItems"):
-                merged[key] = min(held, value)
-    return merged
-
-
-def _common_types(first: object, second: object) -> list[object]:
-    one = first if isinstance(first, list) else [first]
-    two = second if isinstance(second, list) else [second]
-    common = [kind for kind in one if kind in two]
+def _common_types(first: list[str], second: list[str]) -> list[str]:
+    held = set(second)
+    common = [kind for kind in first if kind in held]
     if not common and (
-        ("integer" in one and "number" in two) or ("number" in one and "integer" in two)
+        ("integer" in first and "number" in held) or ("number" in first and "integer" in held)
     ):
         common = ["integer"]
     return common
 
 
-def _equal(first: object, second: object) -> bool:
+def _equal(first: object, second: object, budget: _Budget, depth: int = 0) -> bool:
     """Whether two JSON values are one value: `true` is not `1`."""
+    budget.charge(_weight(first))
+    if depth > CHECK_DEPTH:
+        raise _OverBudget("a value nests too deeply")
     if isinstance(first, bool) or isinstance(second, bool):
         return first is second
     if isinstance(first, dict):
-        return (
-            isinstance(second, dict)
-            and first.keys() == second.keys()
-            and all(_equal(value, second[key]) for key, value in first.items())
+        if not isinstance(second, dict) or len(first) != len(second):
+            return False
+        budget.charge(len(first))
+        return all(
+            key in second and _equal(value, second[key], budget, depth + 1)
+            for key, value in first.items()
         )
     if isinstance(first, list):
         return (
             isinstance(second, list)
             and len(first) == len(second)
-            and all(map(_equal, first, second))
+            and all(
+                _equal(one, other, budget, depth + 1)
+                for one, other in zip(first, second, strict=True)
+            )
         )
     return first == second
 
 
-def _is_type(value: object, kind: object) -> bool:
+KINDS: Final = ("null", "boolean", "integer", "number", "string", "array", "object")
+
+
+def _is_type(value: object, kind: str) -> bool:
     if kind == "null":
         return value is None
     if kind == "boolean":
@@ -461,89 +571,184 @@ def _is_type(value: object, kind: object) -> bool:
             isinstance(value, int) or (isinstance(value, float) and value.is_integer())
         )
     if kind == "number":
-        return not isinstance(value, bool) and isinstance(value, int | float)
-    named = {"string": str, "array": list, "object": dict}
-    return isinstance(kind, str) and kind in named and isinstance(value, named[kind])
+        return _is_number(value)
+    return isinstance(value, {"string": str, "array": list, "object": dict}[kind])
+
+
+def _matches(pattern: str) -> Any:
+    return re.compile(pattern, re.ASCII).fullmatch
+
+
+_ZONE = r"([Zz]|[+-]\d\d:\d\d)"
+_CLOCK = r"\d\d:\d\d:\d\d(\.\d+)?" + _ZONE
+_DAY = r"\d{4}-\d\d-\d\d"
+_LABEL = r"[A-Za-z0-9-]{1,63}"
+
+_SHAPES: Final = {
+    "date-time": (_matches(_DAY + "[Tt]" + _CLOCK), datetime.fromisoformat),
+    "date": (_matches(_DAY), date.fromisoformat),
+    "time": (_matches(_CLOCK), time.fromisoformat),
+    "duration": (
+        _matches(r"P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?"),
+        None,
+    ),
+    "email": (_matches(r"[^@\s]+@[^@\s]+"), None),
+    "idn-email": (_matches(r"[^@\s]+@[^@\s]+"), None),
+    "hostname": (_matches(rf"{_LABEL}(\.{_LABEL})*"), None),
+    "idn-hostname": (_matches(r"[^\s/@:]+"), None),
+    "uri": (_matches(r"[A-Za-z][A-Za-z0-9+.-]*:\S*"), None),
+    "url": (_matches(r"[A-Za-z][A-Za-z0-9+.-]*:\S*"), None),
+    "iri": (_matches(r"[A-Za-z][A-Za-z0-9+.-]*:\S*"), None),
+    "uri-reference": (_matches(r"\S*"), None),
+    "iri-reference": (_matches(r"\S*"), None),
+    "uuid": (_matches(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"), None),
+    "ipv4": (_matches(r"[0-9.]+"), ipaddress.IPv4Address),
+    "ipv6": (_matches(r"[0-9a-fA-F:.]+"), ipaddress.IPv6Address),
+}
+"""How a string of each `format` in `FORMATS` is read: its form, then whether it parses."""
+
+
+def _fits(value: str, written: str) -> bool:
+    """Whether a string is surely of a format."""
+    form, parse = _SHAPES[written]
+    if len(value) > 2048 or not form(value):
+        return False
+    if parse is not None:
+        try:
+            parse(value)
+        except ValueError:
+            return False
+    return True
+
+
+Verdict = bool | None
+"""Whether a schema takes a value; None where that cannot be said."""
 
 
 class _Checker:
-    """Whether a value is one the schema takes. It says no to what it cannot judge."""
+    """Whether a value is one the schema takes."""
 
     def __init__(self, root: object, budget: _Budget) -> None:
         self.root = root
         self.budget = budget
 
-    def takes(self, value: object, schema: object, depth: int = 0) -> bool:
-        self.budget.step()
-        if schema is True:
-            return True
+    def takes(self, value: object, schema: object, depth: int = 0) -> Verdict:
+        self.budget.charge()
+        if isinstance(schema, bool):
+            return schema
         if depth > CHECK_DEPTH or not isinstance(schema, Mapping):
-            return False
+            return None
+        verdict: Verdict = True
+        # Every keyword has to take the value: one no settles it, whatever is unknown.
+        for found in self.keywords(value, schema, depth):
+            if found is False:
+                return False
+            if found is None:
+                verdict = None
+        return verdict
+
+    def keywords(self, value: object, schema: Mapping[str, Any], depth: int) -> Iterator[Verdict]:
+        if _nested_base(schema, self.root):
+            # Its references point elsewhere, so nothing under it can be read.
+            yield None
+            return
         if any(key in schema for key in UNJUDGED):
-            return False
-
-        def sub(item: object, other: object) -> bool:
-            return self.takes(item, other, depth + 1)
-
+            yield None
         if "$ref" in schema:
             try:
-                target = _resolve(self.root, schema["$ref"])
+                target = _resolve(self.root, schema["$ref"], self.budget)
             except _Unbuildable:
-                return False
-            if not sub(value, target):
-                return False
+                yield None
+            else:
+                yield self.takes(value, target, depth + 1)
         if "type" in schema:
-            named = schema["type"]
-            kinds = named if isinstance(named, list) else [named]
-            if not any(_is_type(value, kind) for kind in kinds):
-                return False
-        if "const" in schema and not _equal(value, schema["const"]):
-            return False
-        if "enum" in schema and not (
-            isinstance(schema["enum"], list) and any(_equal(value, one) for one in schema["enum"])
-        ):
-            return False
+            yield self.of_type(value, schema["type"])
+        if "const" in schema:
+            yield _equal(value, schema["const"], self.budget)
+        if "enum" in schema:
+            listed = schema["enum"]
+            yield (
+                any(_equal(value, one, self.budget) for one in listed)
+                if isinstance(listed, list)
+                else None
+            )
+        yield from self.combined(value, schema, depth)
+        if isinstance(value, str):
+            yield from self.string(value, schema)
+        elif isinstance(value, int | float) and not isinstance(value, bool):
+            yield self.number(value, schema)
+        elif isinstance(value, list):
+            yield from self.array(value, schema, depth)
+        elif isinstance(value, dict):
+            yield from self.object(value, schema, depth)
+
+    def of_type(self, value: object, named: object) -> Verdict:
+        listed = named if isinstance(named, list) else [named]
+        self.budget.charge(len(listed))
+        known = [kind for kind in listed if isinstance(kind, str) and kind in KINDS]
+        if any(_is_type(value, kind) for kind in known):
+            return True
+        return False if len(known) == len(listed) else None
+
+    def combined(self, value: object, schema: Mapping[str, Any], depth: int) -> Iterator[Verdict]:
         for keyword in ("allOf", "anyOf", "oneOf"):
             if keyword not in schema:
                 continue
             branches = schema[keyword]
             if not isinstance(branches, list):
-                return False
-            if keyword == "allOf":
-                if not all(sub(value, branch) for branch in branches):
-                    return False
-                continue
-            found = 0
-            for branch in branches:
-                found += sub(value, branch)
-                if found and keyword == "anyOf":
-                    break
-            if found != 1:
-                return False
-        if isinstance(value, str):
-            return "pattern" not in schema and _length(len(value), schema, "Length")
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            return _in_range(value, schema)
-        if isinstance(value, list):
-            return self.array(value, schema, depth)
-        if isinstance(value, dict):
-            return self.object(value, schema, depth)
-        return True
+                yield None
+            elif keyword == "allOf":
+                for branch in branches:
+                    yield self.takes(value, branch, depth + 1)
+            else:
+                taken = unknown = 0
+                for branch in branches:
+                    found = self.takes(value, branch, depth + 1)
+                    taken += found is True
+                    unknown += found is None
+                    if taken > (keyword == "oneOf"):
+                        break
+                if keyword == "anyOf":
+                    yield True if taken else None if unknown else False
+                else:
+                    # An unknown branch may be a second one that takes the value.
+                    yield False if taken > 1 else None if unknown else taken == 1
 
-    def array(self, value: list[Any], schema: Mapping[str, Any], depth: int) -> bool:
-        if "contains" in schema or not _length(len(value), schema, "Items"):
-            return False
+    def string(self, value: str, schema: Mapping[str, Any]) -> Iterator[Verdict]:
+        if "pattern" in schema:
+            yield None
+        yield _length(len(value), schema, "Length")
+        written = schema.get("format")
+        if isinstance(written, str) and written in _SHAPES:
+            self.budget.charge(_weight(value))
+            # A format is an assertion to some validators and a note to others.
+            yield True if _fits(value, written) else None
+
+    def number(self, value: int | float, schema: Mapping[str, Any]) -> Verdict:
+        self.budget.charge(_weight(value))
+        for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"):
+            flag = key.startswith("exclusive") and isinstance(schema.get(key), bool)
+            if key in schema and not (flag or _is_number(schema[key])):
+                return None
+        return _in_range(value, schema)
+
+    def array(self, value: list[Any], schema: Mapping[str, Any], depth: int) -> Iterator[Verdict]:
+        if "contains" in schema or not isinstance(schema.get("prefixItems", []), list):
+            yield None
+        yield _length(len(value), schema, "Items")
         if schema.get("uniqueItems") is True:
-            for at, item in enumerate(value):
-                for other in value[:at]:
-                    self.budget.step()
-                    if _equal(item, other):
-                        return False
-        return all(self.takes(item, _item(schema, at), depth + 1) for at, item in enumerate(value))
+            yield not any(
+                _equal(item, other, self.budget)
+                for at, item in enumerate(value)
+                for other in value[:at]
+            )
+        for at, item in enumerate(value):
+            yield self.takes(item, _item(schema, at), depth + 1)
 
-    def object(self, value: dict[str, Any], schema: Mapping[str, Any], depth: int) -> bool:
-        if not _length(len(value), schema, "Properties"):
-            return False
+    def object(
+        self, value: dict[str, Any], schema: Mapping[str, Any], depth: int
+    ) -> Iterator[Verdict]:
+        yield _length(len(value), schema, "Properties")
         judged = (
             "patternProperties",
             "propertyNames",
@@ -552,23 +757,27 @@ class _Checker:
             "dependencies",
         )
         if value and any(key in schema for key in judged):
-            return False
+            yield None
         required = schema.get("required", [])
-        if isinstance(required, list) and any(
-            isinstance(name, str) and name not in value for name in required
-        ):
-            return False
-        properties = schema.get("properties")
-        known: Mapping[str, Any] = properties if isinstance(properties, Mapping) else {}
-        other = schema.get("additionalProperties", True)
-        return all(
-            self.takes(item, known.get(name, other), depth + 1) for name, item in value.items()
-        )
+        if isinstance(required, list):
+            self.budget.charge(len(required))
+            yield all(name in value for name in required if isinstance(name, str))
+        else:
+            yield None
+        properties = schema.get("properties", {})
+        if not isinstance(properties, Mapping):
+            yield None
+            return
+        # A name a pattern matches is not an additional one, and patterns are not evaluated.
+        other = True if "patternProperties" in schema else schema.get("additionalProperties", True)
+        for name, item in value.items():
+            self.budget.charge(_weight(name))
+            yield self.takes(item, properties.get(name, other), depth + 1)
 
 
-def _length(size: int, schema: Mapping[str, Any], what: str) -> bool:
+def _length(size: int, schema: Mapping[str, Any], what: str) -> Verdict:
     """Whether a size is within `min<what>` and `max<what>`."""
-    most = schema.get(f"max{what}")
-    if isinstance(most, int | float) and not isinstance(most, bool) and size > most:
-        return False
-    return size >= _count(schema.get(f"min{what}"))
+    least, most = schema.get(f"min{what}", 0), schema.get(f"max{what}", size)
+    if not (_is_number(least) and _is_number(most)):
+        return None
+    return bool(least <= size <= most)

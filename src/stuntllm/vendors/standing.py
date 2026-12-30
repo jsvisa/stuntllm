@@ -130,13 +130,12 @@ def shaped_keys(shape: Shape) -> dict[str, Any] | None:
         except UnicodeEncodeError:
             # A name with a lone surrogate cannot be written back.
             return None
-        # A tool's arguments are an object, whether or not its parameters say so.
-        if schema is None or schema is True:
+        if schema is None:
             schema = {}
-        if isinstance(schema, Mapping) and "type" not in schema:
-            schema = {**schema, "type": "object"}
+    # A tool's arguments are an object, whether or not its parameters say so.
+    also: tuple[object, ...] = () if shape.tool is None else ({"type": "object"},)
     try:
-        value = instance_of(schema)
+        value = instance_of(schema, *also)
     except NoInstance:
         return None
     if shape.tool is None:
