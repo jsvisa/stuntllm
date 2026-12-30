@@ -136,11 +136,15 @@ def shaped_keys(shape: Shape, shared: Shared | None = None) -> dict[str, Any] | 
     # A tool's arguments are an object, whether or not its parameters say so.
     also: tuple[object, ...] = () if shape.tool is None else ({"type": "object"},)
     try:
-        value = (shared.instance_of if shared else instance_of)(schema, *also)
+        if shared is None:
+            value = instance_of(schema, *also)
+            written = None
+        else:
+            value, written = shared.instance_of(schema, *also)
     except NoInstance:
         return None
     if shape.tool is None:
-        return {"text": jsonio.dumps(value), "tool_calls": []}
+        return {"text": jsonio.dumps(value) if written is None else written, "tool_calls": []}
     if not isinstance(value, dict):
         return None
     return {"text": "", "tool_calls": [{"name": shape.tool, "input": value}]}

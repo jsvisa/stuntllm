@@ -115,7 +115,8 @@ def instance_of(schema: object, *also: object) -> Any:
 
 class Shared:
     """What the instances of one request cost together: the lines of a batch. A schema is
-    filled once however often it is asked for. Past `BATCH_STEPS` of work there are no more
+    filled once however often it is asked for, and every asker gets that one instance, so what
+    a batch keeps does not grow with its lines: no one may change it. Past `BATCH_STEPS` of work there are no more
     new ones. Each time a schema is asked for, it adds its own length to the characters there
     are for instances, which start at `BATCH_CHARACTERS`: an instance no longer than its schema
     is always afforded. What is asked for is served in order."""
@@ -123,30 +124,34 @@ class Shared:
     def __init__(self) -> None:
         self.steps = BATCH_STEPS
         self.characters = BATCH_CHARACTERS
-        self._written: dict[str, str | None] = {}
-        """Each schema asked for, with its instance as JSON, or None where it has none."""
+        self._filled: dict[str, tuple[Any, str] | None] = {}
+        """Each schema asked for, with its instance and that as JSON, or None where it has
+        none."""
 
-    def instance_of(self, schema: object, *also: object) -> Any:
-        """As `instance_of`, within what is left."""
+    def instance_of(self, schema: object, *also: object) -> tuple[Any, str]:
+        """As `instance_of`, within what is left: the instance and its JSON, both the same
+        objects each time the same schema is asked for."""
         try:
             key = jsonio.dumps([schema, *also])
         except (TypeError, ValueError, RecursionError):
             raise NoInstance("the schema cannot be written") from None
-        if key not in self._written:
-            self._written[key] = self._fill(schema, also)
-        written = self._written[key]
+        if key not in self._filled:
+            self._filled[key] = self._fill(schema, also)
+        filled = self._filled[key]
         self.characters += len(key)
-        if written is None or len(written) > self.characters:
+        if filled is None or len(filled[1]) > self.characters:
             raise NoInstance("no instance within what one request may cost")
-        self.characters -= len(written)
-        return json.loads(written)
+        self.characters -= len(filled[1])
+        return filled
 
-    def _fill(self, schema: object, also: tuple[object, ...]) -> str | None:
+    def _fill(self, schema: object, also: tuple[object, ...]) -> tuple[Any, str] | None:
         if self.steps <= 0:
             return None
         budget = _Budget(min(STEPS, self.steps))
         try:
-            return jsonio.dumps(_instance(schema, also, budget))
+            written = jsonio.dumps(_instance(schema, also, budget))
+            # Read back, so that it holds nothing of the request's own objects.
+            return json.loads(written), written
         except NoInstance:
             return None
         finally:

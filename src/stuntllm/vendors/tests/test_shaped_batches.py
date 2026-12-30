@@ -3,6 +3,7 @@ batch as a whole, and an ordinary batch is shaped throughout."""
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -132,6 +133,12 @@ def claude_answers(url: str, batch: str) -> list[Any]:
         else None
         for r in results
     ]
+
+
+def held(mock: Running, protocol: str) -> list[Any]:
+    """The batches a codec keeps, as it keeps them: what was filled at create, and the results."""
+    codec = next(codec for codec, _ in mock.app.routes if codec.name == protocol)
+    return codec.jobs.all()  # type: ignore[attr-defined,no-any-return]
 
 
 def shaped(content: str | None) -> bool:
@@ -303,3 +310,79 @@ def test_shaped_false_turns_it_off_for_batch_lines(vendor: str) -> None:
         else:
             batch = claude_batch(mock.url, [forced({"type": "string"})])
             assert claude_answers(mock.url, batch) == [None]
+
+
+# --- one instance a schema ---
+
+ROWS = {
+    "type": "object",
+    "required": ["rows"],
+    "properties": {"rows": {"type": "array", "minItems": 3, "items": {"type": "object"}}},
+}
+
+
+def test_the_lines_of_one_schema_share_its_instance(url: str, mock: Running) -> None:
+    tool = {"type": "function", "function": {"name": "f", "parameters": ROWS}}
+    called = {
+        "model": "gpt-plain",
+        "messages": MESSAGES,
+        "tools": [tool],
+        "tool_choice": "required",
+    }
+    openai_batch(url, [called, chat(ROWS)] * 20)
+    claude_batch(url, [forced(ROWS)] * 20)
+    (lines,) = held(mock, "openai_batch")
+    calls = [lines.payload.shapes[n]["tool_calls"][0]["input"]["rows"] for n in range(0, 40, 2)]
+    texts = [lines.payload.shapes[n]["text"] for n in range(1, 40, 2)]
+    (requests,) = held(mock, "anthropic_batches")
+    inputs = [one["tool_calls"][0]["input"]["v"] for one in requests.payload.shapes.values()]
+    for found in (calls, texts, inputs):
+        assert len(found) == 20
+        assert all(one is found[0] for one in found)
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_answering_leaves_a_shared_instance_as_it_was(vendor: str) -> None:
+    # A defaults table is laid over every line's content on its way to the answer.
+    with running(providers=PROVIDERS, defaults={"tag": "run"}) as mock:
+        if vendor == "openai":
+            tool = {"type": "function", "function": {"name": "f", "parameters": ROWS}}
+            body = {
+                "model": "gpt-plain",
+                "messages": MESSAGES,
+                "tools": [tool],
+                "tool_choice": "required",
+            }
+            batch = openai_batch(mock.url, [body] * 3)
+            (job,) = held(mock, "openai_batch")
+        else:
+            batch = claude_batch(mock.url, [forced(ROWS)] * 3)
+            (job,) = held(mock, "anthropic_batches")
+        before = copy.deepcopy(job.payload.shapes)
+        if vendor == "openai":
+            with gpt_at(mock.url) as gpt:
+                done = gpt.batches.retrieve(batch)
+                assert done.output_file_id is not None
+                output = gpt.files.content(done.output_file_id).text.splitlines()
+            found = [
+                json.loads(
+                    json.loads(one)["response"]["body"]["choices"][0]["message"]["tool_calls"][0][
+                        "function"
+                    ]["arguments"]
+                )
+                for one in output
+            ]
+        else:
+            claude_answers(mock.url, batch)
+            found = claude_answers(mock.url, batch)
+            found = [one["v"] for one in found]
+        assert found == [{"rows": [{}, {}, {}]}] * 3
+        assert job.payload.shapes == before
+
+
+def test_a_message_batch_keeps_its_results_as_they_are_sent(url: str, mock: Running) -> None:
+    # A Message kept as objects holds its own copy of the instance, one for every line.
+    batch = claude_batch(url, [forced(ROWS)] * 3)
+    assert claude_answers(url, batch) == [{"v": {"rows": [{}, {}, {}]}}] * 3
+    (job,) = held(mock, "anthropic_batches")
+    assert all(isinstance(line, bytes) for line in job.result.lines)
