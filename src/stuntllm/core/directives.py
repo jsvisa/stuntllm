@@ -93,7 +93,27 @@ def _utf8(value: str) -> str:
 
 
 Sent = Annotated[str, AfterValidator(_utf8)]
-"""A string an answer sends as the test wrote it, so it has to have a UTF-8 form."""
+"""A string an answer sends as the test wrote it, so it has to have a UTF-8 form. Every
+string of a directive that can go on the wire is one."""
+
+
+def _utf8_object(value: dict[str, Any]) -> dict[str, Any]:
+    """`value` when every string in it, keys included, has a UTF-8 form."""
+    found: list[object] = [value]
+    while found:
+        item = found.pop()
+        if isinstance(item, str):
+            _utf8(item)
+        elif isinstance(item, dict):
+            found.extend(item.keys())
+            found.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            found.extend(item)
+    return value
+
+
+SentObject = Annotated[dict[str, Any], AfterValidator(_utf8_object)]
+"""An object an answer sends as the test wrote it."""
 
 
 class DirectiveError(ValueError):
@@ -112,8 +132,8 @@ class ToolCall(BaseModel):
 
     model_config = models.STRICT
 
-    name: str
-    input: dict[str, Any] = Field(default_factory=dict)
+    name: Sent
+    input: SentObject = Field(default_factory=dict)
     arguments: Sent | None = None
     id: Sent | None = None
 
@@ -136,7 +156,7 @@ class TextSpec(BaseModel):
     model_config = models.STRICT
 
     type: Literal["text"]
-    text: str
+    text: Sent
 
 
 class ThinkingSpec(BaseModel):
@@ -145,7 +165,7 @@ class ThinkingSpec(BaseModel):
     model_config = models.STRICT
 
     type: Literal["thinking"]
-    text: str
+    text: Sent
 
 
 class CallSpec(ToolCall):
@@ -186,8 +206,8 @@ class DecisionAnswer(BaseModel):
 
     model_config = models.STRICT
 
-    choice: str | None = None
-    probabilities: dict[str, Probability] | None = None
+    choice: Sent | None = None
+    probabilities: dict[Sent, Probability] | None = None
     noul: Probability | None = None
     score: Annotated[float, Field(ge=0)] | None = None
     confidence: Probability | None = None
@@ -197,7 +217,7 @@ class DecisionSpec(DecisionAnswer):
     """What a decision model answers: the keys of `DecisionAnswer` for every question, and
     `questions` for the ones that differ, by question id. A question's own key wins."""
 
-    questions: dict[str, DecisionAnswer] = Field(default_factory=dict)
+    questions: dict[Sent, DecisionAnswer] = Field(default_factory=dict)
 
 
 class Iteration(BaseModel):
@@ -209,7 +229,7 @@ class Iteration(BaseModel):
     model_config = models.STRICT
 
     type: Literal["message", "advisor_message"]
-    model: str | None = None
+    model: Sent | None = None
     input: Count = 0
     output: Count = 0
     cache_read: Count = 0
@@ -262,8 +282,8 @@ class Directive(BaseModel):
     characters: Count = 0
     search_units: Count = 0
 
-    text: str = DEFAULT_TEXT
-    thinking: str = ""
+    text: Sent = DEFAULT_TEXT
+    thinking: Sent = ""
     tool_calls: tuple[ToolCall, ...] = ()
     blocks: tuple[BlockSpec, ...] = ()
     stop: Stop | None = None
@@ -271,7 +291,8 @@ class Directive(BaseModel):
     fault: Annotated[Failure | None, BeforeValidator(parse_failure)] = None
     error_message: Sent = ""
     """The text of the error answer `fault` asks for; "" is the provider's own. Read only where
-    there is an error answer; ignored, never refused, elsewhere."""
+    there is an error answer, and otherwise ignored; a lone surrogate in it is refused
+    wherever the key is written, as in every `Sent` string."""
     retry_after: Count = 1
     delay_ms: Count | None = None
     ttft_ms: Count = 0
@@ -286,7 +307,7 @@ class Directive(BaseModel):
     job: JobStep | None = None
     polls: Count | None = None
     pending_ms: Count | None = None
-    job_error: str = ""
+    job_error: Sent = ""
 
     decision: DecisionSpec | None = None
 

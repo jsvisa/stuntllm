@@ -36,7 +36,7 @@ PROMPTS_PER_LABEL = 64
 
 def tokens_of(text: str) -> int:
     """The stand-in tokenizer: one token per 4 bytes, rounded up."""
-    return -(-len(text.encode()) // BYTES_PER_TOKEN)
+    return -(-len(text.encode(errors="surrogatepass")) // BYTES_PER_TOKEN)
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def _keys(prompt: Sequence[PromptPart]) -> list[str]:
     keys: list[str] = []
     digest = hashlib.sha256()
     for part in prompt:
-        digest.update(part.text.encode())
+        digest.update(part.text.encode(errors="surrogatepass"))
         digest.update(b"\x00")
         keys.append(digest.hexdigest())
     return keys

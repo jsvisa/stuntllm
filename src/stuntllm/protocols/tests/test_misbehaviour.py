@@ -577,7 +577,7 @@ def test_a_lone_surrogate_is_refused_by_key(
     assert http.get("/stuntllm/requests").status_code == 200
 
 
-@pytest.mark.parametrize("directive", [{"job_error": "a\ud800"}, {"tag": "a\ud800"}])
+@pytest.mark.parametrize("directive", [{"fail_on": ["a\ud800"]}, {"tag": "a\ud800"}])
 def test_the_log_answers_whatever_string_it_holds(
     directive: dict[str, Any], tmp_path: Path
 ) -> None:

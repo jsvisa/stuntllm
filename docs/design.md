@@ -644,7 +644,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | An explicit `id` | Sent as written, with no prefix and no check of its form, and may repeat. The items of a response keep ids of their own. | A repeated or odd id is the misbehaviour. |
 | Gemini's `functionCall.id` | Sent only for an explicit `id`. | An answer without one stays byte for byte as it was. |
 | `error_message` | Replaces the text of every error answer, subscription limits and a filter that is an error included; ignored where there is no error answer, like `retry_after`. | One rule: if the body says why it failed, the test can say it. |
-| A lone surrogate | Refused when the directive is read, in `arguments`, `id` and `error_message`; the request log writes any string, escaping what UTF-8 cannot carry. | No wire can send it, and a log that fails on one request answers none. |
+| A lone surrogate | Refused when the directive is read, in every string an answer can send (see [below](#decisions-taken-for-lone-surrogates)). | No wire can send it as text. |
 | What is left out | The text of the error inside a `midstream` stream, and random misbehaviour. | No test asks for the first; the second is not scripted. |
 
 ## Decisions taken for paced streams
@@ -701,6 +701,13 @@ Neither vendor publishes the body of an error of `rawPredict`, so each row is IN
 | `invalid_request`, `context_too_long`, `server_error`, `overloaded` (529), and the error event inside a stream | Anthropic's: `{"type": "error", "error": {"type", "message"}}` | What the model's side says of the request or of itself, in the format of its answers. `AnthropicVertex` reads `error.type` from it. |
 | A request the mock refuses (schema, rules, directive), an unknown model | Anthropic's, as before | A gateway reads it as it reads Anthropic's refusal. |
 | A provider that does not serve the protocol or the model on it | Google's, as before | No model is reached. |
+
+## Decisions taken for lone surrogates
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| A test's own string | Refused when the directive is read, a 400 naming the key, in every string an answer can send (`Sent`, `SentObject`), and in a `rate_limits` value that no header can carry. `tag` and `fail_on` are never sent and take any string. | The test asked for bytes no answer can have. One rule for all of them, whether or not this answer would send the key. |
+| A request's own string | Never refused for it: `jsonio` writes a JSON that holds one with its non-ASCII characters escaped, and the prompt's count and cache take its bytes as they are. | The mock repeats what it was sent, and the escape reads back the same. INFERRED: a real API may well refuse such a request. |
 
 ## Protocols
 

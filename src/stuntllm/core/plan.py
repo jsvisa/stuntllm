@@ -18,7 +18,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, Field
 
-from stuntllm.core import models
+from stuntllm.core import jsonio, models
 from stuntllm.core.directives import (
     BlockSpec,
     CallSpec,
@@ -92,7 +92,7 @@ class ToolCallBlock(BaseModel):
         """The arguments as the JSON text a protocol sends them as."""
         if self.raw is not None:
             return self.raw
-        return json.dumps(self.input, separators=(",", ":"), ensure_ascii=False)
+        return jsonio.dumps(self.input)
 
     @property
     def arguments_object(self) -> dict[str, Any]:
