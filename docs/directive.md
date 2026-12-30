@@ -162,8 +162,13 @@ With `stop` this is an answer cut in the middle of a tool call:
 
 Where the wire carries the arguments as text, the string need not be JSON, and goes through
 whole or split into the fragments of a stream as an `input` is. It has to be text UTF-8 can
-carry: a lone surrogate (`\ud800`) in `arguments`, `id` or `error_message` is a 400 that names
-the key.
+carry, as every string of a directive that an answer can send does: a lone surrogate
+(`\ud800`) in `text`, `thinking`, a tool call's `name`, `input` (keys included), `arguments`
+or `id`, the same in `blocks`, `error_message`, `job_error`, an iteration's `model` or the
+options and questions of `decision` is a 400 that names the key, whether or not the answer
+would have sent it. A `rate_limits` value goes into a response header, so it also takes no
+control character and nothing past Latin-1. What a request says of itself, such as its
+`model`, is never refused for this: an answer that repeats it writes the JSON escape.
 
 | Protocol | `arguments` | `id` |
 | --- | --- | --- |

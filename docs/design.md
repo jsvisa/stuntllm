@@ -290,7 +290,7 @@ the proposal wrong, in the manner of the rows above.
 | A body that carries credentials | `Codec.hides_body`: the request log keeps such a body by its size and the type its headers name, and no answer of the codec's. The token endpoint's body holds a refresh token or a signed assertion. | Credentials stay redacted everywhere, and the redaction until now covered headers only. |
 | The token endpoint | A codec of its own, `oauth_token`, with `Codec.credential` saying a declared provider does not gate it: it is reached under any prefix. Any grant, a form or a JSON object, is answered with a static token and `expires_in`; a directive's `text` and `output` set the two, and a fault is answered in Google's OAuth error shape. | It is not a provider's protocol, and a gateway may name it under whichever prefix its deployment has. |
 | Which `token_uri` reaches the refresh | A service account's. google-auth (2.63.4) reads `token_uri` from a service account's JSON (`from_service_account_info`) and for an authorized user overrides it with Google's own endpoint (`from_authorized_user_info`: "always overrides"); LiteLLM loads credentials through both. The proposal said either kind names it, which holds only when a client builds the authorized-user credential itself. | Found by the network guard: the first LiteLLM test, with an authorized-user credential, tried to reach `oauth2.googleapis.com`. |
-| Claude on Vertex AI | On the `vertex_ai` codec's existing routes, under the `anthropic` publisher: `rawPredict` and `streamRawPredict` are read as Messages (`anthropic_compat`), with a schema of their own, the Messages request with `anthropic_version` in front and no `model` to require. Their answers and errors are Anthropic's; every other method on that publisher is read as it always was. | One codec is one wire shape, and the path shape is Vertex's; a publisher's other methods were served before and an existing test pins that. |
+| Claude on Vertex AI | On the `vertex_ai` codec's existing routes, under the `anthropic` publisher: `rawPredict` and `streamRawPredict` are read as Messages (`anthropic_compat`), with a schema of their own, the Messages request with `anthropic_version` in front and no `model` to require. Their answers and errors are Anthropic's (but see the errors Google's platform answers, below); every other method on that publisher is read as it always was. | One codec is one wire shape, and the path shape is Vertex's; a publisher's other methods were served before and an existing test pins that. |
 | A deployment's `api_base` for Claude on Vertex AI | The model's own URL: LiteLLM appends `:rawPredict` (and `?alt=sse`) to an `api_base` whose path is more than an API version, and grafts Vertex's path onto it only when its path is empty or a version. | A prefix is neither, so it has to carry the path. |
 | The preset's models | Claude Sonnet 4.6 (both modes), Opus 4.7 (adaptive only, no sampling parameter) and Haiku 4.5 (a budget only), GPT-5 and o3, DeepSeek's `deepseek-chat`, `deepseek-reasoner` and the v4 ids. The Claude models numbered 5 and later are left out: they think by default, and the mock counts reasoning only when a request asks. | The three Claude models cover every combination of the packs, and think only when asked. |
 | The map and the documentation | The preset's flags are the map's names. Where the documentation says more than the map, the documentation wins and says so beside the flag: the map leaves `low` off Claude Sonnet 4.6 on Bedrock, and the effort page lists it for every model that takes an effort. | A mock seeded only from the map cannot catch the map's own mistakes. |
@@ -644,7 +644,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | An explicit `id` | Sent as written, with no prefix and no check of its form, and may repeat. The items of a response keep ids of their own. | A repeated or odd id is the misbehaviour. |
 | Gemini's `functionCall.id` | Sent only for an explicit `id`. | An answer without one stays byte for byte as it was. |
 | `error_message` | Replaces the text of every error answer, subscription limits and a filter that is an error included; ignored where there is no error answer, like `retry_after`. | One rule: if the body says why it failed, the test can say it. |
-| A lone surrogate | Refused when the directive is read, in `arguments`, `id` and `error_message`; the request log writes any string, escaping what UTF-8 cannot carry. | No wire can send it, and a log that fails on one request answers none. |
+| A lone surrogate | Refused when the directive is read, in every string an answer can send (see [below](#decisions-taken-for-lone-surrogates)). | No wire can send it as text. |
 | What is left out | The text of the error inside a `midstream` stream, and random misbehaviour. | No test asks for the first; the second is not scripted. |
 
 ## Decisions taken for paced streams
@@ -673,6 +673,41 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | A follow-up's earlier turns | Not counted in usage or the prompt cache. | Counting them means keeping each input and rebuilding the prompt; left for a later slice. |
 | `background` | Always false. | The mock answers at once and claims no work it did not do. |
 | Azure OpenAI | Its objects carry the three fields; it keeps nothing. | Its retrieval has its own paths, errors and `api-version`: a slice of its own. |
+
+## Decisions taken for routes that name no model
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Which requests are looked up | Only those that name a model (`Codec.names_model`). An upload, a batch, and a list, lookup, cancel or deletion of something kept are admitted by the provider's prefix and protocols alone. | There is no model to look up; asking for one answered every such route with "model not found" for a model named "". |
+| Which provider | The one of the longest prefix the path is under, as for every request. | One rule, and no choice left to registration order. |
+| What is kept | Not scoped to a provider. | As without providers, and no test has asked for more. |
+| `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
+| A batch's lines | Each line is held to its model when the batch is created, as its API's own route holds a request: the schema when the model is missing or not a string, then the lookup (`Codec.line_refusal`). A refused line fails with that route's answer. The model's own `protocols` apply, the provider's do not, and neither do rule packs or `[usage]`. | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
+
+## Decisions taken for a message batch's errored line
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Its shape | `result.error` is an error response, `{"type": "error", "error": {"type", "message"}}`. | `MessageBatchErroredResult.error` in the `anthropic` SDK is an `ErrorResponse`, and the [batch guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing) reads `result.error.error.type`. |
+| `request_id` | Left out. | Optional in the SDK's type, and no API request of its own stands behind a line. |
+
+## Decisions taken for the errors of Claude on Vertex AI
+
+Neither vendor publishes the body of an error of `rawPredict`, so each row is INFERRED.
+
+| Error | Envelope | Why |
+| --- | --- | --- |
+| `unauthorized` (401), `rate_limit` and a subscription limit (429) | Google's: `{"error": {"code", "message", "status"}}` | The platform checks the credential and enforces the [quotas](https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/quotas), before the model, and its [API errors](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/api-errors) follow Google's error model. The quota named in a 429's `details` is the Gemini placeholder. |
+| `invalid_request`, `context_too_long`, `server_error`, `overloaded` (529), and the error event inside a stream | Anthropic's: `{"type": "error", "error": {"type", "message"}}` | What the model's side says of the request or of itself, in the format of its answers. `AnthropicVertex` reads `error.type` from it. |
+| A request the mock refuses (schema, rules, directive), an unknown model | Anthropic's, as before | A gateway reads it as it reads Anthropic's refusal. |
+| A provider that does not serve the protocol or the model on it | Google's, as before | No model is reached. |
+
+## Decisions taken for lone surrogates
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| A test's own string | Refused when the directive is read, a 400 naming the key, in every string an answer can send (`Sent`, `SentObject`), and in a `rate_limits` value that no header can carry. `tag` and `fail_on` are never sent and take any string. | The test asked for bytes no answer can have. One rule for all of them, whether or not this answer would send the key. |
+| A request's own string | Never refused for it: `jsonio` writes a JSON that holds one with its non-ASCII characters escaped, and the prompt is counted and cached from that JSON. | The mock repeats what it was sent, and the escape reads back the same. INFERRED: a real API may well refuse such a request. |
 
 ## Protocols
 

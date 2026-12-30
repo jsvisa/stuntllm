@@ -53,6 +53,22 @@ A model's table takes `aliases` (more ids for the same model), `protocols` (to s
 some of the provider's protocols only), `rules` (its rule packs), `usage`, and its flags (see
 below). When more than one prefix fits, the longest one names the provider.
 
+A route that names no model is admitted by the prefix and the protocols alone: the file
+routes (upload included), batches, lists and lookups of jobs, videos and images made earlier, and `GET /v1/models`,
+which lists what the mock lists with no provider declared, not the provider's table. What is
+kept (files, batches, jobs, videos) belongs to the server, not to a provider: what was
+uploaded under one prefix is found under another that serves the protocol. `/v1/files` is
+both OpenAI's and Anthropic's path, and the `anthropic-*` headers say which one is meant, as
+with no provider declared.
+
+A batch's lines each name their own model, and each is held to the provider of the prefix the
+batch was created under: a line with a model the provider does not list (without
+`unknown_models = "answer"`), or one whose own `protocols` leave out the line's API, fails
+with the 404 that API answers, and the rest of the batch is answered. The provider's own
+`protocols` need not name the line's API. A line with no model, or one that is not a string,
+fails as the API's own route fails it. Rule packs do not run on a line, and the provider's
+`[usage]` does not apply to one: its usage is that of a request with no provider declared.
+
 Once providers are declared, a request the vendors would refuse is refused the way the vendor
 refuses it, in the format of the protocol the request is written in:
 
@@ -370,8 +386,10 @@ credential cannot be pointed at the mock.
 
 `vertex_ai` serves Claude as LiteLLM sends it, `publishers/anthropic/models/{model}:rawPredict`
 and `:streamRawPredict`, with Anthropic's Messages body, the model in the path and an
-`anthropic_version` in the body; the answer and the errors are Anthropic's, and the Claude
-rule packs apply as on the Messages API. A deployment's `api_base` for it is the model's own
+`anthropic_version` in the body; the answer is Anthropic's, and so are the errors, except
+`unauthorized` and `rate_limit`, which Google's platform answers in its own envelope
+(INFERRED, see [the design](design.md#decisions-taken-for-the-errors-of-claude-on-vertex-ai)).
+The Claude rule packs apply as on the Messages API. A deployment's `api_base` for it is the model's own
 URL, as the table above has it, because LiteLLM grafts Vertex's path onto an `api_base` only
 when its path is empty or a bare API version, and appends the method to it otherwise.
 

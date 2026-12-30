@@ -39,6 +39,9 @@ class OpenAIModelsCodec(Codec):
     def claims(self, headers: Sequence[tuple[str, str]]) -> bool:
         return not any(name.startswith("anthropic-") for name, _ in headers)
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation != "list"
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         return RequestDescription(
             protocol=self.name,

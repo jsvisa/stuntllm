@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from stuntllm.core import jsonio, models
 from stuntllm.core.directives import DirectiveError, resolve_directive
@@ -39,6 +39,9 @@ from stuntllm.protocols.base import (
 )
 from stuntllm.protocols.openai_compat import chat, embeddings, errors, request, responses
 from stuntllm.protocols.openai_compat.http import response_headers
+from stuntllm.specs import openai_chat as chat_spec
+from stuntllm.specs import openai_embeddings as embeddings_spec
+from stuntllm.specs import openai_responses as responses_spec
 
 DEFAULT_LIMIT = 100
 """How many batches a page of the list holds unless fewer are asked for."""
@@ -71,6 +74,9 @@ class BatchInput(BaseModel):
     metadata: dict[str, str]
     lines: tuple[Any, ...]
     """Each line as the JSON it holds, or None when it is not JSON."""
+    refused: dict[int, tuple[str, bool] | str] = Field(default_factory=dict)
+    """The lines the provider's plain route would refuse for their model, by position: what
+    `Codec.line_refusal` says of the model, or the schema's problem with it."""
 
 
 class BatchRequest(RequestDescription):
@@ -103,6 +109,8 @@ class _Endpoint:
     encode: Callable[[ResponsePlan], Response]
     error_body: Callable[[ErrorKind, str | None], dict[str, Any]]
     table: errors.Table
+    validate: Callable[[object], list[str]]
+    """The schema the API's own route holds a body to."""
 
 
 def _chat(plan: ResponsePlan) -> Response:
@@ -116,7 +124,13 @@ def _responses(plan: ResponsePlan) -> Response:
 
 
 _CHAT = _Endpoint(
-    "openai_chat", "chat", request.chat_description, _chat, errors.error_body, errors.ERRORS
+    "openai_chat",
+    "chat",
+    request.chat_description,
+    _chat,
+    errors.error_body,
+    errors.ERRORS,
+    chat_spec.validate,
 )
 _RESPONSES = _Endpoint(
     "openai_responses",
@@ -125,6 +139,7 @@ _RESPONSES = _Endpoint(
     _responses,
     errors.responses_error_body,
     errors.RESPONSES_ERRORS,
+    responses_spec.validate,
 )
 _EMBEDDINGS = _Endpoint(
     "openai_embeddings",
@@ -133,6 +148,7 @@ _EMBEDDINGS = _Endpoint(
     embeddings.embedding_response,
     errors.error_body,
     errors.ERRORS,
+    embeddings_spec.validate,
 )
 
 ENDPOINTS: dict[str, _Endpoint] = {
@@ -230,6 +246,9 @@ class OpenAIBatchCodec(Codec):
             Route("POST", "/batches/{batch_id}/cancel", "cancel"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return False
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "create":
             return self._read_create(request)
@@ -302,6 +321,29 @@ class OpenAIBatchCodec(Codec):
             "last_id": f"batch_{shown[-1].id}" if shown else None,
         }
 
+    def _refused(self, label: str, lines: Sequence[Any]) -> dict[int, tuple[str, bool] | str]:
+        """The lines the plain route of the create's provider would refuse for their model."""
+        refused: dict[int, tuple[str, bool] | str] = {}
+        for number, line in enumerate(lines):
+            if self.line_refusal is None or not isinstance(line, dict):
+                continue
+            endpoint = ENDPOINTS.get(str(line.get("url", "")))
+            if endpoint is None:
+                continue
+            body = line.get("body")
+            body = body if isinstance(body, dict) else {}
+            model = body.get("model")
+            why: tuple[str, bool] | str | None = None
+            if not (isinstance(model, str) and model):
+                # The route holds the body to the schema first, then looks the model up.
+                problems = endpoint.validate(body)
+                why, model = (problems[0], None) if problems else (None, "")
+            if model is not None:
+                why = self.line_refusal(label, endpoint.name, model)
+            if why is not None:
+                refused[number] = why
+        return refused
+
     def _finished(self, job: Job) -> Job:
         """A completed batch whose lines have been answered.
 
@@ -313,8 +355,13 @@ class OpenAIBatchCodec(Codec):
         output: list[dict[str, Any]] = []
         error: list[dict[str, Any]] = []
         counted = Usage(input_tokens=0, output_tokens=0)
-        for line in job.payload.lines:
-            answered, usage, ok = answer_line(line, self.defaults)
+        refused = job.payload.refused
+        for number, line in enumerate(job.payload.lines):
+            answered, usage, ok = (
+                _refused_line(line, refused[number])
+                if number in refused
+                else answer_line(line, self.defaults)
+            )
             (output if ok else error).append(answered)
             if usage is not None:
                 counted = Usage(
@@ -377,6 +424,7 @@ class OpenAIBatchCodec(Codec):
                 ErrorKind.INVALID_REQUEST,
                 f"No file with id '{input_file_id}' was uploaded to this mock.",
             )
+        lines = read_lines(stored.data)
         raw = body.get("metadata")
         metadata: dict[str, Any] = raw if isinstance(raw, dict) else {}
         return BatchRequest(
@@ -388,11 +436,35 @@ class OpenAIBatchCodec(Codec):
                 completion_window=str(body.get("completion_window", "24h")),
                 input_file_id=input_file_id,
                 metadata={str(key): str(value) for key, value in metadata.items()},
-                lines=read_lines(stored.data),
+                lines=lines,
+                refused=self._refused(request.label, lines),
             ),
             # A directive for the whole batch may sit in the request's metadata.
             body_markers=(metadata,),
         )
+
+
+def _refused_line(
+    line: Mapping[str, Any], why: tuple[str, bool] | str
+) -> tuple[dict[str, Any], None, bool]:
+    """The line of a model the provider does not serve, or of no model, as its endpoint would
+    answer it."""
+    endpoint = ENDPOINTS[str(line["url"])]
+    if isinstance(why, str):
+        status = 400
+        body = endpoint.error_body(ErrorKind.INVALID_REQUEST, why)
+    else:
+        text, missing_model = why
+        if missing_model:
+            response = errors.missing_model(
+                text, request_id=token_hex(), responses=endpoint is _RESPONSES
+            )
+        else:
+            response = errors.error_response(
+                ErrorKind.INVALID_REQUEST, text, status=404, request_id=token_hex()
+            )
+        status, body = response.status, json.loads(response.body)
+    return _failed(str(line.get("custom_id")), status, body), None, False
 
 
 def read_lines(data: bytes) -> tuple[Any, ...]:

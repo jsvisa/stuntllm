@@ -117,6 +117,9 @@ class BedrockAsyncInvokeCodec(Codec):
             Route("GET", "/async-invoke/{invocationArn...}", "retrieve"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation == "start"
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         http.require_sigv4(request)
         if request.operation == "start":

@@ -61,7 +61,10 @@ def test_a_batch_ends_and_its_results_are_read_back(anthropic_client: Anthropic)
     assert succeeded.result.message.content[0].text == "Hello!"  # type: ignore[union-attr]
     assert succeeded.result.message.usage.input_tokens == 9  # type: ignore[union-attr]
     assert (errored.custom_id, errored.result.type) == ("req-2", "errored")
-    assert errored.result.error.type == "rate_limit_error"  # type: ignore[union-attr]
+    # The result's `error` is a whole error response, as the Messages API answers one.
+    assert errored.result.error.type == "error"  # type: ignore[union-attr]
+    assert errored.result.error.error.type == "rate_limit_error"  # type: ignore[union-attr]
+    assert errored.result.error.error.message  # type: ignore[union-attr]
 
 
 def test_polling_finds_a_pending_batch_in_progress_for_the_polls_asked(server_url: str) -> None:
@@ -93,7 +96,7 @@ def test_a_batch_can_fail_expire_and_be_cancelled(anthropic_client: Anthropic) -
     failed = anthropic_client.messages.batches.retrieve(failing.id)
     assert (failed.processing_status, failed.request_counts.errored) == ("ended", 1)
     (line,) = ended(anthropic_client, failing.id)
-    assert (line.result.type, line.result.error.message) == ("errored", "No capacity.")  # type: ignore[union-attr]
+    assert (line.result.type, line.result.error.error.message) == ("errored", "No capacity.")  # type: ignore[union-attr]
     expiring = create(anthropic_client, request("req-1"))
     expired = anthropic_client.messages.batches.retrieve(
         expiring.id, extra_headers={"x-stuntllm": "job=expire"}

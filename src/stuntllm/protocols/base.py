@@ -292,6 +292,11 @@ class Codec:
     """Providers are declared, so the mock stands in for vendors and may refuse what only a
     vendor's state can tell. The server sets it on each codec."""
 
+    line_refusal: Callable[[str, str, str], tuple[str, bool] | None] | None = None
+    """With providers declared, `Vendors.line_refusal`, which the server sets on each codec: a
+    batch codec asks it of each line's model, with the label of the request that creates the
+    batch."""
+
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
         raise NotImplementedError
@@ -355,6 +360,13 @@ class Codec:
         """The protocol's status, headers and body for an error kind."""
         raise NotImplementedError
 
+    def failed(self, plan: ResponsePlan, retry_after: int | None) -> Response:
+        """How the error a plan carries is answered: by default as `error` answers its kind.
+        A codec whose routes speak more than one vendor's error format picks the format by
+        the plan's request."""
+        assert plan.error is not None
+        return self.error(plan.error, plan.error_message, plan.error_status, retry_after)
+
     def limit_error(self, plan: ResponsePlan) -> Response:
         """The protocol's status, headers and body for a subscription limit the codec answers
         (`plan.error` is in `answers`). Only such a codec is asked."""
@@ -395,7 +407,9 @@ class Codec:
 
     def names_model(self, request: IncomingRequest) -> bool:
         """Whether a request of this operation names a model, which a declared provider then
-        has to know. One that reads or deletes something kept names none."""
+        has to know. One that lists, reads, cancels or deletes something kept names none, nor
+        does an upload, nor a batch whose lines each name their own: a codec with such an
+        operation says so here, and the provider's prefix and protocols alone admit it."""
         return True
 
     def open(self, request: IncomingRequest) -> object | None:

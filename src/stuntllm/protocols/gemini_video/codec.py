@@ -235,6 +235,9 @@ class GeminiVideoCodec(Codec):
             Route("GET", "/v1beta/files/{file}:download", "download"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation in ("start", "fetch")
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "start":
             return self._read_start(request)
@@ -245,7 +248,12 @@ class GeminiVideoCodec(Codec):
                     ErrorKind.INVALID_REQUEST, "the body must name the operation: operationName"
                 )
             described = OperationRequest(
-                protocol=self.name, operation="fetch", carries_tokens=False, name=name
+                protocol=self.name,
+                operation="fetch",
+                # For a provider to look up. The bare mock's log names no model for a lookup.
+                model=request.params["model"] if self.standing_in else "",
+                carries_tokens=False,
+                name=name,
             )
         elif request.operation == "download":
             described = OperationRequest(

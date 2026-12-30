@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from stuntllm.core import jsonio, models
 from stuntllm.core.directives import DirectiveError, channel_of, resolve_directive
@@ -33,6 +33,7 @@ from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
 from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
+from stuntllm.specs import anthropic_messages as messages_spec
 
 LIFETIME = 24 * 60 * 60
 """A batch expires, and its processing ends, this many seconds after it was created."""
@@ -54,6 +55,9 @@ class BatchInput(BaseModel):
     model_config = models.STRICT
 
     requests: tuple[tuple[str | None, dict[str, Any] | None], ...]
+    refused: dict[int, tuple[str, bool] | str] = Field(default_factory=dict)
+    """The requests the provider's plain route would refuse for their model, by position: what
+    `Codec.line_refusal` says of the model, or the schema's problem with it."""
 
 
 class BatchRequest(RequestDescription):
@@ -155,8 +159,19 @@ def answer_request(
 
 
 def _errored(custom_id: str | None, type_: str, text: str) -> dict[str, Any]:
-    error = {"type": type_, "message": text}
+    # `MessageBatchErroredResult.error` is a whole `ErrorResponse` (the SDK's type), the body the
+    # Messages API answers an error with, not the error object inside it.
+    error = {"type": "error", "error": {"type": type_, "message": text}}
     return {"custom_id": custom_id, "result": {"type": "errored", "error": error}}
+
+
+def _refused_line(custom_id: str | None, why: tuple[str, bool] | str) -> dict[str, Any]:
+    """The line of a model the provider does not serve, or of no model, as the Messages API
+    would answer it."""
+    if isinstance(why, str):
+        return _errored(custom_id, "invalid_request_error", why)
+    text, missing_model = why
+    return _errored(custom_id, "not_found_error", f"model: {text}" if missing_model else text)
 
 
 class AnthropicBatchesCodec(Codec):
@@ -176,6 +191,9 @@ class AnthropicBatchesCodec(Codec):
             Route("POST", "/v1/messages/batches/{batch_id}/cancel", "cancel"),
             Route("DELETE", "/v1/messages/batches/{batch_id}", "delete"),
         )
+
+    def names_model(self, request: IncomingRequest) -> bool:
+        return False
 
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "create":
@@ -295,9 +313,12 @@ class AnthropicBatchesCodec(Codec):
         if job.result is None:
             requests = job.payload.requests
             if job.state is JobState.COMPLETED:
+                refused = job.payload.refused
                 lines = [
-                    answer_request(custom_id, params, self.defaults)
-                    for custom_id, params in requests
+                    _refused_line(custom_id, refused[number])
+                    if number in refused
+                    else answer_request(custom_id, params, self.defaults)
+                    for number, (custom_id, params) in enumerate(requests)
                 ]
             elif job.state is JobState.FAILED:
                 text = job.error or FAILED_MESSAGE
@@ -329,6 +350,22 @@ class AnthropicBatchesCodec(Codec):
             "last_id": f"msgbatch_{shown[-1].id}" if shown else None,
         }
 
+    def _line_problem(
+        self, label: str, params: Mapping[str, Any] | None
+    ) -> tuple[str, bool] | str | None:
+        """Why the Messages route of the create's provider would not answer a line's model;
+        None when it would, with no provider declared, or for a line with no parameters."""
+        if self.line_refusal is None or params is None:
+            return None
+        model = params.get("model")
+        if not (isinstance(model, str) and model):
+            # The route holds the body to the schema first, then looks the model up.
+            problems = messages_spec.validate(params)
+            if problems:
+                return problems[0]
+            model = ""
+        return self.line_refusal(label, "anthropic_messages", model)
+
     def _read_create(self, request: IncomingRequest) -> BatchRequest:
         body = request.json
         requests = body.get("requests") if body is not None else None
@@ -337,6 +374,7 @@ class AnthropicBatchesCodec(Codec):
                 ErrorKind.INVALID_REQUEST, "the request body must hold a list of `requests`"
             )
         read: list[tuple[str | None, dict[str, Any] | None]] = []
+        refused: dict[int, tuple[str, bool] | str] = {}
         for item in requests:
             if isinstance(item, dict):
                 custom_id = item.get("custom_id")
@@ -349,11 +387,14 @@ class AnthropicBatchesCodec(Codec):
                 )
             else:
                 read.append((None, None))
+            why = self._line_problem(request.label, read[-1][1])
+            if why is not None:
+                refused[len(read) - 1] = why
         return BatchRequest(
             protocol=self.name,
             operation="create",
             carries_tokens=False,
-            requests=BatchInput(requests=tuple(read)),
+            requests=BatchInput(requests=tuple(read), refused=refused),
         )
 
 
