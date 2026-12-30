@@ -8,6 +8,7 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -431,4 +432,34 @@ def test_nothing_is_filled_where_no_line_is_shaped(
             openai_batch(mock.url, [chat(ORDER)])
         else:
             claude_batch(mock.url, [forced(ORDER)])
+    assert work == []
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_refused_line_with_a_shape_to_fill_is_not_filled(vendor: str, work: list[int]) -> None:
+    # Refusals the shape could still be filled for: the model is listed but not served on the
+    # line's API, or the line names none and the provider answers unknown models.
+    providers = {
+        "anthropic": PROVIDERS["anthropic"],
+        "openai": {
+            "prefix": "oa",
+            "protocols": ["openai_batch", "openai_files", "openai_embeddings"],
+            "unknown_models": "answer",
+            "models": {"gpt-plain": {}, "embed": {"protocols": ["openai_embeddings"]}},
+        },
+    }
+    with running(providers=providers) as mock:
+        if vendor == "openai":
+            bodies = [chat(ORDER, "embed"), chat(ORDER, None)]
+            assert openai_answers(mock.url, openai_batch(mock.url, bodies)) == [None, None]
+        else:
+            nameless = forced(ORDER)
+            del nameless["model"]
+            # The SDK holds a request to its types, which name a model.
+            answer = httpx.post(
+                f"{mock.url}/anthropic/v1/messages/batches",
+                json={"requests": [{"custom_id": "0", "params": nameless}]},
+                headers={"anthropic-version": "2023-06-01", "x-api-key": "x"},
+            )
+            assert claude_answers(mock.url, answer.json()["id"]) == [None]
     assert work == []

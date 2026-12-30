@@ -207,3 +207,26 @@ def test_what_cannot_be_vouched_for_has_no_instance(schema: Any) -> None:
 
 def test_an_instance_is_json() -> None:
     assert json.dumps(instance_of({"$ref": "#/$defs/node", "$defs": {"node": NODE}}))
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        # Each is a single value, and so a tag, that no value of its type can be.
+        {"const": 1, "type": "string"},
+        {"enum": [1], "type": "string"},
+    ],
+    ids=["const", "enum"],
+)
+def test_a_branch_whose_tag_cannot_be_filled_is_tried_without_it(tag: dict[str, Any]) -> None:
+    branch = {"type": "object", "properties": {"kind": tag}}
+    assert instance_of({"anyOf": [branch]}) == {}
+
+
+def test_the_property_a_discriminator_names_is_filled_as_a_tag() -> None:
+    # No single value marks it, so only the discriminator says it is the tag.
+    schema = {
+        "oneOf": [{"type": "object", "properties": {"kind": {"type": "string"}}}],
+        "discriminator": {"propertyName": "kind"},
+    }
+    assert instance_of(schema) == {"kind": ""}
