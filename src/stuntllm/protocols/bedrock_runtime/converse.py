@@ -22,6 +22,7 @@ from stuntllm.core.plan import (
     ToolCallBlock,
     forced_call,
     pieces,
+    shape_reader,
 )
 from stuntllm.core.signatures import sign
 from stuntllm.protocols.bedrock_runtime import http
@@ -47,6 +48,7 @@ def thinking_enabled(body: Mapping[str, Any]) -> bool:
     return isinstance(thinking, Mapping) and thinking.get("type") in THINKING_TYPES
 
 
+@shape_reader
 def shape_of(body: Mapping[str, Any]) -> Shape | None:
     """What a Converse request forces: a `toolChoice` of `any` or `tool`, which wins, or the
     schema of `outputConfig.textFormat`, which Converse takes as a string

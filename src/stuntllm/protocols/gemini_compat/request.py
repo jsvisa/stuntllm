@@ -23,6 +23,7 @@ from stuntllm.core.plan import (
     RequestDescription,
     Shape,
     forced_call,
+    shape_reader,
 )
 
 GENERATE = "generateContent"
@@ -105,6 +106,12 @@ _COUNTS: Final = (
 )
 
 
+def _int64(written: str) -> bool:
+    """Whether a string is a count an int64 holds. `isdigit` alone takes `²`, which `int`
+    refuses, and digits of other scripts."""
+    return len(written) < 19 and written.isascii() and written.isdecimal()
+
+
 def json_schema_of(schema: object, depth: int = 0) -> Any:
     """Gemini's `Schema` as JSON Schema: `Type` is written in upper case, `nullable` stands
     for a null branch, a reference is `ref` into `defs`, and an int64 count is a string
@@ -126,8 +133,8 @@ def json_schema_of(schema: object, depth: int = 0) -> Any:
             value = [json_schema_of(one, depth + 1) for one in value]
         elif key in _SCHEMA_MAPS and isinstance(value, Mapping):
             value = {name: json_schema_of(one, depth + 1) for name, one in value.items()}
-        elif key in _COUNTS and isinstance(value, str) and value.isdigit():
-            value = int(value) if len(value) < 19 else value
+        elif key in _COUNTS and isinstance(value, str) and _int64(value):
+            value = int(value)
         elif key == "$ref" and isinstance(value, str):
             value = value.replace("#/defs/", "#/$defs/")
         read[key] = value
@@ -137,6 +144,7 @@ def json_schema_of(schema: object, depth: int = 0) -> Any:
     return read
 
 
+@shape_reader
 def shape_of(body: Mapping[str, Any]) -> Shape | None:
     """What a `generateContent` request forces: a function calling mode of `ANY`, which wins,
     or the JSON mime type, with the schema of `responseSchema` or `responseJsonSchema`."""

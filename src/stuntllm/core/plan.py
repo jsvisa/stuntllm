@@ -7,11 +7,13 @@ then encodes it, so the same directive means the same answer on every protocol.
 
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import math
 import time
 import uuid
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
@@ -40,6 +42,8 @@ from stuntllm.core.faults import (
 )
 from stuntllm.core.rate_limits import RateLimits, Window
 from stuntllm.core.usage import MEASURES, Usage
+
+logger = logging.getLogger("stuntllm")
 
 DELTA_SIZE = 4
 """How many characters a stream puts in one text or argument delta."""
@@ -241,6 +245,27 @@ class Shape(BaseModel):
     json_schema: Any = None
     """The tool's parameters, or the output's schema, as JSON Schema. None where the request
     names no schema: any JSON object is then the shape."""
+
+
+def shape_reader(
+    read: Callable[[Mapping[str, Any]], Shape | None],
+) -> Callable[[Mapping[str, Any]], Shape | None]:
+    """A reader of the shape a request forces that cannot fail the request.
+
+    A codec reads the shape of every request, whether or not one is ever answered in it, so a
+    fault in a reader must cost the shape and never the answer. The readers are tested not to
+    raise without this.
+    """
+
+    @functools.wraps(read)
+    def guarded(body: Mapping[str, Any]) -> Shape | None:
+        try:
+            return read(body)
+        except Exception:
+            logger.exception("could not read the shape a request forces")
+            return None
+
+    return guarded
 
 
 def forced_call(

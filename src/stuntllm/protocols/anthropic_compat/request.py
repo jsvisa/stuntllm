@@ -17,6 +17,7 @@ from stuntllm.core.plan import (
     RequestDescription,
     Shape,
     forced_call,
+    shape_reader,
 )
 from stuntllm.protocols.anthropic_compat import context_editing
 from stuntllm.protocols.anthropic_compat.prompt import prompt_parts
@@ -42,6 +43,7 @@ def thinking_enabled(body: Mapping[str, Any]) -> bool:
     return isinstance(thinking, Mapping) and thinking.get("type") in THINKING_TYPES
 
 
+@shape_reader
 def shape_of(body: Mapping[str, Any]) -> Shape | None:
     """What a Messages request forces: a `tool_choice` of `any` or `tool`, which wins, or a
     `json_schema` format, in `output_config.format` or the older `output_format`.

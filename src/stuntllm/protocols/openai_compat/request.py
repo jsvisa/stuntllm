@@ -16,6 +16,7 @@ from stuntllm.core.plan import (
     RequestDescription,
     Shape,
     forced_call,
+    shape_reader,
 )
 
 TURN_ROLES = ("user", "tool")
@@ -80,6 +81,7 @@ def _format_shape(given: Mapping[str, Any], schema_at: Mapping[str, Any]) -> Sha
     return None
 
 
+@shape_reader
 def chat_shape(body: Mapping[str, Any]) -> Shape | None:
     """What a Chat Completions request forces: a tool it forces wins over a format."""
 
@@ -100,6 +102,7 @@ def chat_shape(body: Mapping[str, Any]) -> Shape | None:
     return _format_shape(given, _mapping(given.get("json_schema")))
 
 
+@shape_reader
 def responses_shape(body: Mapping[str, Any]) -> Shape | None:
     """What a Responses request forces: a tool it forces wins over a format."""
     tools = [
