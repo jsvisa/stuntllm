@@ -682,7 +682,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | Which provider | The one of the longest prefix the path is under, as for every request. | One rule, and no choice left to registration order. |
 | What is kept | Not scoped to a provider. | As without providers, and no test has asked for more. |
 | `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
-| A batch's lines | Each line's model is looked up when the batch is created (`Codec.line_refusal`); an unknown one fails that line with its API's 404. The model's own `protocols` apply, the provider's do not, and neither do rule packs. | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
+| A batch's lines | Each line is held to its model when the batch is created, as its API's own route holds a request: the schema when the model is missing or not a string, then the lookup (`Codec.line_refusal`). A refused line fails with that route's answer. The model's own `protocols` apply, the provider's do not, and neither do rule packs or `[usage]`. | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
 
 ## Decisions taken for a message batch's errored line
 
@@ -697,7 +697,7 @@ Neither vendor publishes the body of an error of `rawPredict`, so each row is IN
 
 | Error | Envelope | Why |
 | --- | --- | --- |
-| `unauthorized` (401), `rate_limit` and a subscription limit (429) | Google's: `{"error": {"code", "message", "status"}}` | The platform checks the credential and enforces the [quotas](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/quotas), before the model, and its [API errors](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/api-errors) follow Google's error model. The quota named in a 429's `details` is the Gemini placeholder. |
+| `unauthorized` (401), `rate_limit` and a subscription limit (429) | Google's: `{"error": {"code", "message", "status"}}` | The platform checks the credential and enforces the [quotas](https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/quotas), before the model, and its [API errors](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/api-errors) follow Google's error model. The quota named in a 429's `details` is the Gemini placeholder. |
 | `invalid_request`, `context_too_long`, `server_error`, `overloaded` (529), and the error event inside a stream | Anthropic's: `{"type": "error", "error": {"type", "message"}}` | What the model's side says of the request or of itself, in the format of its answers. `AnthropicVertex` reads `error.type` from it. |
 | A request the mock refuses (schema, rules, directive), an unknown model | Anthropic's, as before | A gateway reads it as it reads Anthropic's refusal. |
 | A provider that does not serve the protocol or the model on it | Google's, as before | No model is reached. |
@@ -707,7 +707,7 @@ Neither vendor publishes the body of an error of `rawPredict`, so each row is IN
 | Topic | Decision | Why |
 | --- | --- | --- |
 | A test's own string | Refused when the directive is read, a 400 naming the key, in every string an answer can send (`Sent`, `SentObject`), and in a `rate_limits` value that no header can carry. `tag` and `fail_on` are never sent and take any string. | The test asked for bytes no answer can have. One rule for all of them, whether or not this answer would send the key. |
-| A request's own string | Never refused for it: `jsonio` writes a JSON that holds one with its non-ASCII characters escaped, and the prompt's count and cache take its bytes as they are. | The mock repeats what it was sent, and the escape reads back the same. INFERRED: a real API may well refuse such a request. |
+| A request's own string | Never refused for it: `jsonio` writes a JSON that holds one with its non-ASCII characters escaped, and the prompt is counted and cached from that JSON. | The mock repeats what it was sent, and the escape reads back the same. INFERRED: a real API may well refuse such a request. |
 
 ## Protocols
 

@@ -22,8 +22,10 @@ from pydantic import AfterValidator, BaseModel, Field, StrictInt, StrictStr
 from stuntllm.core import models
 
 
-def _header(value: str) -> str:
-    if not all(char == "\t" or " " <= char <= "~" or "\xa0" <= char <= "\xff" for char in value):
+def _header(value: str | int) -> str | int:
+    if isinstance(value, str) and not all(
+        char == "\t" or " " <= char <= "~" or "\xa0" <= char <= "\xff" for char in value
+    ):
         raise ValueError(
             "a response header cannot carry it: a control character, a lone surrogate or a "
             "character past Latin-1"
@@ -31,7 +33,8 @@ def _header(value: str) -> str:
     return value
 
 
-Value = Annotated[StrictStr, AfterValidator(_header)] | StrictInt
+# On the union, not on its `str` side: the key an error names is then the key, and no more.
+Value = Annotated[StrictStr | StrictInt, AfterValidator(_header)]
 """What a limit is reported as: a count, or the provider's own text for it (`6m0s`)."""
 
 RESOURCES: Final[tuple[str, ...]] = (

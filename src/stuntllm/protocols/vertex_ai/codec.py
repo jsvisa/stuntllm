@@ -62,8 +62,8 @@ CLAUDE_OPERATIONS: dict[str, str] = {
 PLATFORM_ERRORS = frozenset({ErrorKind.UNAUTHORIZED, ErrorKind.RATE_LIMIT})
 """The errors of Claude's methods that Google's platform answers, in Google's envelope: it checks
 the credential and it enforces the quotas
-(https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/quotas,
-and the errors of https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/api-errors).
+(https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/quotas,
+and the errors of https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/api-errors).
 Every other error is taken to be the model's, in Anthropic's envelope. INFERRED, both: neither
 vendor publishes the body of an error of these methods."""
 

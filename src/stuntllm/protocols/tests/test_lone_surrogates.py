@@ -58,6 +58,7 @@ def test_a_directives_string_is_refused_by_key(
             extra_headers={"x-stuntllm": json.dumps(directive)},
         )
     assert key in raised.value.message
+    assert "_header" not in raised.value.message
 
 
 @pytest.mark.parametrize("channel", ["query", "path", "list"])
