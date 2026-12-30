@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import anthropic
 import openai
@@ -736,3 +736,77 @@ def test_the_lines_of_a_batch_are_left_alone_too(options: dict[str, Any]) -> Non
         answered = json.loads(gpt.files.content(job.output_file_id).text)
     content = answered["response"]["body"]["choices"][0]["message"]["content"]
     assert content == ("pong" if "defaults" in options else "ok")
+
+
+def test_a_compatible_provider_ends_a_named_call_with_tool_calls() -> None:
+    provider = {"prefix": "ds", "protocols": ["openai_compatible"], "models": {"deepseek-chat": {}}}
+    with (
+        running(providers={"deepseek": provider}) as mock,
+        openai.OpenAI(base_url=f"{mock.url}/ds/deepseek", api_key="x", max_retries=0) as client,
+    ):
+        asked: dict[str, Any] = {
+            "model": "deepseek-chat",
+            "messages": ask(),
+            "tools": CHAT_TOOLS,
+            "tool_choice": {"type": "function", "function": {"name": "weather"}},
+        }
+        whole = client.chat.completions.create(**asked)
+        with client.chat.completions.stream(**asked) as stream:
+            streamed = stream.get_final_completion()
+    for answer in (whole, streamed):
+        assert answer.choices[0].finish_reason == "tool_calls"
+        assert len(answer.choices[0].message.tool_calls or []) == 1
+
+
+# --- discriminated unions ---
+
+
+class Cat(BaseModel):
+    kind: Literal["cat"] = "cat"
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"] = "dog"
+
+
+class Discriminated(BaseModel):
+    pet: Annotated[Cat | Dog, Field(discriminator="kind")]
+    spare: Annotated[Cat | Dog, Field(discriminator="kind")] | None
+    pets: list[Annotated[Dog | Cat, Field(discriminator="kind")]] = Field(min_length=1)
+
+
+class Plain(BaseModel):
+    pet: Cat | Dog
+
+
+@pytest.mark.parametrize("model", [Discriminated, Plain])
+def test_openai_takes_a_union_whose_tag_has_a_default(url: str, model: type[BaseModel]) -> None:
+    # The model's own schema leaves a tag with a default out of `required`.
+    asked: Any = {
+        "type": "json_schema",
+        "json_schema": {"name": "p", "schema": model.model_json_schema()},
+    }
+    with gpt_at(url) as gpt:
+        chat = gpt.chat.completions.create(model="gpt-plain", messages=ask(), response_format=asked)
+        parsed = gpt.chat.completions.parse(
+            model="gpt-plain", messages=ask(), response_format=model
+        )
+    content = json.loads(chat.choices[0].message.content or "")
+    Draft202012Validator(model.model_json_schema()).validate(content)
+    assert content["pet"]["kind"] in ("cat", "dog")
+    assert model.model_validate(content)
+    assert isinstance(parsed.choices[0].message.parsed, model)
+
+
+@pytest.mark.parametrize("model", [Discriminated, Plain])
+def test_anthropic_takes_a_union_whose_tag_has_a_default(url: str, model: type[BaseModel]) -> None:
+    with claude_at(url) as claude:
+        whole = claude.messages.parse(
+            model="claude-plain", max_tokens=200, messages=ask(), output_format=model
+        )
+        with claude.messages.stream(
+            model="claude-plain", max_tokens=200, messages=ask(), output_format=model
+        ) as stream:
+            streamed = stream.get_final_message()
+    assert isinstance(whole.parsed_output, model)
+    assert isinstance(streamed.parsed_output, model)

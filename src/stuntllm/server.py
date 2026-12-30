@@ -38,6 +38,7 @@ from stuntllm.core.directives import (
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, FaultKind, answer
+from stuntllm.core.instances import Shared
 from stuntllm.core.plan import (
     RequestDescription,
     ResponsePlan,
@@ -901,7 +902,9 @@ class Stuntllm:
             )
         )
 
-    def _shape_keys(self, label: str, description: RequestDescription) -> dict[str, Any] | None:
+    def _shape_keys(
+        self, label: str, description: RequestDescription, shared: Shared
+    ) -> dict[str, Any] | None:
         """The content a request of this label is answered with when it forces a shape and
         carries no directive, for a codec that answers it on its own, as a batch does its
         lines. None where the stand-in shapes nothing for it."""
@@ -915,7 +918,7 @@ class Stuntllm:
             return None
         if not SCRIPTING.isdisjoint(self.defaults or ()):
             return None
-        return shaped_keys(description.shape)
+        return shaped_keys(description.shape, shared)
 
     def _counted_usage(
         self,

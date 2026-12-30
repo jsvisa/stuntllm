@@ -8,7 +8,7 @@ another codec; what several protocols share lives in a library module (see `open
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -20,6 +20,7 @@ from stuntllm.core.directives import (
     parse_directive,
 )
 from stuntllm.core.faults import ErrorKind
+from stuntllm.core.instances import Shared
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.rate_limits import RateLimitHeader
 from stuntllm.core.response import Response
@@ -250,7 +251,26 @@ def refuse_spec(problems: Sequence[str]) -> None:
         raise RefusedError(ErrorKind.INVALID_REQUEST, problems[0])
 
 
-ShapeKeys = Callable[[str, RequestDescription], dict[str, Any] | None]
+ShapeKeys = Callable[[str, RequestDescription, Shared], dict[str, Any] | None]
+
+
+def shapes_of(
+    shape_keys: ShapeKeys | None,
+    label: str,
+    lines: Iterable[tuple[int, RequestDescription]],
+) -> dict[int, dict[str, Any]]:
+    """The content the stand-in answers each line of one request with, by the line's position,
+    where it shapes one. They are filled together, so what they cost is bounded for the request
+    that brings the lines, and filled then, so that no later request pays for them."""
+    if shape_keys is None:
+        return {}
+    shared = Shared()
+    found: dict[int, dict[str, Any]] = {}
+    for number, description in lines:
+        keys = shape_keys(label, description, shared)
+        if keys is not None:
+            found[number] = keys
+    return found
 
 
 def under_shape(

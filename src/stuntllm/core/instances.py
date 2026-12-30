@@ -14,10 +14,11 @@ arguments, or a structured output's JSON. It is not a general solver. What it co
 
 Nothing is handed out unchecked: a value is kept only where `_Checker` says the schema takes
 it. Its verdict is one of three: yes, no, or unknown, and only a yes is kept. Unknown is what
-it cannot judge (`pattern`, `not`, `if`, `contains`, `patternProperties`, `propertyNames`,
-`dependentRequired`, `unevaluated*`, `$dynamicRef`, a `$ref` that leaves the document or
-crosses a nested `$id`, a string outside its `format`, a malformed keyword), and it stays
-unknown under `anyOf` and `oneOf` until the other branches settle it.
+it cannot judge (a `pattern` other than Zod's own for a format, in `zod_patterns`; `not`,
+`if`, `contains`, `patternProperties`, `propertyNames`, `dependentRequired`, `unevaluated*`,
+`$dynamicRef`, a `$ref` that leaves the document or crosses a nested `$id`, a string outside
+its `format`, a malformed keyword), and it stays unknown under `anyOf` and `oneOf` until the
+other branches settle it.
 
 The request is the caller's to write, so every step of work is charged to one budget, by the
 size of what it reads, and there is no instance past it or past a cap on depth or size.
@@ -26,6 +27,7 @@ size of what it reads, and there is no instance past it or past a cap on depth o
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 import re
 from collections.abc import Iterator, Mapping
@@ -35,6 +37,7 @@ from typing import Any, Final, TypeGuard
 from urllib.parse import unquote
 
 from stuntllm.core import jsonio
+from stuntllm.core.zod_patterns import ZOD_PATTERNS
 
 BUILD_DEPTH: Final = 32
 """How deeply an instance's objects and arrays, and the references on the way, may nest."""
@@ -42,8 +45,13 @@ CHECK_DEPTH: Final = 100
 """The same for the walk that checks a value against its schema."""
 STEPS: Final = 20_000
 """The most work one instance may take, building, checking and measuring together: a unit for
-each schema, value or name read, and more for a long one. It bounds the time any request can
+each schema, value or name read, and more for a long one. It bounds the time one instance can
 cost to some tens of milliseconds."""
+BATCH_STEPS: Final = 5 * STEPS
+"""The most work the instances of one request may take together, as a batch's lines do."""
+BATCH_CHARACTERS: Final = 4_000_000
+"""The most characters of instances one such request is filled with. A schema is filled once
+and its instance repeated, so a short schema repeated on many lines would grow the answer."""
 REFERENCE: Final = 1000
 """The longest `$ref` that is followed."""
 NUMBER_BITS: Final = 1100
@@ -101,8 +109,49 @@ class NoInstance(ValueError):  # noqa: N818
 def instance_of(schema: object, *also: object) -> Any:
     """A minimal instance of `schema`, which takes each schema of `also` too, or `NoInstance`.
     A `$ref` points into `schema`."""
+    return _instance(schema, also, _Budget())
+
+
+class Shared:
+    """What the instances of one request cost together: the lines of a batch. A schema is
+    filled once however often it is asked for. Past `BATCH_STEPS` of work, or
+    `BATCH_CHARACTERS` of instances, there are no more, in the order they are asked for."""
+
+    def __init__(self) -> None:
+        self.steps = BATCH_STEPS
+        self.characters = BATCH_CHARACTERS
+        self._written: dict[str, str | None] = {}
+        """Each schema asked for, with its instance as JSON, or None where it has none."""
+
+    def instance_of(self, schema: object, *also: object) -> Any:
+        """As `instance_of`, within what is left."""
+        try:
+            key = jsonio.dumps([schema, *also])
+        except (TypeError, ValueError, RecursionError):
+            raise NoInstance("the schema cannot be written") from None
+        if key not in self._written:
+            self._written[key] = self._fill(schema, also)
+        written = self._written[key]
+        if written is None or len(written) > self.characters:
+            raise NoInstance("no instance within what one request may cost")
+        self.characters -= len(written)
+        return json.loads(written)
+
+    def _fill(self, schema: object, also: tuple[object, ...]) -> str | None:
+        if self.steps <= 0:
+            return None
+        budget = _Budget(min(STEPS, self.steps))
+        try:
+            return jsonio.dumps(_instance(schema, also, budget))
+        except NoInstance:
+            return None
+        finally:
+            self.steps -= budget.spent
+
+
+def _instance(schema: object, also: tuple[object, ...], budget: _Budget) -> Any:
     try:
-        builder = _Builder(schema)
+        builder = _Builder(schema, budget)
         goals = [(one, frozenset[str]()) for one in (schema, *also)]
         value = builder.build(goals, 0, frozenset())
         if not all(builder.checker.takes(value, one) is True for one in (schema, *also)):
@@ -127,8 +176,12 @@ Used = frozenset[tuple[int, str]]
 
 
 class _Budget:
-    def __init__(self) -> None:
-        self.left = STEPS
+    def __init__(self, steps: int = STEPS) -> None:
+        self.steps = self.left = steps
+
+    @property
+    def spent(self) -> int:
+        return self.steps - max(self.left, 0)
 
     def charge(self, cost: int = 1) -> None:
         self.left -= cost
@@ -155,11 +208,15 @@ def _measure(value: object, budget: _Budget) -> None:
         size += 1
         if isinstance(item, str):
             size += len(item)
+            # A lone surrogate is no text, and no answer may send one.
+            item.encode()
         elif isinstance(item, int):
             size += item.bit_length() // 3
         elif isinstance(item, dict):
             budget.charge(len(item))
             size += sum(len(key) for key in item)
+            for key in item:
+                key.encode()
             found.extend((one, depth + 1) for one in item.values())
         elif isinstance(item, list):
             budget.charge(len(item))
@@ -168,8 +225,8 @@ def _measure(value: object, budget: _Budget) -> None:
             raise _OverBudget("a number that JSON cannot write")
         if size > SIZE or depth > BUILD_DEPTH:
             raise _OverBudget("the instance is too large")
-    # A lone surrogate has no wire form.
-    jsonio.dumps(value).encode()
+    # An endless integer has no wire form.
+    jsonio.dumps(value)
 
 
 def _nested_base(schema: object, root: object) -> bool:
@@ -207,9 +264,9 @@ def _resolve(root: object, ref: object, budget: _Budget) -> object:
 class _Builder:
     """Proposes a value for some schemas; `checker` says whether it stands."""
 
-    def __init__(self, root: object) -> None:
+    def __init__(self, root: object, budget: _Budget) -> None:
         self.root = root
-        self.budget = _Budget()
+        self.budget = budget
         self.checker = _Checker(root, self.budget)
         self.written = 0
 
@@ -291,14 +348,40 @@ class _Builder:
             self.budget.charge()
             if branch is False:
                 continue
+            taken = used | {(id(schema), keyword)}
+            held: list[Goal] = [*goals, (branch, refs)]
             try:
-                taken = used | {(id(schema), keyword)}
-                value = self.build([*goals, (branch, refs)], depth + 1, taken)
-                if self.checker.takes(value, schema) is True:
-                    return value
+                # With its tags, then with what it requires alone.
+                tags = self.tags(schema, branch, refs)
             except _Unbuildable:
                 continue
+            tagged: list[list[Goal]] = [[*held, ({"required": tags}, refs)]] if tags else []
+            for attempt in (*tagged, held):
+                try:
+                    value = self.build(attempt, depth + 1, taken)
+                    if self.checker.takes(value, schema) is True:
+                        return value
+                except _Unbuildable:
+                    continue
         raise _Unbuildable(f"no branch of {keyword} can be built")
+
+    def tags(self, union: Mapping[str, Any], branch: object, refs: frozenset[str]) -> list[str]:
+        """The properties of a union's branch that say which branch a value is: each one with a
+        single value, and the `discriminator`'s. Pydantic leaves a tag with a default out of
+        `required`, and two branches then take `{}` alike, so `oneOf` takes it from neither;
+        a validator that reads the tag first takes no value without it."""
+        named = union.get("discriminator")
+        discriminator = named.get("propertyName") if isinstance(named, Mapping) else None
+        found: dict[str, None] = {}
+        for schema, _ in self.flatten([(branch, refs)]):
+            properties = schema.get("properties")
+            if not isinstance(properties, Mapping):
+                continue
+            self.budget.charge(len(properties))
+            for name, one in properties.items():
+                if name == discriminator or (isinstance(one, Mapping) and _is_constant(one)):
+                    found[name] = None
+        return list(found)
 
     def types(self, parts: list[Part]) -> list[str]:
         """The types to try: the ones every declaration names, else what the keywords speak
@@ -395,6 +478,9 @@ class _Builder:
         if least > CHARACTERS:
             raise _Unbuildable("minLength is over the cap")
         value = None
+        for schema, _ in parts:
+            if value is None:
+                value = _zod(schema)
         for schema, _ in parts:
             written = schema.get("format")
             if value is None and isinstance(written, str):
@@ -558,6 +644,11 @@ def _equal(first: object, second: object, budget: _Budget, depth: int = 0) -> bo
     return first == second
 
 
+def _is_constant(schema: Mapping[str, Any]) -> bool:
+    listed = schema.get("enum")
+    return "const" in schema or (isinstance(listed, list) and len(listed) == 1)
+
+
 KINDS: Final = ("null", "boolean", "integer", "number", "string", "array", "object")
 
 
@@ -619,6 +710,12 @@ def _fits(value: str, written: str) -> bool:
         except ValueError:
             return False
     return True
+
+
+def _zod(schema: Mapping[str, Any]) -> str | None:
+    """The string that fills a schema whose `pattern` is one of Zod's."""
+    pattern = schema.get("pattern")
+    return ZOD_PATTERNS.get(pattern) if isinstance(pattern, str) else None
 
 
 Verdict = bool | None
@@ -716,7 +813,9 @@ class _Checker:
 
     def string(self, value: str, schema: Mapping[str, Any]) -> Iterator[Verdict]:
         if "pattern" in schema:
-            yield None
+            # No expression a request sends is run. Zod's own are known to take one string.
+            self.budget.charge(_weight(schema["pattern"]))
+            yield True if _zod(schema) == value else None
         yield _length(len(value), schema, "Length")
         written = schema.get("format")
         if isinstance(written, str) and written in _SHAPES:

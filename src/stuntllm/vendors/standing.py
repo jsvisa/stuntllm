@@ -32,7 +32,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from stuntllm.core import jsonio
-from stuntllm.core.instances import NoInstance, instance_of
+from stuntllm.core.instances import NoInstance, Shared, instance_of
 from stuntllm.core.plan import RequestDescription, Shape
 from stuntllm.core.prompt_cache import BYTES_PER_TOKEN
 from stuntllm.vendors.models import Model, Usage
@@ -116,10 +116,11 @@ def reasoning_on(
     return description.reasoning.enabled
 
 
-def shaped_keys(shape: Shape) -> dict[str, Any] | None:
+def shaped_keys(shape: Shape, shared: Shared | None = None) -> dict[str, Any] | None:
     """The content that answers a forced shape, as the keys a test would write: one call of
     the forced tool, or the JSON text. None where there is no instance to vouch for: the
-    request is then answered as any other."""
+    request is then answered as any other. `shared` bounds what the shapes of one request
+    cost together, where it asks for many."""
     schema = shape.json_schema
     if shape.tool is None:
         if schema is None:
@@ -135,7 +136,7 @@ def shaped_keys(shape: Shape) -> dict[str, Any] | None:
     # A tool's arguments are an object, whether or not its parameters say so.
     also: tuple[object, ...] = () if shape.tool is None else ({"type": "object"},)
     try:
-        value = instance_of(schema, *also)
+        value = (shared.instance_of if shared else instance_of)(schema, *also)
     except NoInstance:
         return None
     if shape.tool is None:

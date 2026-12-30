@@ -66,8 +66,10 @@ batch was created under: a line with a model the provider does not list (without
 `unknown_models = "answer"`), or one whose own `protocols` leave out the line's API, fails
 with the 404 that API answers, and the rest of the batch is answered. The provider's own
 `protocols` need not name the line's API. A line with no model, or one that is not a string,
-fails as the API's own route fails it. Rule packs do not run on a line, and the provider's
-`[usage]` does not apply to one: its usage is that of a request with no provider declared.
+fails as the API's own route fails it. Rule packs do not run on a line, and the usage rules of
+`[usage]` do not apply to one: its usage is that of a request with no provider declared. The one
+exception is [`shaped`](#a-forced-shape-with-no-directive), which says what a line is answered
+with.
 
 Once providers are declared, a request the vendors would refuse is refused the way the vendor
 refuses it, in the format of the protocol the request is written in:
@@ -331,7 +333,8 @@ forces a shape on its answer, the stand-in answers in that shape:
 | `json_object`, or the JSON mime type with no schema | `{}` |
 
 A forced tool wins over a format. A choice that stays forced is answered with a call again
-when the tool's result comes back. The same holds for the lines of a batch. The stop reason is
+when the tool's result comes back. The same holds for the lines of a batch, within [what one
+batch may cost](#what-a-shape-may-cost). The stop reason is
 the protocol's own for such an answer, except that a Chat Completions choice that names a
 function ends with `stop` and not `tool_calls`
 ([why](design.md#decisions-taken-for-forced-shapes); OpenAI and Azure only), and the usage is [what it always
@@ -341,17 +344,26 @@ The value is a **minimal instance** of the schema, the same every time: required
 only, `0`, `""`, `false`, `[]`, `null`, the first value of an `enum`, a `const` or a valid
 `default`, the first `anyOf`/`oneOf` branch that can be built. It honours `minItems`,
 `minLength`, the numeric bounds and `multipleOf`, merges `allOf`, follows a local `$ref` (a
-recursive schema ends in its `null` or empty-array branch), and gives a value to `date-time`,
-`date`, `time`, `duration`, `email`, `hostname`, `uri`, `uuid`, `ipv4` and `ipv6`. Gemini's
-upper-case types and `nullable` are read too. Every value is checked against the schema.
+recursive schema ends in its `null` or empty-array branch). In a branch of an `anyOf` or
+`oneOf` it also fills an optional property that has a single value (`const`, a one-value
+`enum`) or that the `discriminator` names, so that a Pydantic discriminated union, whose tag
+has a default, is told apart. `date-time`, `date`, `time`, `duration`, `email`, `hostname`,
+`uri`, `uuid`, `ipv4` and `ipv6` have a value of their own. Gemini's upper-case types and
+`nullable` are read too. Every value is checked against the schema.
 
-Where no value can be vouched for, the request is answered as any other: `pattern`, `not`,
+A `pattern` is filled only where it is, to the character, one
+[Zod 4.6.7](https://github.com/colinhacks/zod/blob/v4.6.7/packages/zod/src/v4/core/regexes.ts)
+writes for `z.email()`, `z.uuid()`, `z.uuidv4()`, `z.guid()`, `z.ipv4()`, `z.ipv6()`,
+`z.iso.date()`, `z.iso.time()`, `z.iso.duration()` and `z.iso.datetime()` (plain, with
+`offset`, `local` or both, or with `precision: 0`). Other options, such as `precision: 3`, write
+other patterns, and no expression a request sends is run.
+
+Where no value can be vouched for, the request is answered as any other: another `pattern`, `not`,
 `if`, `contains`, `patternProperties`, `propertyNames`, `dependentRequired`, `unevaluated*`, a
 `$ref` that is not in the document, is over 1,000 characters or crosses a nested `$id`, a
 `oneOf` where a branch cannot be judged, `uniqueItems` over identical items, or a cap (32
 levels, `minItems` 100, `minLength` 10,000, 100,000 characters in all, integers of 1,100 bits).
-A schema that takes too much work to read is given up too: one request costs at most some tens
-of milliseconds. A choice that names a tool the
+A choice that names a tool the
 request does not have is answered as any other too, and so is a custom (free-form) or server
 tool. Gemini's `responseFormat` and `text/x.enum`, and Realtime, are not shaped.
 
@@ -371,6 +383,15 @@ did before. To turn shaping off, here or under one provider or model:
 [usage]
 shaped = false
 ```
+
+### What a shape may cost
+
+The schema is the caller's, and the server answers on one loop, so filling one is bounded: each
+schema, value and name read is a step, and one instance takes at most 20,000. As a measure, an
+object of 500 nullable strings is filled and one of 1,000 is not. The lines of a batch share
+100,000 steps and 4,000,000 characters of instances, and a schema repeated on many lines is
+filled once. Lines are filled in order when the batch is created; past either bound the later
+ones are answered as any other request. Retrieving a batch again answers the same.
 
 ## The request log's file
 
