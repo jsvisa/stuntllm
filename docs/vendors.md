@@ -65,7 +65,9 @@ A batch's lines each name their own model, and each is held to the provider of t
 batch was created under: a line with a model the provider does not list (without
 `unknown_models = "answer"`), or one whose own `protocols` leave out the line's API, fails
 with the 404 that API answers, and the rest of the batch is answered. The provider's own
-`protocols` need not name the line's API, and rule packs do not run on a line.
+`protocols` need not name the line's API. A line with no model, or one that is not a string,
+fails as the API's own route fails it. Rule packs do not run on a line, and the provider's
+`[usage]` does not apply to one: its usage is that of a request with no provider declared.
 
 Once providers are declared, a request the vendors would refuse is refused the way the vendor
 refuses it, in the format of the protocol the request is written in:

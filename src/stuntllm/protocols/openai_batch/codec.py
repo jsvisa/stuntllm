@@ -39,6 +39,9 @@ from stuntllm.protocols.base import (
 )
 from stuntllm.protocols.openai_compat import chat, embeddings, errors, request, responses
 from stuntllm.protocols.openai_compat.http import response_headers
+from stuntllm.specs import openai_chat as chat_spec
+from stuntllm.specs import openai_embeddings as embeddings_spec
+from stuntllm.specs import openai_responses as responses_spec
 
 DEFAULT_LIMIT = 100
 """How many batches a page of the list holds unless fewer are asked for."""
@@ -71,8 +74,9 @@ class BatchInput(BaseModel):
     metadata: dict[str, str]
     lines: tuple[Any, ...]
     """Each line as the JSON it holds, or None when it is not JSON."""
-    refused: dict[int, tuple[str, bool]] = Field(default_factory=dict)
-    """The lines whose model the provider does not serve, by position: `Codec.line_refusal`."""
+    refused: dict[int, tuple[str, bool] | str] = Field(default_factory=dict)
+    """The lines the provider's plain route would refuse for their model, by position: what
+    `Codec.line_refusal` says of the model, or the schema's problem with it."""
 
 
 class BatchRequest(RequestDescription):
@@ -105,6 +109,8 @@ class _Endpoint:
     encode: Callable[[ResponsePlan], Response]
     error_body: Callable[[ErrorKind, str | None], dict[str, Any]]
     table: errors.Table
+    validate: Callable[[object], list[str]]
+    """The schema the API's own route holds a body to."""
 
 
 def _chat(plan: ResponsePlan) -> Response:
@@ -118,7 +124,13 @@ def _responses(plan: ResponsePlan) -> Response:
 
 
 _CHAT = _Endpoint(
-    "openai_chat", "chat", request.chat_description, _chat, errors.error_body, errors.ERRORS
+    "openai_chat",
+    "chat",
+    request.chat_description,
+    _chat,
+    errors.error_body,
+    errors.ERRORS,
+    chat_spec.validate,
 )
 _RESPONSES = _Endpoint(
     "openai_responses",
@@ -127,6 +139,7 @@ _RESPONSES = _Endpoint(
     _responses,
     errors.responses_error_body,
     errors.RESPONSES_ERRORS,
+    responses_spec.validate,
 )
 _EMBEDDINGS = _Endpoint(
     "openai_embeddings",
@@ -135,6 +148,7 @@ _EMBEDDINGS = _Endpoint(
     embeddings.embedding_response,
     errors.error_body,
     errors.ERRORS,
+    embeddings_spec.validate,
 )
 
 ENDPOINTS: dict[str, _Endpoint] = {
@@ -307,19 +321,27 @@ class OpenAIBatchCodec(Codec):
             "last_id": f"batch_{shown[-1].id}" if shown else None,
         }
 
-    def _refused(self, label: str, lines: Sequence[Any]) -> dict[int, tuple[str, bool]]:
-        """The lines that call a model the provider of the create's label does not serve."""
-        refused: dict[int, tuple[str, bool]] = {}
+    def _refused(self, label: str, lines: Sequence[Any]) -> dict[int, tuple[str, bool] | str]:
+        """The lines the plain route of the create's provider would refuse for their model."""
+        refused: dict[int, tuple[str, bool] | str] = {}
         for number, line in enumerate(lines):
             if self.line_refusal is None or not isinstance(line, dict):
                 continue
             endpoint = ENDPOINTS.get(str(line.get("url", "")))
+            if endpoint is None:
+                continue
             body = line.get("body")
-            model = body.get("model") if isinstance(body, dict) else None
-            if endpoint is not None and isinstance(model, str) and model:
+            body = body if isinstance(body, dict) else {}
+            model = body.get("model")
+            why: tuple[str, bool] | str | None = None
+            if not (isinstance(model, str) and model):
+                # The route holds the body to the schema first, then looks the model up.
+                problems = endpoint.validate(body)
+                why, model = (problems[0], None) if problems else (None, "")
+            if model is not None:
                 why = self.line_refusal(label, endpoint.name, model)
-                if why is not None:
-                    refused[number] = why
+            if why is not None:
+                refused[number] = why
         return refused
 
     def _finished(self, job: Job) -> Job:
@@ -336,7 +358,7 @@ class OpenAIBatchCodec(Codec):
         refused = job.payload.refused
         for number, line in enumerate(job.payload.lines):
             answered, usage, ok = (
-                _not_found(line, *refused[number])
+                _refused_line(line, refused[number])
                 if number in refused
                 else answer_line(line, self.defaults)
             )
@@ -422,22 +444,27 @@ class OpenAIBatchCodec(Codec):
         )
 
 
-def _not_found(
-    line: Mapping[str, Any], text: str, missing_model: bool
+def _refused_line(
+    line: Mapping[str, Any], why: tuple[str, bool] | str
 ) -> tuple[dict[str, Any], None, bool]:
-    """The line of a model the provider does not serve, as its endpoint would answer it."""
-    if missing_model:
-        response = errors.missing_model(
-            text,
-            request_id=token_hex(),
-            responses=ENDPOINTS[str(line["url"])] is _RESPONSES,
-        )
+    """The line of a model the provider does not serve, or of no model, as its endpoint would
+    answer it."""
+    endpoint = ENDPOINTS[str(line["url"])]
+    if isinstance(why, str):
+        status = 400
+        body = endpoint.error_body(ErrorKind.INVALID_REQUEST, why)
     else:
-        response = errors.error_response(
-            ErrorKind.INVALID_REQUEST, text, status=404, request_id=token_hex()
-        )
-    body = json.loads(response.body)
-    return _failed(str(line.get("custom_id")), response.status, body), None, False
+        text, missing_model = why
+        if missing_model:
+            response = errors.missing_model(
+                text, request_id=token_hex(), responses=endpoint is _RESPONSES
+            )
+        else:
+            response = errors.error_response(
+                ErrorKind.INVALID_REQUEST, text, status=404, request_id=token_hex()
+            )
+        status, body = response.status, json.loads(response.body)
+    return _failed(str(line.get("custom_id")), status, body), None, False
 
 
 def read_lines(data: bytes) -> tuple[Any, ...]:

@@ -107,17 +107,22 @@ def test_bedrocks_jobs_are_listed(url: str) -> None:
 
 
 def test_no_route_looks_up_a_model_it_does_not_name(url: str) -> None:
-    """Every route of every codec, with nothing in the request: none answers that the
-    provider knows no model named ""."""
+    """Every read, delete, cancel and stop route of every codec, with nothing in the request:
+    none answers that the provider knows no model named "", and Bedrock's get past the check
+    of the signature's form, so that it is admission that answers them."""
     signed = (
         "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260101/us-east-1/bedrock/aws4_request, "
-        "SignedHeaders=host, Signature=0"
+        "SignedHeaders=host, Signature=" + "0" * 64
     )
     empty_model = '"message":"model: "'
+    looked_up: list[tuple[str, str, str]] = []
+    unsigned: list[tuple[str, str, str]] = []
     with httpx.Client(base_url=url, timeout=15) as client:
         for codec in default_codecs():
             for route in codec.routes():
-                if route.socket or route.method == "POST":
+                if route.socket:
+                    continue
+                if route.method == "POST" and route.operation not in ("cancel", "stop"):
                     continue
                 path = route.path.replace("{response_id}", "resp_x")
                 path = re.sub(r"\{\w+(\.\.\.)?\}", "x", path)
@@ -125,7 +130,12 @@ def test_no_route_looks_up_a_model_it_does_not_name(url: str) -> None:
                 if codec.name.startswith("anthropic"):
                     headers["anthropic-version"] = "2023-06-01"
                 answer = client.request(route.method, f"/all{path}", headers=headers)
-                assert empty_model not in answer.text, (codec.name, route.method, path)
+                if empty_model in answer.text:
+                    looked_up.append((codec.name, route.method, path))
+                if answer.status_code == 403:
+                    unsigned.append((codec.name, route.method, path))
+    assert unsigned == []
+    assert looked_up == []
 
 
 @pytest.mark.parametrize(
@@ -230,3 +240,145 @@ def test_a_bedrock_job_names_its_model_and_is_held_to_it(shop: str) -> None:
     assert client.get_model_invocation_job(jobIdentifier=created["jobArn"])["jobName"] == "job"
     with pytest.raises(botocore.exceptions.ClientError, match="ResourceNotFoundException"):
         client.create_model_invocation_job(modelId="nobody", **job)
+
+
+# --- the routes that do name a model are still looked up ---
+
+LOOKED_UP = [
+    ("POST", "/v1/videos", {"model": "nobody", "prompt": "p"}),
+    ("POST", "/v1/images/generations", {"model": "nobody", "prompt": "p"}),
+    ("POST", "/v1/images/edits", {"model": "nobody", "prompt": "p"}),
+    ("POST", "/v1beta/models/nobody:predictLongRunning", {"instances": [{"prompt": "p"}]}),
+    (
+        "POST",
+        "/v1beta1/publishers/google/models/nobody:fetchPredictOperation",
+        {"operationName": "publishers/google/models/nobody/operations/x"},
+    ),
+    (
+        "POST",
+        "/async-invoke",
+        {
+            "modelId": "nobody",
+            "modelInput": {"taskType": "TEXT_VIDEO", "textToVideoParams": {"text": "p"}},
+            "outputDataConfig": {"s3OutputDataConfig": {"s3Uri": "s3://out/"}},
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), LOOKED_UP)
+def test_a_route_that_names_a_model_is_held_to_it(
+    url: str, method: str, path: str, body: dict[str, Any]
+) -> None:
+    signed = (
+        "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260101/us-east-1/bedrock/aws4_request, "
+        "SignedHeaders=host, Signature=" + "0" * 64
+    )
+    with httpx.Client(base_url=url, timeout=15) as client:
+        headers = {"authorization": signed}
+        if path in ("/v1/videos", "/v1/images/edits"):
+            form = {name: (None, str(value)) for name, value in body.items()}
+            answer = client.request(method, f"/all{path}", files=form, headers=headers)
+        else:
+            answer = client.request(method, f"/all{path}", json=body, headers=headers)
+    assert answer.status_code == 404, answer.text
+    assert "nobody" in answer.text or "model identifier" in answer.text
+
+
+def test_a_video_of_a_listed_model_is_fetched(url: str) -> None:
+    path = "/all/v1beta1/publishers/google/models/model-test"
+    with httpx.Client(base_url=url, timeout=15) as client:
+        started = client.post(f"{path}:predictLongRunning", json={"instances": [{"prompt": "p"}]})
+        name = started.json()["name"]
+        fetched = client.post(f"{path}:fetchPredictOperation", json={"operationName": name})
+    assert (fetched.status_code, fetched.json()["name"]) == (200, name)
+
+
+def test_anthropics_model_lookup_is_held_to_it(url: str) -> None:
+    with pytest.raises(anthropic.NotFoundError, match="model: nobody"):
+        anthropic_client(url).models.retrieve("nobody")
+
+
+# --- what a batch line's model is ---
+
+LINES = {
+    "exact": {
+        "prefix": "exact",
+        "protocols": [
+            "anthropic_batches",
+            "anthropic_messages",
+            "openai_batch",
+            "openai_files",
+            "openai_chat",
+            "openai_responses",
+            "openai_embeddings",
+        ],
+        "models": {"model-test": {"aliases": ["model-alias"]}},
+    },
+}
+LINES["open"] = {**LINES["exact"], "prefix": "open", "unknown_models": "answer"}
+
+ASK = [{"role": "user", "content": "hi"}]
+APIS: dict[str, dict[str, Any]] = {
+    "/v1/messages": {"max_tokens": 9, "messages": ASK},
+    "/v1/chat/completions": {"messages": ASK},
+    "/v1/responses": {"input": "hi"},
+    "/v1/embeddings": {"input": "hi"},
+}
+ABSENT = object()
+
+
+@pytest.fixture(scope="module")
+def lines() -> Iterator[str]:
+    with running(providers=LINES) as mock:
+        yield mock.url
+
+
+def as_a_line(url: str, prefix: str, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+    """The status and the error a batch answers a line with: 200 and None when it succeeds."""
+    with httpx.Client(base_url=f"{url}/{prefix}", timeout=15) as client:
+        if path == "/v1/messages":
+            batch = client.post(
+                "/v1/messages/batches", json={"requests": [{"custom_id": "a", "params": body}]}
+            ).json()
+            client.get(f"/v1/messages/batches/{batch['id']}")
+            results = client.get(f"/v1/messages/batches/{batch['id']}/results")
+            result = json.loads(results.text)["result"]
+            if result["type"] == "succeeded":
+                return 200, None
+            error = result["error"]["error"]
+            return {"not_found_error": 404, "invalid_request_error": 400}[error["type"]], error
+        line = {"custom_id": "a", "method": "POST", "url": path, "body": body}
+        uploaded = client.post(
+            "/v1/files",
+            files={"file": ("in.jsonl", json.dumps(line).encode())},
+            data={"purpose": "batch"},
+        ).json()
+        batch = client.post(
+            "/v1/batches",
+            json={"input_file_id": uploaded["id"], "endpoint": path, "completion_window": "24h"},
+        ).json()
+        done = client.get(f"/v1/batches/{batch['id']}").json()
+        file_id = done["output_file_id"] or done["error_file_id"]
+        answered = json.loads(client.get(f"/v1/files/{file_id}/content").text)["response"]
+        return answered["status_code"], answered["body"].get("error")
+
+
+@pytest.mark.parametrize("model", [ABSENT, "", None, 5, "nobody", "model-test", "model-alias"])
+@pytest.mark.parametrize("path", APIS)
+@pytest.mark.parametrize("prefix", ["exact", "open"])
+def test_a_line_is_answered_as_the_plain_route_answers_it(
+    lines: str, prefix: str, path: str, model: object
+) -> None:
+    body = APIS[path] if model is ABSENT else {**APIS[path], "model": model}
+    with httpx.Client(base_url=f"{lines}/{prefix}", timeout=15) as client:
+        plain = client.post(path, json=body)
+    status, error = as_a_line(lines, prefix, path, body)
+    assert status == plain.status_code
+    if status != 200:
+        said = plain.json()["error"]
+        assert error == said
+        # A batch writes every error of a Responses line in that API's order of fields, also
+        # the unknown model's, which the route itself writes in Chat Completions' order.
+        responses = path == "/v1/responses"
+        assert list(error) == (["code", "message", "param", "type"] if responses else list(said))
