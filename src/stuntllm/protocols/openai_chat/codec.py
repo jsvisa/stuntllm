@@ -36,6 +36,8 @@ class OpenAIChatCodec(Codec):
         return chat_description(self.name, request.operation, body)
 
     def spec_of(self, request: IncomingRequest) -> Callable[[object], list[str]] | None:
+        if request.reasoning_content:
+            return chat_spec.validate_with_reasoning
         return chat_spec.validate
 
     def encode(self, plan: ResponsePlan) -> Response:
