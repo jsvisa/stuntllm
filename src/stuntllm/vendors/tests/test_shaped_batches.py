@@ -386,3 +386,49 @@ def test_a_message_batch_keeps_its_results_as_they_are_sent(url: str, mock: Runn
     assert claude_answers(url, batch) == [{"v": {"rows": [{}, {}, {}]}}] * 3
     (job,) = held(mock, "anthropic_batches")
     assert all(isinstance(line, bytes) for line in job.result.lines)
+
+
+# --- only a shape that can be used is filled ---
+
+SCRIPT = '[[stuntllm:{"text": "pong"}]]'
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_line_with_a_directive_is_neither_filled_nor_charged(
+    url: str, vendor: str, monkeypatch: pytest.MonkeyPatch, work: list[int]
+) -> None:
+    # Room for one costly instance and no more.
+    monkeypatch.setattr(instances, "BATCH_STEPS", instances.STEPS)
+    said = [{"role": "user", "content": SCRIPT}]
+    # One that cannot be read is a directive too: its line errors.
+    broken = [{"role": "user", "content": "[[stuntllm:{]]"}]
+    if vendor == "openai":
+        bodies = [{**chat(costly(n)), "messages": said} for n in range(20)]
+        bodies.append({**chat(costly(20)), "messages": broken})
+        answers = openai_answers(url, openai_batch(url, [*bodies, chat(ORDER)]))
+        assert answers[:21] == ["pong"] * 20 + [None]
+        assert Order.model_validate_json(answers[21] or "")
+    else:
+        params = [{**forced(costly(n)), "messages": said} for n in range(20)]
+        params.append({**forced(costly(20)), "messages": broken})
+        found = claude_answers(url, claude_batch(url, [*params, forced(ORDER)]))
+        assert found[:21] == [None] * 21
+        assert Order.model_validate(found[21]["v"])
+    assert len(work) == 1
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+@pytest.mark.parametrize(
+    "options",
+    [{"usage": {"shaped": False}}, {"defaults": {"text": "pong"}}],
+    ids=["shaped false", "scripting defaults"],
+)
+def test_nothing_is_filled_where_no_line_is_shaped(
+    vendor: str, options: dict[str, Any], work: list[int]
+) -> None:
+    with running(providers=PROVIDERS, **options) as mock:
+        if vendor == "openai":
+            openai_batch(mock.url, [chat(ORDER)])
+        else:
+            claude_batch(mock.url, [forced(ORDER)])
+    assert work == []

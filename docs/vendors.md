@@ -393,7 +393,9 @@ object of 500 nullable strings is filled and one of 1,000 is not. The lines of a
 characters of their instances: 4,000,000, and as many again as their schemas were written
 with, so a batch whose instances are no longer than its schemas is shaped on every line,
 however long it is. Lines are filled in order when the batch is created; a line past either
-bound is answered as any other request. Retrieving a batch again answers the same.
+bound is answered as any other request. Only a line that can be shaped is filled and counted:
+not one with a directive of its own, one the provider refuses, or one of a model or a
+`[defaults]` table that leaves shaping off. Retrieving a batch again answers the same.
 
 ## The request log's file
 

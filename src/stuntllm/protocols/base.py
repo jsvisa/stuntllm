@@ -16,8 +16,10 @@ from stuntllm.core import bodies, jsonio
 from stuntllm.core.directives import (
     Channel,
     Directive,
+    DirectiveError,
     Resolved,
     parse_directive,
+    resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.instances import Shared
@@ -261,12 +263,18 @@ def shapes_of(
 ) -> dict[int, dict[str, Any]]:
     """The content the stand-in answers each line of one request with, by the line's position,
     where it shapes one. They are filled together, so what they cost is bounded for the request
-    that brings the lines, and filled then, so that no later request pays for them."""
+    that brings the lines, and filled then, so that no later request pays for them. A line with
+    a directive of its own is answered by that, so no shape of it is filled."""
     if shape_keys is None:
         return {}
     shared = Shared()
     found: dict[int, dict[str, Any]] = {}
     for number, description in lines:
+        try:
+            if resolve_directive(body=description.body_markers).channel is not None:
+                continue
+        except DirectiveError:
+            continue
         keys = shape_keys(label, description, shared)
         if keys is not None:
             found[number] = keys

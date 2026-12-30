@@ -116,10 +116,10 @@ def instance_of(schema: object, *also: object) -> Any:
 class Shared:
     """What the instances of one request cost together: the lines of a batch. A schema is
     filled once however often it is asked for, and every asker gets that one instance, so what
-    a batch keeps does not grow with its lines: no one may change it. Past `BATCH_STEPS` of work there are no more
-    new ones. Each time a schema is asked for, it adds its own length to the characters there
-    are for instances, which start at `BATCH_CHARACTERS`: an instance no longer than its schema
-    is always afforded. What is asked for is served in order."""
+    a batch keeps does not grow with its lines: no one may change it. Past `BATCH_STEPS` of work
+    there are no more new ones. Each time a schema is asked for, it adds its own length to the
+    characters there are for instances, which start at `BATCH_CHARACTERS`: an instance no longer
+    than its schema is always afforded. What is asked for is served in order."""
 
     def __init__(self) -> None:
         self.steps = BATCH_STEPS
