@@ -14,7 +14,13 @@ from stuntllm.testing import running
 
 UNKNOWN = "Unrecognized request argument supplied: reasoning_content"
 PATH = "/aggregator/v1/chat/completions"
-DEEPSEEK = ("deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash", "deepseek-v4-pro")
+DEEPSEEK = (
+    "deepseek-chat",
+    "deepseek-reasoner",
+    "deepseek-flash",
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+)
 
 OVERLAID: dict[str, Any] = {
     "aggregator": {
@@ -62,8 +68,11 @@ def test_a_model_with_the_flag_takes_it(
 
 
 @pytest.mark.parametrize("model", ["gpt-5", "o3", "claude-sonnet-4-6", "not-listed"])
-def test_a_model_without_the_flag_refuses_it(client: httpx.Client, model: str) -> None:
-    refused = send(client, model, talk(reasoning_content="thought"))
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "stream"])
+def test_a_model_without_the_flag_refuses_it(
+    client: httpx.Client, model: str, stream: bool
+) -> None:
+    refused = send(client, model, talk(reasoning_content="thought"), stream=stream)
     assert refused.status_code == 400
     assert refused.json()["error"]["message"] == UNKNOWN
 

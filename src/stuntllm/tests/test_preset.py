@@ -107,6 +107,7 @@ def test_a_files_keys_beat_the_presets_table_by_table(tmp_path: Path) -> None:
     assert [m.id for m in by_name["deepseek"].models] == [
         "deepseek-chat",
         "deepseek-reasoner",
+        "deepseek-flash",
         "deepseek-v4-flash",
         "deepseek-v4-pro",
         "deepseek-own",
