@@ -463,3 +463,37 @@ def test_a_refused_line_with_a_shape_to_fill_is_not_filled(vendor: str, work: li
             )
             assert claude_answers(mock.url, answer.json()["id"]) == [None]
     assert work == []
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_line_of_an_unlisted_model_and_a_bad_body_fails_as_its_route_does(vendor: str) -> None:
+    # The route holds the body to the schema before it looks the model up.
+    providers = {
+        "anthropic": {
+            "prefix": "anthropic",
+            "protocols": ["anthropic_messages", "anthropic_batches"],
+            "models": {"claude-plain": {}},
+        },
+        "openai": PROVIDERS["openai"],
+    }
+    headers = {"anthropic-version": "2023-06-01", "x-api-key": "x"}
+    with running(providers=providers) as mock, httpx.Client(base_url=mock.url) as client:
+        if vendor == "openai":
+            bad = {"model": "gpt-absent", "messages": 5}
+            route = client.post("/oa/v1/chat/completions", json=bad)
+            batch = openai_batch(mock.url, [bad])
+            with gpt_at(mock.url) as gpt:
+                job = gpt.batches.retrieve(batch)
+                assert job.error_file_id is not None
+                line = json.loads(gpt.files.content(job.error_file_id).text)["response"]
+            assert (line["status_code"], line["body"]) == (route.status_code, route.json())
+        else:
+            bad = {"model": "claude-absent", "max_tokens": 9, "messages": 5}
+            route = client.post("/anthropic/v1/messages", json=bad, headers=headers)
+            batch = claude_batch(mock.url, [bad])
+            with claude_at(mock.url) as claude:
+                claude.messages.batches.retrieve(batch)
+                (result,) = claude.messages.batches.results(batch)
+            error = result.result.error.error  # type: ignore[union-attr]
+            assert {"type": error.type, "message": error.message} == route.json()["error"]
+        assert route.status_code == 400

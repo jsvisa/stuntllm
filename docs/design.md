@@ -684,7 +684,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | Which provider | The one of the longest prefix the path is under, as for every request. | One rule, and no choice left to registration order. |
 | What is kept | Not scoped to a provider. | As without providers, and no test has asked for more. |
 | `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
-| A batch's lines | Each line is held to its model when the batch is created, as its API's own route holds a request: the schema when the model is missing or not a string, then the lookup (`Codec.line_refusal`). A refused line fails with that route's answer. The model's own `protocols` apply, the provider's do not, and neither do rule packs or `[usage]`, but for [`shaped`](#decisions-taken-for-forced-shapes). | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
+| A batch's lines | Each line is held to its model when the batch is created, as its API's own route holds a request: the lookup (`Codec.line_refusal`), and for a line it refuses or one that names no model, the schema first. A refused line fails with that route's answer. The model's own `protocols` apply, the provider's do not, and neither do rule packs or `[usage]`, but for [`shaped`](#decisions-taken-for-forced-shapes). | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
 
 ## Decisions taken for a message batch's errored line
 

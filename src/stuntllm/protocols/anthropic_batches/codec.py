@@ -403,13 +403,13 @@ class AnthropicBatchesCodec(Codec):
         if self.line_refusal is None or params is None:
             return None
         model = params.get("model")
-        if not (isinstance(model, str) and model):
-            # The route holds the body to the schema first, then looks the model up.
-            problems = messages_spec.validate(params)
-            if problems:
-                return problems[0]
-            model = ""
-        return self.line_refusal(label, "anthropic_messages", model)
+        named = isinstance(model, str) and bool(model)
+        why = self.line_refusal(label, "anthropic_messages", str(model) if named else "")
+        if why is None and named:
+            return None
+        # The route holds the body to the schema first, then looks the model up.
+        problems = messages_spec.validate(params)
+        return problems[0] if problems else why
 
     def _read_create(self, request: IncomingRequest) -> BatchRequest:
         body = request.json
