@@ -3,10 +3,12 @@ batch as a whole, and an ordinary batch is shaped throughout."""
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -134,6 +136,12 @@ def claude_answers(url: str, batch: str) -> list[Any]:
     ]
 
 
+def held(mock: Running, protocol: str) -> list[Any]:
+    """The batches a codec keeps, as it keeps them: what was filled at create, and the results."""
+    codec = next(codec for codec, _ in mock.app.routes if codec.name == protocol)
+    return codec.jobs.all()  # type: ignore[attr-defined,no-any-return]
+
+
 def shaped(content: str | None) -> bool:
     return content is not None and content.startswith(("{", "["))
 
@@ -236,7 +244,25 @@ def test_the_content_one_batch_repeats_is_bounded(url: str) -> None:
     long = {"type": "string", "minLength": 10_000}
     answers = openai_answers(url, openai_batch(url, [chat(long)] * 1000))
     lengths = [len(one or "") for one in answers if shaped(one) or (one or "").startswith('"')]
-    assert 0 < sum(lengths) <= instances.BATCH_CHARACTERS
+    # The allowance, and what the lines' schemas earn: nothing near 1,000 such strings.
+    sent = 1000 * len(json.dumps(long))
+    assert 0 < sum(lengths) <= instances.BATCH_CHARACTERS + sent
+    assert len(lengths) < 500
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_large_batch_of_one_small_schema_is_shaped_throughout(
+    url: str, vendor: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Far less than the lines' instances come to: what each line sends pays for its own.
+    monkeypatch.setattr(instances, "BATCH_CHARACTERS", 200)
+    if vendor == "openai":
+        answers = openai_answers(url, openai_batch(url, [chat(ORDER)] * 200))
+        assert all(Order.model_validate_json(one or "") for one in answers)
+    else:
+        answers = claude_answers(url, claude_batch(url, [forced(ORDER)] * 200))
+        assert all(Order.model_validate(one["v"]) for one in answers)
+    assert len(answers) == 200
 
 
 def test_a_refused_line_is_neither_shaped_nor_charged(
@@ -285,3 +311,189 @@ def test_shaped_false_turns_it_off_for_batch_lines(vendor: str) -> None:
         else:
             batch = claude_batch(mock.url, [forced({"type": "string"})])
             assert claude_answers(mock.url, batch) == [None]
+
+
+# --- one instance a schema ---
+
+ROWS = {
+    "type": "object",
+    "required": ["rows"],
+    "properties": {"rows": {"type": "array", "minItems": 3, "items": {"type": "object"}}},
+}
+
+
+def test_the_lines_of_one_schema_share_its_instance(url: str, mock: Running) -> None:
+    tool = {"type": "function", "function": {"name": "f", "parameters": ROWS}}
+    called = {
+        "model": "gpt-plain",
+        "messages": MESSAGES,
+        "tools": [tool],
+        "tool_choice": "required",
+    }
+    openai_batch(url, [called, chat(ROWS)] * 20)
+    claude_batch(url, [forced(ROWS)] * 20)
+    (lines,) = held(mock, "openai_batch")
+    calls = [lines.payload.shapes[n]["tool_calls"][0]["input"]["rows"] for n in range(0, 40, 2)]
+    texts = [lines.payload.shapes[n]["text"] for n in range(1, 40, 2)]
+    (requests,) = held(mock, "anthropic_batches")
+    inputs = [one["tool_calls"][0]["input"]["v"] for one in requests.payload.shapes.values()]
+    for found in (calls, texts, inputs):
+        assert len(found) == 20
+        assert all(one is found[0] for one in found)
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_answering_leaves_a_shared_instance_as_it_was(vendor: str) -> None:
+    # A defaults table is laid over every line's content on its way to the answer.
+    with running(providers=PROVIDERS, defaults={"tag": "run"}) as mock:
+        if vendor == "openai":
+            tool = {"type": "function", "function": {"name": "f", "parameters": ROWS}}
+            body = {
+                "model": "gpt-plain",
+                "messages": MESSAGES,
+                "tools": [tool],
+                "tool_choice": "required",
+            }
+            batch = openai_batch(mock.url, [body] * 3)
+            (job,) = held(mock, "openai_batch")
+        else:
+            batch = claude_batch(mock.url, [forced(ROWS)] * 3)
+            (job,) = held(mock, "anthropic_batches")
+        before = copy.deepcopy(job.payload.shapes)
+        if vendor == "openai":
+            with gpt_at(mock.url) as gpt:
+                done = gpt.batches.retrieve(batch)
+                assert done.output_file_id is not None
+                output = gpt.files.content(done.output_file_id).text.splitlines()
+            found = [
+                json.loads(
+                    json.loads(one)["response"]["body"]["choices"][0]["message"]["tool_calls"][0][
+                        "function"
+                    ]["arguments"]
+                )
+                for one in output
+            ]
+        else:
+            claude_answers(mock.url, batch)
+            found = claude_answers(mock.url, batch)
+            found = [one["v"] for one in found]
+        assert found == [{"rows": [{}, {}, {}]}] * 3
+        assert job.payload.shapes == before
+
+
+def test_a_message_batch_keeps_its_results_as_they_are_sent(url: str, mock: Running) -> None:
+    # A Message kept as objects holds its own copy of the instance, one for every line.
+    batch = claude_batch(url, [forced(ROWS)] * 3)
+    assert claude_answers(url, batch) == [{"v": {"rows": [{}, {}, {}]}}] * 3
+    (job,) = held(mock, "anthropic_batches")
+    assert all(isinstance(line, bytes) for line in job.result.lines)
+
+
+# --- only a shape that can be used is filled ---
+
+SCRIPT = '[[stuntllm:{"text": "pong"}]]'
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_line_with_a_directive_is_neither_filled_nor_charged(
+    url: str, vendor: str, monkeypatch: pytest.MonkeyPatch, work: list[int]
+) -> None:
+    # Room for one costly instance and no more.
+    monkeypatch.setattr(instances, "BATCH_STEPS", instances.STEPS)
+    said = [{"role": "user", "content": SCRIPT}]
+    # One that cannot be read is a directive too: its line errors.
+    broken = [{"role": "user", "content": "[[stuntllm:{]]"}]
+    if vendor == "openai":
+        bodies = [{**chat(costly(n)), "messages": said} for n in range(20)]
+        bodies.append({**chat(costly(20)), "messages": broken})
+        answers = openai_answers(url, openai_batch(url, [*bodies, chat(ORDER)]))
+        assert answers[:21] == ["pong"] * 20 + [None]
+        assert Order.model_validate_json(answers[21] or "")
+    else:
+        params = [{**forced(costly(n)), "messages": said} for n in range(20)]
+        params.append({**forced(costly(20)), "messages": broken})
+        found = claude_answers(url, claude_batch(url, [*params, forced(ORDER)]))
+        assert found[:21] == [None] * 21
+        assert Order.model_validate(found[21]["v"])
+    assert len(work) == 1
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+@pytest.mark.parametrize(
+    "options",
+    [{"usage": {"shaped": False}}, {"defaults": {"text": "pong"}}],
+    ids=["shaped false", "scripting defaults"],
+)
+def test_nothing_is_filled_where_no_line_is_shaped(
+    vendor: str, options: dict[str, Any], work: list[int]
+) -> None:
+    with running(providers=PROVIDERS, **options) as mock:
+        if vendor == "openai":
+            openai_batch(mock.url, [chat(ORDER)])
+        else:
+            claude_batch(mock.url, [forced(ORDER)])
+    assert work == []
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_refused_line_with_a_shape_to_fill_is_not_filled(vendor: str, work: list[int]) -> None:
+    # Refusals the shape could still be filled for: the model is listed but not served on the
+    # line's API, or the line names none and the provider answers unknown models.
+    providers = {
+        "anthropic": PROVIDERS["anthropic"],
+        "openai": {
+            "prefix": "oa",
+            "protocols": ["openai_batch", "openai_files", "openai_embeddings"],
+            "unknown_models": "answer",
+            "models": {"gpt-plain": {}, "embed": {"protocols": ["openai_embeddings"]}},
+        },
+    }
+    with running(providers=providers) as mock:
+        if vendor == "openai":
+            bodies = [chat(ORDER, "embed"), chat(ORDER, None)]
+            assert openai_answers(mock.url, openai_batch(mock.url, bodies)) == [None, None]
+        else:
+            nameless = forced(ORDER)
+            del nameless["model"]
+            # The SDK holds a request to its types, which name a model.
+            answer = httpx.post(
+                f"{mock.url}/anthropic/v1/messages/batches",
+                json={"requests": [{"custom_id": "0", "params": nameless}]},
+                headers={"anthropic-version": "2023-06-01", "x-api-key": "x"},
+            )
+            assert claude_answers(mock.url, answer.json()["id"]) == [None]
+    assert work == []
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_line_of_an_unlisted_model_and_a_bad_body_fails_as_its_route_does(vendor: str) -> None:
+    # The route holds the body to the schema before it looks the model up.
+    providers = {
+        "anthropic": {
+            "prefix": "anthropic",
+            "protocols": ["anthropic_messages", "anthropic_batches"],
+            "models": {"claude-plain": {}},
+        },
+        "openai": PROVIDERS["openai"],
+    }
+    headers = {"anthropic-version": "2023-06-01", "x-api-key": "x"}
+    with running(providers=providers) as mock, httpx.Client(base_url=mock.url) as client:
+        if vendor == "openai":
+            bad = {"model": "gpt-absent", "messages": 5}
+            route = client.post("/oa/v1/chat/completions", json=bad)
+            batch = openai_batch(mock.url, [bad])
+            with gpt_at(mock.url) as gpt:
+                job = gpt.batches.retrieve(batch)
+                assert job.error_file_id is not None
+                line = json.loads(gpt.files.content(job.error_file_id).text)["response"]
+            assert (line["status_code"], line["body"]) == (route.status_code, route.json())
+        else:
+            bad = {"model": "claude-absent", "max_tokens": 9, "messages": 5}
+            route = client.post("/anthropic/v1/messages", json=bad, headers=headers)
+            batch = claude_batch(mock.url, [bad])
+            with claude_at(mock.url) as claude:
+                claude.messages.batches.retrieve(batch)
+                (result,) = claude.messages.batches.results(batch)
+            error = result.result.error.error  # type: ignore[union-attr]
+            assert {"type": error.type, "message": error.message} == route.json()["error"]
+        assert route.status_code == 400

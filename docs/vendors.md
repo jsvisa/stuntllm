@@ -65,8 +65,9 @@ A batch's lines each name their own model, and each is held to the provider of t
 batch was created under: a line with a model the provider does not list (without
 `unknown_models = "answer"`), or one whose own `protocols` leave out the line's API, fails
 with the 404 that API answers, and the rest of the batch is answered. The provider's own
-`protocols` need not name the line's API. A line with no model, or one that is not a string,
-fails as the API's own route fails it. Rule packs do not run on a line, and the usage rules of
+`protocols` need not name the line's API. Such a line whose body the API's schema also refuses,
+or a line with no model or one that is not a string, fails as the API's own route fails it: the
+schema comes first. Rule packs do not run on a line, and the usage rules of
 `[usage]` do not apply to one: its usage is that of a request with no provider declared. The one
 exception is [`shaped`](#a-forced-shape-with-no-directive), which says what a line is answered
 with.
@@ -389,9 +390,13 @@ shaped = false
 The schema is the caller's, and the server answers on one loop, so filling one is bounded: each
 schema, value and name read is a step, and one instance takes at most 20,000. As a measure, an
 object of 500 nullable strings is filled and one of 1,000 is not. The lines of a batch share
-100,000 steps and 4,000,000 characters of instances, and a schema repeated on many lines is
-filled once. Lines are filled in order when the batch is created; past either bound the later
-ones are answered as any other request. Retrieving a batch again answers the same.
+100,000 steps, and a schema repeated on many lines is filled once. They also share the
+characters of their instances: 4,000,000, and as many again as their schemas were written
+with, so a batch whose instances are no longer than its schemas is shaped on every line,
+however long it is. Lines are filled in order when the batch is created; a line past either
+bound is answered as any other request. Only a line that can be shaped is filled and counted:
+not one with a directive of its own, one the provider refuses, or one of a model or a
+`[defaults]` table that leaves shaping off. Retrieving a batch again answers the same.
 
 ## The request log's file
 

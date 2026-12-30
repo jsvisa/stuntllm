@@ -338,13 +338,14 @@ class OpenAIBatchCodec(Codec):
             body = line.get("body")
             body = body if isinstance(body, dict) else {}
             model = body.get("model")
-            why: tuple[str, bool] | str | None = None
-            if not (isinstance(model, str) and model):
+            named = isinstance(model, str) and bool(model)
+            why: tuple[str, bool] | str | None = self.line_refusal(
+                label, endpoint.name, str(model) if named else ""
+            )
+            if why is not None or not named:
                 # The route holds the body to the schema first, then looks the model up.
                 problems = endpoint.validate(body)
-                why, model = (problems[0], None) if problems else (None, "")
-            if model is not None:
-                why = self.line_refusal(label, endpoint.name, model)
+                why = problems[0] if problems else why
             if why is not None:
                 refused[number] = why
         return refused

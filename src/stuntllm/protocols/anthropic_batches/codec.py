@@ -12,7 +12,8 @@ cannot sit in the body, which is the requests themselves: each has its own.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
@@ -81,6 +82,16 @@ class BatchRequest(RequestDescription):
     requests: BatchInput | None = None
 
 
+@dataclass(frozen=True)
+class Results:
+    """What ending a batch produced."""
+
+    lines: tuple[bytes, ...]
+    """Each result line as it is sent. A Message kept as objects would take many times the room,
+    and hold its own copy of a tool's input, which the lines of a batch may share."""
+    errored: int
+
+
 ENDED_IN: dict[JobState, str] = {
     JobState.COMPLETED: "succeeded",
     JobState.FAILED: "errored",
@@ -106,8 +117,7 @@ def batch_object(job: Job) -> dict[str, Any]:
         ended = state
         counts[ENDED_IN[state]] = total
     if state is JobState.COMPLETED:
-        results = job.result if isinstance(job.result, list) else []
-        counts["errored"] = sum(1 for item in results if item["result"]["type"] == "errored")
+        counts["errored"] = job.result.errored if isinstance(job.result, Results) else 0
         counts["succeeded"] = total - counts["errored"]
     cancelling = job.since(JobState.CANCELLING)
     body: dict[str, Any] = {
@@ -309,7 +319,7 @@ class AnthropicBatchesCodec(Codec):
         if job is None or not job.ended:
             return
         for line in self._results(job):
-            yield jsonio.dumps(line).encode() + b"\n"
+            yield line + b"\n"
 
     def stream_headers(self, plan: ResponsePlan) -> Sequence[tuple[str, str]]:
         return answers.stream_headers(plan.id, RESULTS_TYPE)
@@ -339,21 +349,21 @@ class AnthropicBatchesCodec(Codec):
             self._results(job)
         return job
 
-    def _results(self, job: Job) -> list[dict[str, Any]]:
+    def _results(self, job: Job) -> tuple[bytes, ...]:
         """The result line of every request of an ended batch, made once."""
         if not job.ended:
-            return []
+            return ()
         if job.result is None:
             requests = job.payload.requests
             if job.state is JobState.COMPLETED:
                 refused = job.payload.refused
                 shapes = job.payload.shapes
-                lines = [
+                lines: Iterable[dict[str, Any]] = (
                     _refused_line(custom_id, refused[number])
                     if number in refused
                     else answer_request(custom_id, params, self.defaults, shapes.get(number))
                     for number, (custom_id, params) in enumerate(requests)
-                ]
+                )
             elif job.state is JobState.FAILED:
                 text = job.error or FAILED_MESSAGE
                 lines = [_errored(custom_id, "api_error", text) for custom_id, _ in requests]
@@ -362,8 +372,9 @@ class AnthropicBatchesCodec(Codec):
                 lines = [
                     {"custom_id": custom_id, "result": {"type": kind}} for custom_id, _ in requests
                 ]
-            job.result = lines
-        return list(job.result)
+            job.result = _kept(lines)
+        kept: tuple[bytes, ...] = job.result.lines
+        return kept
 
     def _page(self, request: BatchRequest) -> dict[str, Any]:
         """One page of the batches, the most recently created first."""
@@ -392,13 +403,13 @@ class AnthropicBatchesCodec(Codec):
         if self.line_refusal is None or params is None:
             return None
         model = params.get("model")
-        if not (isinstance(model, str) and model):
-            # The route holds the body to the schema first, then looks the model up.
-            problems = messages_spec.validate(params)
-            if problems:
-                return problems[0]
-            model = ""
-        return self.line_refusal(label, "anthropic_messages", model)
+        named = isinstance(model, str) and bool(model)
+        why = self.line_refusal(label, "anthropic_messages", str(model) if named else "")
+        if why is None and named:
+            return None
+        # The route holds the body to the schema first, then looks the model up.
+        problems = messages_spec.validate(params)
+        return problems[0] if problems else why
 
     def _read_create(self, request: IncomingRequest) -> BatchRequest:
         body = request.json
@@ -436,5 +447,15 @@ class AnthropicBatchesCodec(Codec):
         )
 
 
-def _jsonl(lines: Sequence[dict[str, Any]]) -> bytes:
-    return "".join(jsonio.dumps(line) + "\n" for line in lines).encode()
+def _kept(lines: Iterable[dict[str, Any]]) -> Results:
+    """The result lines written out one at a time, so that no two are held as objects."""
+    written: list[bytes] = []
+    errored = 0
+    for line in lines:
+        errored += line["result"]["type"] == "errored"
+        written.append(jsonio.encoded(line))
+    return Results(tuple(written), errored)
+
+
+def _jsonl(lines: Sequence[bytes]) -> bytes:
+    return b"".join(line + b"\n" for line in lines)
