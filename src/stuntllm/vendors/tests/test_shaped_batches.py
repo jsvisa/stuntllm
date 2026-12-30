@@ -1,0 +1,287 @@
+"""The lines of a batch are many shapes out of one request: what they cost is bounded for the
+batch as a whole, and an ordinary batch is shaped throughout."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from stuntllm.core import instances
+from stuntllm.testing import Running, running
+from stuntllm.vendors.tests.test_usage import claude_at, gpt_at
+
+PROVIDERS: dict[str, Any] = {
+    "anthropic": {
+        "prefix": "anthropic",
+        "protocols": ["anthropic_messages", "anthropic_batches"],
+        "unknown_models": "answer",
+        "models": {"claude-plain": {}},
+    },
+    "openai": {
+        "prefix": "oa",
+        "protocols": ["openai_chat", "openai_batch", "openai_files"],
+        "models": {"gpt-plain": {}},
+    },
+}
+
+
+class Line(BaseModel):
+    name: str
+    qty: int
+
+
+class Order(BaseModel):
+    id: str
+    lines: list[Line]
+    note: str | None
+    tags: list[str]
+
+
+ORDER = Order.model_json_schema()
+MESSAGES = [{"role": "user", "content": "hi"}]
+
+
+def costly(tag: object) -> dict[str, Any]:
+    """A schema that is small to send and much work to fill, different for each `tag`."""
+    number = {"type": "number", "minimum": 0, "maximum": 9, "multipleOf": 1}
+    row = {"type": "array", "minItems": 20, "items": {"$ref": "#/$defs/n"}}
+    return {
+        "title": f"t{tag}",
+        "type": "array",
+        "minItems": 20,
+        "items": row,
+        "$defs": {"n": number},
+    }
+
+
+def chat(schema: dict[str, Any], model: str | None = "gpt-plain") -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "messages": MESSAGES,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "s", "schema": schema}},
+    }
+    if model is not None:
+        body["model"] = model
+    return body
+
+
+def wrapped(schema: dict[str, Any]) -> dict[str, Any]:
+    """A tool's parameters that hold `schema`, with its definitions at the root."""
+    inner = {key: value for key, value in schema.items() if key != "$defs"}
+    found = {"type": "object", "properties": {"v": inner}, "required": ["v"]}
+    return {**found, "$defs": schema["$defs"]} if "$defs" in schema else found
+
+
+def forced(schema: dict[str, Any], model: str = "claude-plain") -> Any:
+    return {
+        "model": model,
+        "max_tokens": 64,
+        "messages": MESSAGES,
+        "tools": [{"name": "f", "input_schema": wrapped(schema)}],
+        "tool_choice": {"type": "any"},
+    }
+
+
+def openai_batch(url: str, bodies: list[dict[str, Any]]) -> str:
+    lines = "\n".join(
+        json.dumps(
+            {"custom_id": str(n), "method": "POST", "url": "/v1/chat/completions", "body": body}
+        )
+        for n, body in enumerate(bodies)
+    )
+    with gpt_at(url) as gpt:
+        file = gpt.files.create(file=("in.jsonl", lines.encode()), purpose="batch")
+        return gpt.batches.create(
+            input_file_id=file.id, endpoint="/v1/chat/completions", completion_window="24h"
+        ).id
+
+
+def openai_answers(url: str, batch: str) -> list[str | None]:
+    """Each line's content in the order of the lines; None for a line that failed."""
+    with gpt_at(url) as gpt:
+        job = gpt.batches.retrieve(batch)
+        found: dict[int, str | None] = {}
+        for file in (job.output_file_id, job.error_file_id):
+            if file is None:
+                continue
+            for one in gpt.files.content(file).text.splitlines():
+                line = json.loads(one)
+                choices = line["response"]["body"].get("choices")
+                found[int(line["custom_id"])] = choices and choices[0]["message"]["content"]
+    return [found[n] for n in sorted(found)]
+
+
+def claude_batch(url: str, params: list[Any]) -> str:
+    with claude_at(url) as claude:
+        return claude.messages.batches.create(
+            requests=[{"custom_id": str(n), "params": one} for n, one in enumerate(params)]
+        ).id
+
+
+def claude_answers(url: str, batch: str) -> list[Any]:
+    """Each request's tool input; None for one that was not answered with a call."""
+    with claude_at(url) as claude:
+        claude.messages.batches.retrieve(batch)
+        results = list(claude.messages.batches.results(batch))
+    return [
+        next((block.input for block in r.result.message.content if block.type == "tool_use"), None)
+        if r.result.type == "succeeded"
+        else None
+        for r in results
+    ]
+
+
+def shaped(content: str | None) -> bool:
+    return content is not None and content.startswith(("{", "["))
+
+
+@pytest.fixture(scope="module")
+def mock() -> Iterator[Running]:
+    with running(providers=PROVIDERS, log_capacity=10) as found:
+        yield found
+
+
+@pytest.fixture
+def url(mock: Running) -> str:
+    mock.reset()
+    return mock.url
+
+
+@pytest.fixture
+def work(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The steps each instance built in this test took."""
+    spent: list[int] = []
+    build = instances._instance
+
+    def counted(schema: object, also: tuple[object, ...], budget: Any) -> Any:
+        had = budget.left
+        try:
+            return build(schema, also, budget)
+        finally:
+            spent.append(had - max(budget.left, 0))
+
+    monkeypatch.setattr(instances, "_instance", counted)
+    return spent
+
+
+def test_an_ordinary_openai_batch_is_shaped_throughout(url: str, work: list[int]) -> None:
+    batch = openai_batch(url, [chat(ORDER)] * 1000)
+    answers = openai_answers(url, batch)
+    assert len(answers) == 1000
+    assert all(Order.model_validate_json(one or "") for one in answers)
+    # One schema is filled once.
+    assert len(work) == 1
+
+
+def test_an_ordinary_message_batch_is_shaped_throughout(url: str, work: list[int]) -> None:
+    batch = claude_batch(url, [forced(ORDER)] * 1000)
+    answers = claude_answers(url, batch)
+    assert len(answers) == 1000
+    assert all(Order.model_validate(one["v"]) for one in answers)
+    assert len(work) == 1
+
+
+def test_many_different_small_schemas_are_all_shaped(url: str) -> None:
+    schemas = [{**ORDER, "title": f"order {n}"} for n in range(1000)]
+    answers = openai_answers(url, openai_batch(url, [chat(one) for one in schemas]))
+    assert len(answers) == 1000
+    assert all(map(shaped, answers))
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_batch_shares_one_budget_and_answers_the_same_again(
+    url: str, vendor: str, work: list[int]
+) -> None:
+    if vendor == "openai":
+        batch = openai_batch(url, [chat(costly(n)) for n in range(100)])
+        read = openai_answers
+    else:
+        batch = claude_batch(url, [forced(costly(n)) for n in range(100)])
+        read = claude_answers
+    first = read(url, batch)
+    spent = sum(work)
+    assert spent <= instances.BATCH_STEPS
+    # The first lines are shaped, and once the budget is spent the rest are not.
+    done = [one is not None and (vendor == "anthropic" or shaped(one)) for one in first]
+    assert done[0]
+    assert not done[-1]
+    assert done == sorted(done, reverse=True)
+    again = read(url, batch)
+    assert [shaped(one) if vendor == "openai" else one for one in again] == [
+        shaped(one) if vendor == "openai" else one for one in first
+    ]
+    assert sum(work) == spent
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_list_of_batches_fills_nothing(url: str, vendor: str, work: list[int]) -> None:
+    for at in range(3):
+        if vendor == "openai":
+            openai_batch(url, [chat(costly(at))])
+        else:
+            claude_batch(url, [forced(costly(at))])
+    built = len(work)
+    with gpt_at(url) as gpt, claude_at(url) as claude:
+        if vendor == "openai":
+            list(gpt.batches.list())
+        else:
+            list(claude.messages.batches.list())
+    assert (built, len(work)) == (3, 3)
+
+
+def test_the_content_one_batch_repeats_is_bounded(url: str) -> None:
+    long = {"type": "string", "minLength": 10_000}
+    answers = openai_answers(url, openai_batch(url, [chat(long)] * 1000))
+    lengths = [len(one or "") for one in answers if shaped(one) or (one or "").startswith('"')]
+    assert 0 < sum(lengths) <= instances.BATCH_CHARACTERS
+
+
+def test_a_refused_line_is_neither_shaped_nor_charged(
+    url: str, monkeypatch: pytest.MonkeyPatch, work: list[int]
+) -> None:
+    # Room for one costly instance and no more.
+    monkeypatch.setattr(instances, "BATCH_STEPS", instances.STEPS)
+    refused = [chat(costly(1), "gpt-absent"), chat(costly(2), ""), chat(costly(3), None)]
+    answers = openai_answers(url, openai_batch(url, [*refused, chat(ORDER)]))
+    assert answers[:3] == [None, None, None]
+    assert Order.model_validate_json(answers[3] or "")
+    assert len(work) == 1
+
+
+def test_a_refused_request_of_a_message_batch_is_not_charged(work: list[int]) -> None:
+    provider = {
+        "prefix": "anthropic",
+        "protocols": ["anthropic_batches"],
+        "models": {"claude-plain": {}},
+    }
+    with running(providers={"anthropic": provider}) as mock:
+        params = [forced(costly(1), "claude-absent"), forced({"type": "string"}, "")]
+        answers = claude_answers(
+            mock.url, claude_batch(mock.url, [*params, forced({"type": "integer"})])
+        )
+    assert answers == [None, None, {"v": 0}]
+    assert len(work) == 1
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_defaults_table_that_scripts_the_answer_leaves_batch_lines(vendor: str) -> None:
+    with running(providers=PROVIDERS, defaults={"text": "pong"}) as mock:
+        if vendor == "openai":
+            assert openai_answers(mock.url, openai_batch(mock.url, [chat(ORDER)])) == ["pong"]
+        else:
+            batch = claude_batch(mock.url, [forced({"type": "string"})])
+            assert claude_answers(mock.url, batch) == [None]
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_shaped_false_turns_it_off_for_batch_lines(vendor: str) -> None:
+    with running(providers=PROVIDERS, usage={"shaped": False}) as mock:
+        if vendor == "openai":
+            (answer,) = openai_answers(mock.url, openai_batch(mock.url, [chat(ORDER)]))
+            assert not shaped(answer)
+        else:
+            batch = claude_batch(mock.url, [forced({"type": "string"})])
+            assert claude_answers(mock.url, batch) == [None]

@@ -11,7 +11,14 @@ from typing import Any
 
 from stuntllm.core import signatures
 from stuntllm.core.directives import last_turn
-from stuntllm.core.plan import CacheStyle, ReasoningRequest, RequestDescription
+from stuntllm.core.plan import (
+    CacheStyle,
+    ReasoningRequest,
+    RequestDescription,
+    Shape,
+    forced_call,
+    shape_reader,
+)
 from stuntllm.protocols.anthropic_compat import context_editing
 from stuntllm.protocols.anthropic_compat.prompt import prompt_parts
 
@@ -34,6 +41,32 @@ class MessagesRequest(RequestDescription):
 def thinking_enabled(body: Mapping[str, Any]) -> bool:
     thinking = body.get("thinking")
     return isinstance(thinking, Mapping) and thinking.get("type") in THINKING_TYPES
+
+
+@shape_reader
+def shape_of(body: Mapping[str, Any]) -> Shape | None:
+    """What a Messages request forces: a `tool_choice` of `any` or `tool`, which wins, or a
+    `json_schema` format, in `output_config.format` or the older `output_format`.
+
+    Only a custom tool, one with an `input_schema`, can be answered: a server tool's call is
+    not the client's to read.
+    """
+    choice = body.get("tool_choice")
+    kind = choice.get("type") if isinstance(choice, Mapping) else None
+    if isinstance(choice, Mapping) and kind in ("any", "tool"):
+        given = body.get("tools")
+        tools = [
+            (tool.get("name"), tool["input_schema"])
+            for tool in (given if isinstance(given, list) else [])
+            if isinstance(tool, Mapping) and "input_schema" in tool
+        ]
+        return forced_call(tools, None if kind == "any" else (choice.get("name"),))
+    config = body.get("output_config")
+    written = config.get("format") if isinstance(config, Mapping) else None
+    written = written or body.get("output_format")
+    if isinstance(written, Mapping) and written.get("type") == "json_schema":
+        return Shape(json_schema=written.get("schema"))
+    return None
 
 
 def describe(
@@ -61,6 +94,7 @@ def describe(
         binding=signatures.prefix_of(protocol, body),
         cache_style=CacheStyle.BREAKPOINTS,
         body_markers=(last_turn(body.get("messages")), body.get("metadata")),
+        shape=shape_of(body),
         applied_edits=edited.applied,
         cleared_tokens=edited.cleared_tokens,
     )

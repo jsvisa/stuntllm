@@ -66,8 +66,10 @@ batch was created under: a line with a model the provider does not list (without
 `unknown_models = "answer"`), or one whose own `protocols` leave out the line's API, fails
 with the 404 that API answers, and the rest of the batch is answered. The provider's own
 `protocols` need not name the line's API. A line with no model, or one that is not a string,
-fails as the API's own route fails it. Rule packs do not run on a line, and the provider's
-`[usage]` does not apply to one: its usage is that of a request with no provider declared.
+fails as the API's own route fails it. Rule packs do not run on a line, and the usage rules of
+`[usage]` do not apply to one: its usage is that of a request with no provider declared. The one
+exception is [`shaped`](#a-forced-shape-with-no-directive), which says what a line is answered
+with.
 
 Once providers are declared, a request the vendors would refuse is refused the way the vendor
 refuses it, in the format of the protocol the request is written in:
@@ -292,7 +294,8 @@ reasoning_share = 0.5
 ```
 
 `[usage]` sits at the file's top level, under a provider and under a model, the narrower table
-winning key by key; a key no table names keeps its default, `200` and `0.5`. Every rule is
+winning key by key; a key no table names keeps its default: `200`, `0.5`, and `true` for
+[`shaped`](#a-forced-shape-with-no-directive). Every rule is
 deterministic, so the same request always reports the same usage. A directive of the request's
 own still scripts the whole answer, and a `[defaults]` table lies over all of this key by key:
 a run can script its faults and retries from the table and keep the usage counted around them.
@@ -311,7 +314,84 @@ sentences that end on a full one, unless the request's limit [cut the
 answer](#usage-with-no-directive). A request answered in a stream gets the text the same
 request gets whole. A model with thinking on also answers a thinking block as long as the
 reasoning, where its protocol shows one; each protocol carries the two its own way, as it
-does for a scripted answer. A directive's `text`, and a `[defaults]` table's, still win.
+does for a scripted answer. A directive's `text`, and a `[defaults]` table's, still win. A
+request that forces a tool call or a structured output is answered [in that
+shape](#a-forced-shape-with-no-directive) instead.
+
+## A forced shape with no directive
+
+A client that parses its answer cannot work with prose. So where a request with no directive
+forces a shape on its answer, the stand-in answers in that shape:
+
+| The request | The answer |
+| --- | --- |
+| `tool_choice` `required`, a named function, or `allowed_tools` with mode `required` (Chat Completions, Responses) | one call: the named function, else the first one allowed |
+| Anthropic's `tool_choice` `any` or `tool` (Messages, InvokeModel, Vertex AI's Claude) | one `tool_use` of a custom tool |
+| Converse's `toolChoice` `any` or `tool` | one `toolUse` |
+| Gemini's function calling `mode: "ANY"`, under `allowedFunctionNames` | one `functionCall` |
+| `response_format` or `text.format` `json_schema`; `output_config.format` or `output_format`; Converse's `outputConfig.textFormat`; Gemini's `responseSchema` or `responseJsonSchema` with `responseMimeType: "application/json"` | JSON text the schema takes |
+| `json_object`, or the JSON mime type with no schema | `{}` |
+
+A forced tool wins over a format. A choice that stays forced is answered with a call again
+when the tool's result comes back. The same holds for the lines of a batch, within [what one
+batch may cost](#what-a-shape-may-cost). The stop reason is
+the protocol's own for such an answer, except that a Chat Completions choice that names a
+function ends with `stop` and not `tool_calls`
+([why](design.md#decisions-taken-for-forced-shapes); OpenAI and Azure only), and the usage is [what it always
+is](#usage-with-no-directive), whatever the JSON's length.
+
+The value is a **minimal instance** of the schema, the same every time: required properties
+only, `0`, `""`, `false`, `[]`, `null`, the first value of an `enum`, a `const` or a valid
+`default`, the first `anyOf`/`oneOf` branch that can be built. It honours `minItems`,
+`minLength`, the numeric bounds and `multipleOf`, merges `allOf`, follows a local `$ref` (a
+recursive schema ends in its `null` or empty-array branch). In a branch of an `anyOf` or
+`oneOf` it also fills an optional property that has a single value (`const`, a one-value
+`enum`) or that the `discriminator` names, so that a Pydantic discriminated union, whose tag
+has a default, is told apart. `date-time`, `date`, `time`, `duration`, `email`, `hostname`,
+`uri`, `uuid`, `ipv4` and `ipv6` have a value of their own. Gemini's upper-case types and
+`nullable` are read too. Every value is checked against the schema.
+
+A `pattern` is filled only where it is, to the character, one
+[Zod 4.6.7](https://github.com/colinhacks/zod/blob/v4.6.7/packages/zod/src/v4/core/regexes.ts)
+writes for `z.email()`, `z.uuid()`, `z.uuidv4()`, `z.guid()`, `z.ipv4()`, `z.ipv6()`,
+`z.iso.date()`, `z.iso.time()`, `z.iso.duration()` and `z.iso.datetime()` (plain, with
+`offset`, `local` or both, or with `precision: 0`). Other options, such as `precision: 3`, write
+other patterns, and no expression a request sends is run.
+
+Where no value can be vouched for, the request is answered as any other: another `pattern`, `not`,
+`if`, `contains`, `patternProperties`, `propertyNames`, `dependentRequired`, `unevaluated*`, a
+`$ref` that is not in the document, is over 1,000 characters or crosses a nested `$id`, a
+`oneOf` where a branch cannot be judged, `uniqueItems` over identical items, or a cap (32
+levels, `minItems` 100, `minLength` 10,000, 100,000 characters in all, integers of 1,100 bits).
+A choice that names a tool the
+request does not have is answered as any other too, and so is a custom (free-form) or server
+tool. Gemini's `responseFormat` and `text/x.enum`, and Realtime, are not shaped.
+
+Only the schema that was sent is read. An SDK that moves a constraint into a description, as
+`anthropic`'s `messages.parse` does with `ge` or `min_length`, may then reject the minimal
+value: a model would read the description, and the mock does not.
+
+A request limit (four bytes a token, after the reasoning) cuts a shaped answer only when it
+does not fit: JSON text stops mid-way, and a tool call whose arguments do not fit is left out.
+Both end with `max_tokens`. A batch line is never cut.
+
+A directive of the request's own, a `[defaults]` table that sets `output`, `iterations`,
+`text`, `thinking`, `tool_calls` or `blocks`, and a mock with no providers all answer as they
+did before. To turn shaping off, here or under one provider or model:
+
+```toml
+[usage]
+shaped = false
+```
+
+### What a shape may cost
+
+The schema is the caller's, and the server answers on one loop, so filling one is bounded: each
+schema, value and name read is a step, and one instance takes at most 20,000. As a measure, an
+object of 500 nullable strings is filled and one of 1,000 is not. The lines of a batch share
+100,000 steps and 4,000,000 characters of instances, and a schema repeated on many lines is
+filled once. Lines are filled in order when the batch is created; past either bound the later
+ones are answered as any other request. Retrieving a batch again answers the same.
 
 ## The request log's file
 
@@ -408,5 +488,8 @@ real provider**. In particular:
   model's ladder on Anthropic's models, and every one of Gemini's.
 - The "model not found" bodies follow each vendor's documented shape; their exact texts are
   unverified, and Azure's and Google's are from memory of published error reports.
+- A forced shape's value and the dropping of a tool call that does not fit the limit are the
+  mock's own choices, and `stop` as the `finish_reason` of a named function follows OpenAI's
+  earlier guide (INFERRED).
 - The usage, the reasoning share and the text are the mock's own rules, chosen to be
   deterministic and to make a session grow as a real one does. They are not a model's counts.

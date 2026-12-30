@@ -36,7 +36,7 @@ MODEL_KEYS = ("aliases", "protocols", "rules", "map", "usage")
 FLAG_KEYS = ("reasoning_effort", "max_input_tokens", "max_output_tokens", "thinking_budget")
 """A model's flags that are not a `supports_*` switch."""
 
-USAGE_KEYS = ("output", "reasoning_share")
+USAGE_KEYS = ("output", "reasoning_share", "shaped")
 """The keys a `[usage]` table takes."""
 
 ANSWER_UNKNOWN = "answer"
@@ -93,7 +93,14 @@ def parse_usage(raw: object, where: str = "[usage]") -> UsageRule:
         reasoning_share=(
             None if "reasoning_share" not in table else _share(table["reasoning_share"], where)
         ),
+        shaped=None if "shaped" not in table else _switch(table["shaped"], where, "shaped"),
     )
+
+
+def _switch(value: object, where: str, key: str) -> bool:
+    if not isinstance(value, bool):
+        raise TableError(f"{where}: {key}: expected true or false, got {value!r}")
+    return value
 
 
 def _share(value: object, where: str) -> float:

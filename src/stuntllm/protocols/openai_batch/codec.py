@@ -16,7 +16,7 @@ asks for it.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -36,6 +36,8 @@ from stuntllm.protocols.base import (
     RefusedError,
     Route,
     json_response,
+    shapes_of,
+    under_shape,
 )
 from stuntllm.protocols.openai_compat import chat, embeddings, errors, request, responses
 from stuntllm.protocols.openai_compat.http import response_headers
@@ -77,6 +79,9 @@ class BatchInput(BaseModel):
     refused: dict[int, tuple[str, bool] | str] = Field(default_factory=dict)
     """The lines the provider's plain route would refuse for their model, by position: what
     `Codec.line_refusal` says of the model, or the schema's problem with it."""
+    shapes: dict[int, dict[str, Any]] = Field(default_factory=dict)
+    """The content that fills each line that forces a shape, by position, made with the batch
+    (`base.shapes_of`)."""
 
 
 class BatchRequest(RequestDescription):
@@ -356,11 +361,12 @@ class OpenAIBatchCodec(Codec):
         error: list[dict[str, Any]] = []
         counted = Usage(input_tokens=0, output_tokens=0)
         refused = job.payload.refused
+        shapes = job.payload.shapes
         for number, line in enumerate(job.payload.lines):
             answered, usage, ok = (
                 _refused_line(line, refused[number])
                 if number in refused
-                else answer_line(line, self.defaults)
+                else answer_line(line, self.defaults, shapes.get(number))
             )
             (output if ok else error).append(answered)
             if usage is not None:
@@ -425,6 +431,7 @@ class OpenAIBatchCodec(Codec):
                 f"No file with id '{input_file_id}' was uploaded to this mock.",
             )
         lines = read_lines(stored.data)
+        refused = self._refused(request.label, lines)
         raw = body.get("metadata")
         metadata: dict[str, Any] = raw if isinstance(raw, dict) else {}
         return BatchRequest(
@@ -437,7 +444,8 @@ class OpenAIBatchCodec(Codec):
                 input_file_id=input_file_id,
                 metadata={str(key): str(value) for key, value in metadata.items()},
                 lines=lines,
-                refused=self._refused(request.label, lines),
+                refused=refused,
+                shapes=shapes_of(self.shape_keys, request.label, _described(lines, refused)),
             ),
             # A directive for the whole batch may sit in the request's metadata.
             body_markers=(metadata,),
@@ -480,14 +488,41 @@ def read_lines(data: bytes) -> tuple[Any, ...]:
     return tuple(lines)
 
 
+def _describe(line: Mapping[str, Any], endpoint: _Endpoint) -> RequestDescription:
+    body = line.get("body")
+    return endpoint.describe(
+        endpoint.name, endpoint.operation, body if isinstance(body, dict) else {}
+    )
+
+
+def _described(
+    lines: Sequence[Any], refused: Mapping[int, object]
+) -> Iterator[tuple[int, RequestDescription]]:
+    """The lines of a batch that will be answered and can be read, by position."""
+    for number, line in enumerate(lines):
+        if number in refused or not isinstance(line, dict):
+            continue
+        endpoint = ENDPOINTS.get(str(line.get("url", "")))
+        if endpoint is None:
+            continue
+        try:
+            description = _describe(line, endpoint)
+        except RefusedError:
+            continue
+        yield number, description
+
+
 def answer_line(
-    line: Any, defaults: Mapping[str, object] | None = None
+    line: Any,
+    defaults: Mapping[str, object] | None = None,
+    shaped: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], Usage | None, bool]:
     """Answer one line of an input file as a request to its endpoint would be answered.
 
     Returns the line to write to the batch's files, the usage it counts, and whether it
     succeeded: a success goes to the output file, anything else to the error file. `defaults`
-    is the server's, merged under the line's own directive.
+    is the server's, merged under the line's own directive. `shaped` is the content that
+    answers the line in the shape it forces, used where it carries no directive.
     """
     if not isinstance(line, dict):
         return _broken("The line is not a JSON object."), None, False
@@ -500,7 +535,7 @@ def answer_line(
             None,
             False,
         )
-    plan = _plan_for(line, endpoint, defaults)
+    plan = _plan_for(line, endpoint, defaults, shaped)
     if isinstance(plan, tuple):
         kind, text = plan
         refused = endpoint.error_body(kind, text)
@@ -515,15 +550,19 @@ def answer_line(
 
 
 def _plan_for(
-    line: Mapping[str, Any], endpoint: _Endpoint, defaults: Mapping[str, object] | None = None
+    line: Mapping[str, Any],
+    endpoint: _Endpoint,
+    defaults: Mapping[str, object] | None,
+    shaped: dict[str, Any] | None,
 ) -> ResponsePlan | tuple[ErrorKind, str]:
     """The plan for a line, or the error that stopped it from being read."""
-    body = line.get("body")
     try:
-        description = endpoint.describe(
-            endpoint.name, endpoint.operation, body if isinstance(body, dict) else {}
-        )
+        description = _describe(line, endpoint)
         resolved = resolve_directive(body=description.body_markers, defaults=defaults)
+        under = under_shape(resolved, shaped, defaults)
+        if under is not resolved:
+            description = description.model_copy(update={"shaped": True})
+            resolved = under
         return build_plan(resolved.directive, description, channel=resolved.channel)
     except RefusedError as exc:
         return exc.kind, exc.message

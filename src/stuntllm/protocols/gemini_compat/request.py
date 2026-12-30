@@ -16,7 +16,15 @@ from typing import Any, Final
 
 from stuntllm.core import jsonio
 from stuntllm.core.directives import strings_of
-from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
+from stuntllm.core.plan import (
+    CacheStyle,
+    PromptPart,
+    ReasoningRequest,
+    RequestDescription,
+    Shape,
+    forced_call,
+    shape_reader,
+)
 
 GENERATE = "generateContent"
 STREAM = "streamGenerateContent"
@@ -63,6 +71,109 @@ class GenerateContentRequest(RequestDescription):
     """`streamGenerateContent` without `alt=sse`: the stream is a JSON array, not events."""
 
 
+def _either(value: object, name: str, written: str) -> Any:
+    """A field by its REST name or the proto's snake case, which some clients write."""
+    if not isinstance(value, Mapping):
+        return None
+    return value.get(name, value.get(written))
+
+
+SCHEMA_DEPTH: Final = 64
+"""How deeply a `Schema` is read; past it the schema takes nothing, and nothing is shaped."""
+
+_SCHEMAS: Final = ("items", "additionalProperties")
+_SCHEMA_LISTS: Final = ("anyOf", "prefixItems")
+_SCHEMA_MAPS: Final = ("properties", "$defs")
+_RENAMED: Final = {
+    "any_of": "anyOf",
+    "additional_properties": "additionalProperties",
+    "max_items": "maxItems",
+    "max_length": "maxLength",
+    "max_properties": "maxProperties",
+    "min_items": "minItems",
+    "min_length": "minLength",
+    "min_properties": "minProperties",
+    "defs": "$defs",
+    "ref": "$ref",
+}
+_COUNTS: Final = (
+    "maxItems",
+    "maxLength",
+    "maxProperties",
+    "minItems",
+    "minLength",
+    "minProperties",
+)
+
+
+def _int64(written: str) -> bool:
+    """Whether a string is a count an int64 holds. `isdigit` alone takes `²`, which `int`
+    refuses, and digits of other scripts."""
+    return len(written) < 19 and written.isascii() and written.isdecimal()
+
+
+def json_schema_of(schema: object, depth: int = 0) -> Any:
+    """Gemini's `Schema` as JSON Schema: `Type` is written in upper case, `nullable` stands
+    for a null branch, a reference is `ref` into `defs`, and an int64 count is a string
+    (`Schema` in the `google-genai` SDK's types)."""
+    if not isinstance(schema, Mapping):
+        return schema
+    if depth > SCHEMA_DEPTH:
+        return False
+    read: dict[str, Any] = {}
+    for written, value in schema.items():
+        key = _RENAMED.get(str(written), str(written))
+        if key == "type" and isinstance(value, str):
+            if value.upper() != "TYPE_UNSPECIFIED":
+                read[key] = value.lower()
+            continue
+        if key in _SCHEMAS:
+            value = json_schema_of(value, depth + 1)
+        elif key in _SCHEMA_LISTS and isinstance(value, list):
+            value = [json_schema_of(one, depth + 1) for one in value]
+        elif key in _SCHEMA_MAPS and isinstance(value, Mapping):
+            value = {name: json_schema_of(one, depth + 1) for name, one in value.items()}
+        elif key in _COUNTS and isinstance(value, str) and _int64(value):
+            value = int(value)
+        elif key == "$ref" and isinstance(value, str):
+            value = value.replace("#/defs/", "#/$defs/")
+        read[key] = value
+    if read.pop("nullable", None) is True:
+        defs = {"$defs": read.pop("$defs")} if "$defs" in read else {}
+        return {**defs, "anyOf": [read, {"type": "null"}]}
+    return read
+
+
+@shape_reader
+def shape_of(body: Mapping[str, Any]) -> Shape | None:
+    """What a `generateContent` request forces: a function calling mode of `ANY`, which wins,
+    or the JSON mime type, with the schema of `responseSchema` or `responseJsonSchema`."""
+    config = _either(body.get("toolConfig"), "functionCallingConfig", "function_calling_config")
+    if _either(config, "mode", "mode") == "ANY":
+        given = body.get("tools")
+        tools: list[tuple[object, object]] = []
+        for tool in given if isinstance(given, list) else []:
+            declared = _either(tool, "functionDeclarations", "function_declarations")
+            for one in declared if isinstance(declared, list) else []:
+                if not isinstance(one, Mapping):
+                    continue
+                schema = _either(one, "parametersJsonSchema", "parameters_json_schema")
+                if schema is None:
+                    schema = json_schema_of(one.get("parameters"))
+                tools.append((one.get("name"), schema))
+        allowed = _either(config, "allowedFunctionNames", "allowed_function_names")
+        return forced_call(tools, allowed if isinstance(allowed, list) and allowed else None)
+    generation = body.get("generationConfig")
+    if _either(generation, "responseMimeType", "response_mime_type") != "application/json":
+        return None
+    schema = _either(generation, "responseJsonSchema", "response_json_schema")
+    if schema is None:
+        schema = _either(generation, "_responseJsonSchema", "_response_json_schema")
+    if schema is None:
+        schema = json_schema_of(_either(generation, "responseSchema", "response_schema"))
+    return Shape(json_schema=schema)
+
+
 def generate_description(
     protocol: str,
     operation: str,
@@ -86,6 +197,7 @@ def generate_description(
         reasoning=ReasoningRequest(enabled=include_thoughts(body)),
         prompt=prompt_of(body),
         cache_style=CacheStyle.PREFIX,
+        shape=shape_of(body),
         body_markers=markers(last_turn(contents_of(body)), body.get("labels")),
     )
 

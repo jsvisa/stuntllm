@@ -38,6 +38,7 @@ from stuntllm.core.directives import (
     resolve_directive,
 )
 from stuntllm.core.faults import ErrorKind, Failure, FaultBook, FaultKind, answer
+from stuntllm.core.instances import Shared
 from stuntllm.core.plan import (
     RequestDescription,
     ResponsePlan,
@@ -58,7 +59,7 @@ from stuntllm.transports import websocket
 from stuntllm.vendors.models import Model, Provider, ProviderError, Refused, Vendors
 from stuntllm.vendors.rules import refusal
 from stuntllm.vendors.rules.signatures import without_foreign
-from stuntllm.vendors.standing import stand_in
+from stuntllm.vendors.standing import SCRIPTING, shaped_keys, stand_in
 
 logger = logging.getLogger("stuntllm")
 
@@ -421,6 +422,7 @@ class Stuntllm:
         for codec in self.codecs:
             codec.standing_in = self.vendors.declared
             codec.line_refusal = self.vendors.line_refusal if self.vendors.declared else None
+            codec.shape_keys = self._shape_keys if self.vendors.declared else None
         # An entry of the log then names the provider that answered it.
         self.recorder.standing_in = self.vendors.declared
         if self.vendors.declared:
@@ -787,6 +789,9 @@ class Stuntllm:
                 # The list is the whole content: the stand-in's own text and thinking go.
                 del keys["text"], keys["thinking"]
             directive = parse_directive(keys, resolved.channel or Channel.BODY)
+            if "tool_calls" in standing:
+                # Only a shaped answer's keys say what is called: the request forced it.
+                description = description.model_copy(update={"shaped": True})
             outcome.resolved = Resolved(directive, resolved.channel)
         failure = self.faults.should_fail(
             directive.fault,
@@ -896,6 +901,24 @@ class Stuntllm:
                 scripted=self.defaults or (),
             )
         )
+
+    def _shape_keys(
+        self, label: str, description: RequestDescription, shared: Shared
+    ) -> dict[str, Any] | None:
+        """The content a request of this label is answered with when it forces a shape and
+        carries no directive, for a codec that answers it on its own, as a batch does its
+        lines. None where the stand-in shapes nothing for it."""
+        provider = self.vendors.named(label)
+        if provider is None or description.shape is None:
+            return None
+        model = provider.model(description.model)
+        if model is None and not provider.unknown_models:
+            return None
+        if not self.vendors.usage_for(provider, model).shaped:
+            return None
+        if not SCRIPTING.isdisjoint(self.defaults or ()):
+            return None
+        return shaped_keys(description.shape, shared)
 
     def _counted_usage(
         self,

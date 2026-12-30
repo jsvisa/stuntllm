@@ -81,6 +81,9 @@ client.responses.delete(first.id)
   the URL or a header, as any request does, and are metered in nothing.
 - With [providers declared](vendors.md#standing-in-for-a-vendor), a `previous_response_id`
   that is not kept is a 400, `previous_response_not_found`. Without them it is answered.
+- With providers declared, a request with no directive that forces a function call or a JSON
+  format is answered [in that shape](vendors.md#a-forced-shape-with-no-directive), and so is
+  the Response kept of it.
 - A follow-up's earlier turns are **not counted**: its usage and its `cache: "auto"` count
   are those of what the request itself carries.
 - Not served: streaming a retrieval, `background` execution, `/cancel`, `/input_items` and

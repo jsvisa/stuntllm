@@ -12,7 +12,7 @@ cannot sit in the body, which is the requests themselves: each has its own.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
@@ -32,7 +32,15 @@ from stuntllm.core.plan import (
 from stuntllm.core.response import Response
 from stuntllm.protocols.anthropic_compat import answers, message
 from stuntllm.protocols.anthropic_compat.request import describe
-from stuntllm.protocols.base import Codec, IncomingRequest, RefusedError, Route, json_response
+from stuntllm.protocols.base import (
+    Codec,
+    IncomingRequest,
+    RefusedError,
+    Route,
+    json_response,
+    shapes_of,
+    under_shape,
+)
 from stuntllm.specs import anthropic_messages as messages_spec
 
 LIFETIME = 24 * 60 * 60
@@ -58,6 +66,9 @@ class BatchInput(BaseModel):
     refused: dict[int, tuple[str, bool] | str] = Field(default_factory=dict)
     """The requests the provider's plain route would refuse for their model, by position: what
     `Codec.line_refusal` says of the model, or the schema's problem with it."""
+    shapes: dict[int, dict[str, Any]] = Field(default_factory=dict)
+    """The content that fills each request that forces a shape, by position, made with the
+    batch (`base.shapes_of`)."""
 
 
 class BatchRequest(RequestDescription):
@@ -119,25 +130,47 @@ def batch_object(job: Job) -> dict[str, Any]:
     return body
 
 
+def _describe(params: Mapping[str, Any]) -> RequestDescription:
+    model = params.get("model")
+    return describe(
+        "anthropic_messages", "messages", model if isinstance(model, str) else "", params
+    )
+
+
+def _described(
+    requests: Sequence[tuple[str | None, dict[str, Any] | None]],
+    refused: Mapping[int, object],
+) -> Iterator[tuple[int, RequestDescription]]:
+    """The requests of a batch that will be answered and can be read, by position."""
+    for number, (_, params) in enumerate(requests):
+        if params is None or number in refused:
+            continue
+        try:
+            description = _describe(params)
+        except RefusedError:
+            continue
+        yield number, description
+
+
 def answer_request(
     custom_id: str | None,
     params: dict[str, Any] | None,
     defaults: Mapping[str, object] | None = None,
+    shaped: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Answer one request of a batch as the Messages API would answer it.
 
     The line is `{"custom_id": ..., "result": ...}`: a succeeded result carries the Message, an
     errored one the error the request asked for. `defaults` is the server's, merged under the
-    line's own directive.
+    line's own directive. `shaped` is the content that answers the request in the shape it
+    forces, used where it carries no directive.
     """
     if params is None:
         return _errored(custom_id, "invalid_request_error", "The request has no parameters.")
     try:
-        model = params.get("model")
-        description = describe(
-            "anthropic_messages", "messages", model if isinstance(model, str) else "", params
-        )
+        description = _describe(params)
         resolved = resolve_directive(body=description.body_markers, defaults=defaults)
+        resolved = under_shape(resolved, shaped, defaults)
         plan = build_plan(resolved.directive, description, channel=resolved.channel)
         # A result carries a whole Message, whose tool use holds its input as an object.
         problem = arguments_problem(resolved.directive)
@@ -314,10 +347,11 @@ class AnthropicBatchesCodec(Codec):
             requests = job.payload.requests
             if job.state is JobState.COMPLETED:
                 refused = job.payload.refused
+                shapes = job.payload.shapes
                 lines = [
                     _refused_line(custom_id, refused[number])
                     if number in refused
-                    else answer_request(custom_id, params, self.defaults)
+                    else answer_request(custom_id, params, self.defaults, shapes.get(number))
                     for number, (custom_id, params) in enumerate(requests)
                 ]
             elif job.state is JobState.FAILED:
@@ -394,7 +428,11 @@ class AnthropicBatchesCodec(Codec):
             protocol=self.name,
             operation="create",
             carries_tokens=False,
-            requests=BatchInput(requests=tuple(read), refused=refused),
+            requests=BatchInput(
+                requests=tuple(read),
+                refused=refused,
+                shapes=shapes_of(self.shape_keys, request.label, _described(read, refused)),
+            ),
         )
 
 
