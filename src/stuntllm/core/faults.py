@@ -218,6 +218,7 @@ async def answer(
     limit_headers: Sequence[RateLimitHeader] = (),
     usage_headers: Sequence[RateLimitHeader] = (),
     paced: bool = True,
+    failed: Callable[[ResponsePlan, int | None], Response] | None = None,
 ) -> int:
     """Send one answer over the connection, applying the plan's fault.
 
@@ -233,6 +234,8 @@ async def answer(
     value the test set in the directive's `rate_limits`, on an error as on an answer.
     `usage_headers` names the provider's subscription-usage headers; one of them is added, on
     an error as on an answer, only when the test set its value in `rate_limits`.
+    `failed` makes a plan's error answer, given the plan and the `retry-after` seconds, for a
+    codec whose error format depends on the request; without it `encoder.error` does.
     """
     fault = plan.fault
     if fault is not None:
@@ -256,7 +259,12 @@ async def answer(
             response = encoder.limit_error(plan)
         else:
             retry_after = plan.directive.retry_after if plan.error is ErrorKind.RATE_LIMIT else None
-            response = encoder.error(plan.error, plan.error_message, plan.error_status, retry_after)
+            if failed is None:
+                response = encoder.error(
+                    plan.error, plan.error_message, plan.error_status, retry_after
+                )
+            else:
+                response = failed(plan, retry_after)
         await connection.start(
             response.status, _headers(response, plan, limit_headers, usage_headers)
         )

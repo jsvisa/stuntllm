@@ -379,8 +379,10 @@ credential cannot be pointed at the mock.
 
 `vertex_ai` serves Claude as LiteLLM sends it, `publishers/anthropic/models/{model}:rawPredict`
 and `:streamRawPredict`, with Anthropic's Messages body, the model in the path and an
-`anthropic_version` in the body; the answer and the errors are Anthropic's, and the Claude
-rule packs apply as on the Messages API. A deployment's `api_base` for it is the model's own
+`anthropic_version` in the body; the answer is Anthropic's, and so are the errors, except
+`unauthorized` and `rate_limit`, which Google's platform answers in its own envelope
+(INFERRED, see [the design](design.md#decisions-taken-for-the-errors-of-claude-on-vertex-ai)).
+The Claude rule packs apply as on the Messages API. A deployment's `api_base` for it is the model's own
 URL, as the table above has it, because LiteLLM grafts Vertex's path onto an `api_base` only
 when its path is empty or a bare API version, and appends the method to it otherwise.
 

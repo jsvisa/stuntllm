@@ -11,8 +11,10 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+import anthropic
 import httpx
 import pytest
+from anthropic import AnthropicVertex
 
 from stuntllm.testing import Running, running
 
@@ -150,3 +152,88 @@ def test_an_unknown_model_is_anthropics_not_found(mock: Running) -> None:
     }
     assert gemini.status_code == 200
     assert gemini.json()["candidates"][0]["content"]["parts"][0]["text"].endswith(".")
+
+
+# --- errors, as Anthropic's Vertex client reads them ---
+
+
+def vertex_client(url: str) -> AnthropicVertex:
+    return AnthropicVertex(
+        base_url=f"{url}/vertex/v1",
+        region="us-central1",
+        project_id="stuntllm-tests",
+        access_token="stuntllm-test-token",
+        max_retries=0,
+    )
+
+
+def scripted(**directive: Any) -> list[dict[str, str]]:
+    return [{"role": "user", "content": "[[stuntllm:" + json.dumps(directive) + "]]"}]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("fault", "status", "kind"),
+    [
+        ("invalid_request", 400, "invalid_request_error"),
+        ("context_too_long", 400, "invalid_request_error"),
+        ("server_error", 500, "api_error"),
+        ("502", 502, "api_error"),
+        ("overloaded", 529, "overloaded_error"),
+        ("529", 529, "overloaded_error"),
+    ],
+)
+def test_the_models_errors_are_anthropics(
+    mock: Running, fault: str, status: int, kind: str, stream: bool
+) -> None:
+    with pytest.raises(anthropic.APIStatusError) as raised:
+        vertex_client(mock.url).messages.create(
+            model="claude-sonnet-4-5@default",
+            max_tokens=64,
+            messages=scripted(fault=fault, error_message="scripted"),  # type: ignore[arg-type]
+            stream=stream,
+        )
+    assert (raised.value.status_code, raised.value.type) == (status, kind)
+    assert raised.value.body == {"type": "error", "error": {"type": kind, "message": "scripted"}}
+    assert str(raised.value.request_id).startswith("req_")
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("fault", "status", "name", "raised_as"),
+    [
+        ("unauthorized", 401, "UNAUTHENTICATED", anthropic.AuthenticationError),
+        ("rate_limit", 429, "RESOURCE_EXHAUSTED", anthropic.RateLimitError),
+        ("usage_limit", 429, "RESOURCE_EXHAUSTED", anthropic.RateLimitError),
+    ],
+)
+def test_the_platforms_errors_are_googles(
+    mock: Running,
+    fault: str,
+    status: int,
+    name: str,
+    raised_as: type[anthropic.APIStatusError],
+    stream: bool,
+) -> None:
+    with pytest.raises(raised_as) as raised:
+        vertex_client(mock.url).messages.create(
+            model="claude-sonnet-4-5@default",
+            max_tokens=64,
+            messages=scripted(fault=fault),  # type: ignore[arg-type]
+            stream=stream,
+        )
+    body: Any = raised.value.body
+    assert raised.value.status_code == status
+    assert (body["error"]["code"], body["error"]["status"]) == (status, name)
+
+
+def test_a_stream_that_breaks_ends_in_anthropics_error_event(mock: Running) -> None:
+    stream = vertex_client(mock.url).messages.create(
+        model="claude-sonnet-4-5@default",
+        max_tokens=64,
+        messages=scripted(fault="midstream"),  # type: ignore[arg-type]
+        stream=True,
+    )
+    with pytest.raises(anthropic.APIStatusError) as raised:
+        list(stream)
+    assert raised.value.type == "overloaded_error"

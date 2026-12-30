@@ -355,6 +355,13 @@ class Codec:
         """The protocol's status, headers and body for an error kind."""
         raise NotImplementedError
 
+    def failed(self, plan: ResponsePlan, retry_after: int | None) -> Response:
+        """How the error a plan carries is answered: by default as `error` answers its kind.
+        A codec whose routes speak more than one vendor's error format picks the format by
+        the plan's request."""
+        assert plan.error is not None
+        return self.error(plan.error, plan.error_message, plan.error_status, retry_after)
+
     def limit_error(self, plan: ResponsePlan) -> Response:
         """The protocol's status, headers and body for a subscription limit the codec answers
         (`plan.error` is in `answers`). Only such a codec is asked."""

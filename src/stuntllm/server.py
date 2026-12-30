@@ -839,6 +839,7 @@ class Stuntllm:
                 usage_headers=codec.usage_headers,
                 # The pace is for HTTP answers; a socket conversation has none.
                 paced=not isinstance(connection, SocketConnection),
+                failed=codec.failed,
             )
         except ClientLeftError:
             status, outcome.client_left = connection.status, True

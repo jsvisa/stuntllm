@@ -11,7 +11,8 @@ a method of their own: `:rawPredict`, and `:streamRawPredict` for a stream. The 
 Anthropic's Messages request, with the model in the path and an `anthropic_version` in the body
 (`vertex-2023-10-16`), and the answer is Anthropic's, which `anthropic_compat.message` builds
 (https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/use-claude,
-https://platform.anthropic.com/docs/en/build-with-claude/claude-on-vertex-ai). The model's id
+https://platform.anthropic.com/docs/en/build-with-claude/claude-on-vertex-ai). Its errors are
+Anthropic's too, but those the platform answers itself (`PLATFORM_ERRORS`). The model's id
 is what the path carries, `claude-sonnet-4-5@default` as a client writes it.
 """
 
@@ -57,6 +58,14 @@ CLAUDE_OPERATIONS: dict[str, str] = {
     STREAM_RAW_PREDICT: "stream_raw_predict",
 }
 """The methods Claude is served by, and what each is called in a request description."""
+
+PLATFORM_ERRORS = frozenset({ErrorKind.UNAUTHORIZED, ErrorKind.RATE_LIMIT})
+"""The errors of Claude's methods that Google's platform answers, in Google's envelope: it checks
+the credential and it enforces the quotas
+(https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/quotas,
+and the errors of https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/api-errors).
+Every other error is taken to be the model's, in Anthropic's envelope. INFERRED, both: neither
+vendor publishes the body of an error of these methods."""
 
 
 def claude_method(request: IncomingRequest) -> str | None:
@@ -155,6 +164,15 @@ class VertexAICodec(GoogleCodec):
             return sse.named("error", message.error_body(kind))
         return super().stream_error(plan, kind, after)
 
+    def failed(self, plan: ResponsePlan, retry_after: int | None) -> Response:
+        """On Claude's methods an error of the model's side is Anthropic's, and one that
+        Google's platform answers itself, before the model, is Google's."""
+        kind = plan.error
+        if plan.request.operation in CLAUDE_OPERATIONS.values() and kind not in PLATFORM_ERRORS:
+            assert kind is not None
+            return self._claude_error(kind, plan.error_message, plan.error_status)
+        return super().failed(plan, retry_after)
+
     def refuses(
         self, request: IncomingRequest, kind: ErrorKind, message: str | None = None
     ) -> Response:
@@ -173,12 +191,14 @@ class VertexAICodec(GoogleCodec):
     def _request_id(self, plan_id: str) -> list[tuple[str, str]]:
         return [("request-id", f"req_{plan_id}")]
 
-    def _claude_error(self, kind: ErrorKind, text: str | None) -> Response:
+    def _claude_error(
+        self, kind: ErrorKind, text: str | None, status: int | None = None
+    ) -> Response:
         default_status, _ = message.ERRORS[kind]
         return json_response(
             message.error_body(kind, text),
             self._request_id(token_hex()),
-            default_status,
+            default_status if status is None else status,
         )
 
     def _missing_model(self, request: IncomingRequest, model: str) -> str:
