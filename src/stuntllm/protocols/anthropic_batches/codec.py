@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from stuntllm.core import jsonio, models
 from stuntllm.core.directives import DirectiveError, channel_of, resolve_directive
@@ -54,6 +54,8 @@ class BatchInput(BaseModel):
     model_config = models.STRICT
 
     requests: tuple[tuple[str | None, dict[str, Any] | None], ...]
+    refused: dict[int, tuple[str, bool]] = Field(default_factory=dict)
+    """The requests whose model the provider does not serve, by position: `Codec.line_refusal`."""
 
 
 class BatchRequest(RequestDescription):
@@ -159,6 +161,11 @@ def _errored(custom_id: str | None, type_: str, text: str) -> dict[str, Any]:
     # Messages API answers an error with, not the error object inside it.
     error = {"type": "error", "error": {"type": type_, "message": text}}
     return {"custom_id": custom_id, "result": {"type": "errored", "error": error}}
+
+
+def _not_found(custom_id: str | None, text: str, missing_model: bool) -> dict[str, Any]:
+    """The line of a model the provider does not serve, as the Messages API would answer it."""
+    return _errored(custom_id, "not_found_error", f"model: {text}" if missing_model else text)
 
 
 class AnthropicBatchesCodec(Codec):
@@ -300,9 +307,12 @@ class AnthropicBatchesCodec(Codec):
         if job.result is None:
             requests = job.payload.requests
             if job.state is JobState.COMPLETED:
+                refused = job.payload.refused
                 lines = [
-                    answer_request(custom_id, params, self.defaults)
-                    for custom_id, params in requests
+                    _not_found(custom_id, *refused[number])
+                    if number in refused
+                    else answer_request(custom_id, params, self.defaults)
+                    for number, (custom_id, params) in enumerate(requests)
                 ]
             elif job.state is JobState.FAILED:
                 text = job.error or FAILED_MESSAGE
@@ -342,6 +352,7 @@ class AnthropicBatchesCodec(Codec):
                 ErrorKind.INVALID_REQUEST, "the request body must hold a list of `requests`"
             )
         read: list[tuple[str | None, dict[str, Any] | None]] = []
+        refused: dict[int, tuple[str, bool]] = {}
         for item in requests:
             if isinstance(item, dict):
                 custom_id = item.get("custom_id")
@@ -354,11 +365,16 @@ class AnthropicBatchesCodec(Codec):
                 )
             else:
                 read.append((None, None))
+            model = (read[-1][1] or {}).get("model")
+            if self.line_refusal is not None and isinstance(model, str) and model:
+                why = self.line_refusal(request.label, "anthropic_messages", model)
+                if why is not None:
+                    refused[len(read) - 1] = why
         return BatchRequest(
             protocol=self.name,
             operation="create",
             carries_tokens=False,
-            requests=BatchInput(requests=tuple(read)),
+            requests=BatchInput(requests=tuple(read), refused=refused),
         )
 
 

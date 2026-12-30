@@ -420,6 +420,7 @@ class Stuntllm:
                 raise ProviderError(problem)
         for codec in self.codecs:
             codec.standing_in = self.vendors.declared
+            codec.line_refusal = self.vendors.line_refusal if self.vendors.declared else None
         # An entry of the log then names the provider that answered it.
         self.recorder.standing_in = self.vendors.declared
         if self.vendors.declared:

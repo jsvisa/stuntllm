@@ -238,6 +238,23 @@ class Vendors:
             )
         return Admitted(provider, model)
 
+    def line_refusal(self, label: str, protocol: str, model: str) -> tuple[str, bool] | None:
+        """Why the label's provider answers no batch line that calls `model` on `protocol`, as
+        the message and `missing_model` of `Refused`; None when it does, or when the label
+        lies under no provider. A line is held to the models and to a model's own `protocols`,
+        not to the provider's: a provider may serve batches and nothing beside them."""
+        provider = self.named(label)
+        if provider is None:
+            return None
+        found = provider.model(model)
+        if found is None:
+            return None if provider.unknown_models else (model, True)
+        if found.protocols and protocol not in found.protocols:
+            refused = self.model(provider, protocol, model)
+            assert isinstance(refused, Refused)
+            return refused.message, refused.missing_model
+        return None
+
     def usage_for(self, provider: Provider, model: Model | None = None) -> Usage:
         """The usage a request is answered with: the file's table, under the provider's,
         under the model's own."""

@@ -292,6 +292,11 @@ class Codec:
     """Providers are declared, so the mock stands in for vendors and may refuse what only a
     vendor's state can tell. The server sets it on each codec."""
 
+    line_refusal: Callable[[str, str, str], tuple[str, bool] | None] | None = None
+    """With providers declared, `Vendors.line_refusal`, which the server sets on each codec: a
+    batch codec asks it of each line's model, with the label of the request that creates the
+    batch."""
+
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""
         raise NotImplementedError

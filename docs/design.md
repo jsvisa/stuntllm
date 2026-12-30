@@ -682,7 +682,7 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | Which provider | The one of the longest prefix the path is under, as for every request. | One rule, and no choice left to registration order. |
 | What is kept | Not scoped to a provider. | As without providers, and no test has asked for more. |
 | `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
-| A batch's lines | Their models are not looked up. | A line is answered by the batch's codec, past the server's provider check. |
+| A batch's lines | Each line's model is looked up when the batch is created (`Codec.line_refusal`); an unknown one fails that line with its API's 404. The model's own `protocols` apply, the provider's do not, and neither do rule packs. | A line must not be answered for a model the plain route refuses. A provider may serve batches alone. A line was never checked against a rule pack. |
 
 ## Decisions taken for a message batch's errored line
 

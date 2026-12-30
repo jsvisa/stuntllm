@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from stuntllm.core import jsonio, models
 from stuntllm.core.directives import DirectiveError, resolve_directive
@@ -71,6 +71,8 @@ class BatchInput(BaseModel):
     metadata: dict[str, str]
     lines: tuple[Any, ...]
     """Each line as the JSON it holds, or None when it is not JSON."""
+    refused: dict[int, tuple[str, bool]] = Field(default_factory=dict)
+    """The lines whose model the provider does not serve, by position: `Codec.line_refusal`."""
 
 
 class BatchRequest(RequestDescription):
@@ -305,6 +307,21 @@ class OpenAIBatchCodec(Codec):
             "last_id": f"batch_{shown[-1].id}" if shown else None,
         }
 
+    def _refused(self, label: str, lines: Sequence[Any]) -> dict[int, tuple[str, bool]]:
+        """The lines that call a model the provider of the create's label does not serve."""
+        refused: dict[int, tuple[str, bool]] = {}
+        for number, line in enumerate(lines):
+            if self.line_refusal is None or not isinstance(line, dict):
+                continue
+            endpoint = ENDPOINTS.get(str(line.get("url", "")))
+            body = line.get("body")
+            model = body.get("model") if isinstance(body, dict) else None
+            if endpoint is not None and isinstance(model, str) and model:
+                why = self.line_refusal(label, endpoint.name, model)
+                if why is not None:
+                    refused[number] = why
+        return refused
+
     def _finished(self, job: Job) -> Job:
         """A completed batch whose lines have been answered.
 
@@ -316,8 +333,13 @@ class OpenAIBatchCodec(Codec):
         output: list[dict[str, Any]] = []
         error: list[dict[str, Any]] = []
         counted = Usage(input_tokens=0, output_tokens=0)
-        for line in job.payload.lines:
-            answered, usage, ok = answer_line(line, self.defaults)
+        refused = job.payload.refused
+        for number, line in enumerate(job.payload.lines):
+            answered, usage, ok = (
+                _not_found(line, *refused[number])
+                if number in refused
+                else answer_line(line, self.defaults)
+            )
             (output if ok else error).append(answered)
             if usage is not None:
                 counted = Usage(
@@ -380,6 +402,7 @@ class OpenAIBatchCodec(Codec):
                 ErrorKind.INVALID_REQUEST,
                 f"No file with id '{input_file_id}' was uploaded to this mock.",
             )
+        lines = read_lines(stored.data)
         raw = body.get("metadata")
         metadata: dict[str, Any] = raw if isinstance(raw, dict) else {}
         return BatchRequest(
@@ -391,11 +414,30 @@ class OpenAIBatchCodec(Codec):
                 completion_window=str(body.get("completion_window", "24h")),
                 input_file_id=input_file_id,
                 metadata={str(key): str(value) for key, value in metadata.items()},
-                lines=read_lines(stored.data),
+                lines=lines,
+                refused=self._refused(request.label, lines),
             ),
             # A directive for the whole batch may sit in the request's metadata.
             body_markers=(metadata,),
         )
+
+
+def _not_found(
+    line: Mapping[str, Any], text: str, missing_model: bool
+) -> tuple[dict[str, Any], None, bool]:
+    """The line of a model the provider does not serve, as its endpoint would answer it."""
+    if missing_model:
+        response = errors.missing_model(
+            text,
+            request_id=token_hex(),
+            responses=ENDPOINTS[str(line["url"])] is _RESPONSES,
+        )
+    else:
+        response = errors.error_response(
+            ErrorKind.INVALID_REQUEST, text, status=404, request_id=token_hex()
+        )
+    body = json.loads(response.body)
+    return _failed(str(line.get("custom_id")), response.status, body), None, False
 
 
 def read_lines(data: bytes) -> tuple[Any, ...]:
