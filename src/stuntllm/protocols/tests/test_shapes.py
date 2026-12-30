@@ -23,10 +23,18 @@ KEYS = [
     "responseSchema responseJsonSchema properties items anyOf nullable ref defs required",
     "minItems maxItems minLength maxLength minProperties maxProperties enum",
 ]
-NAMES = " ".join(KEYS).split()
+NAMES = [name for line in KEYS for name in line.split()]
 WORDS = [
-    *"required function allowed_tools json_schema json_object".split(),
-    *"any tool ANY OBJECT STRING".split(),
+    "required",
+    "function",
+    "allowed_tools",
+    "json_schema",
+    "json_object",
+    "any",
+    "tool",
+    "ANY",
+    "OBJECT",
+    "STRING",
 ]
 SCALARS: list[Any] = [
     None,

@@ -332,7 +332,9 @@ forces a shape on its answer, the stand-in answers in that shape:
 
 A forced tool wins over a format. A choice that stays forced is answered with a call again
 when the tool's result comes back. The same holds for the lines of a batch. The stop reason is
-the protocol's own for such an answer, and the usage is [what it always
+the protocol's own for such an answer, except that a Chat Completions choice that names a
+function ends with `stop` and not `tool_calls`
+([why](design.md#decisions-taken-for-forced-shapes); OpenAI and Azure only), and the usage is [what it always
 is](#usage-with-no-directive), whatever the JSON's length.
 
 The value is a **minimal instance** of the schema, the same every time: required properties
@@ -345,8 +347,11 @@ upper-case types and `nullable` are read too. Every value is checked against the
 
 Where no value can be vouched for, the request is answered as any other: `pattern`, `not`,
 `if`, `contains`, `patternProperties`, `propertyNames`, `dependentRequired`, `unevaluated*`, a
-`$ref` that is not in the document, `uniqueItems` over identical items, or a cap (32 levels,
-`minItems` 100, `minLength` 10,000, 100,000 characters in all). A choice that names a tool the
+`$ref` that is not in the document, is over 1,000 characters or crosses a nested `$id`, a
+`oneOf` where a branch cannot be judged, `uniqueItems` over identical items, or a cap (32
+levels, `minItems` 100, `minLength` 10,000, 100,000 characters in all, integers of 1,100 bits).
+A schema that takes too much work to read is given up too: one request costs at most some tens
+of milliseconds. A choice that names a tool the
 request does not have is answered as any other too, and so is a custom (free-form) or server
 tool. Gemini's `responseFormat` and `text/x.enum`, and Realtime, are not shaped.
 
@@ -462,8 +467,8 @@ real provider**. In particular:
   model's ladder on Anthropic's models, and every one of Gemini's.
 - The "model not found" bodies follow each vendor's documented shape; their exact texts are
   unverified, and Azure's and Google's are from memory of published error reports.
-- A forced shape's value, the dropping of a tool call that does not fit the limit, and
-  `tool_calls` as the `finish_reason` of a named function are the mock's own choices
-  (INFERRED).
+- A forced shape's value and the dropping of a tool call that does not fit the limit are the
+  mock's own choices, and `stop` as the `finish_reason` of a named function follows OpenAI's
+  earlier guide (INFERRED).
 - The usage, the reasoning share and the text are the mock's own rules, chosen to be
   deterministic and to make a session grow as a real one does. They are not a model's counts.

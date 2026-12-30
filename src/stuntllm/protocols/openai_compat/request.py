@@ -97,6 +97,9 @@ def chat_shape(body: Mapping[str, Any]) -> Shape | None:
         body.get("tool_choice"), tools, lambda one: function(one).get("name")
     )
     if forced:
+        chosen = _mapping(body.get("tool_choice"))
+        if shape is not None and chosen.get("type") == "function":
+            return shape.model_copy(update={"named": True})
         return shape
     given = _mapping(body.get("response_format"))
     return _format_shape(given, _mapping(given.get("json_schema")))

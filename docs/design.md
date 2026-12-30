@@ -722,7 +722,9 @@ Neither vendor publishes the body of an error of `rawPredict`, so each row is IN
 | What cannot be built | The answer is the same as for any request. No refusal, no 500, no value that was not checked against the schema. | A guess that fails the client's validation looks like the client's bug. |
 | Required only | Optional properties are left out. OpenAI's strict mode lists every property as required. | The least value that is valid, and the one that ends a recursion soonest. |
 | The output limit | A shaped answer is cut only when it does not fit the limit. Text is cut mid-JSON; a tool call is left out; both say `max_tokens`. | A vendor cuts what runs over, not a short answer. Most wires hold a tool's input as an object, so half of one cannot be sent. |
-| OpenAI's `finish_reason` | `tool_calls`, for a named function too. | What the SDK's type documents for a called tool. INFERRED: no page says what a named choice ends with. |
+| OpenAI's `finish_reason` | A Chat Completions choice that names a function ends with `stop`; `required`, and `allowed_tools`, with `tool_calls`. Only the shaped answer: a scripted call keeps `tool_calls`, and so do the OpenAI-compatible providers. | INFERRED. OpenAI's [earlier function calling guide](https://github.com/disler/benchy/blob/main/ai_docs/openai-function-calling.md) (a copy) said a forced call ends with `stop`, for `required` as well as for a named function; the current guide is silent; the current reference says `tool_calls` if the model called a tool. |
+| Verdicts | A value is valid, invalid or unknown for a schema, and only valid is kept. | Counting "cannot judge" as "does not match" let `oneOf` vouch for invalid values. |
+| Cost | One budget, charged by size for every schema, value and name read; past it there is no instance. | The schema is the caller's, and the server answers on one loop. |
 
 ## Protocols
 

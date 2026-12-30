@@ -174,7 +174,8 @@ def test_chat_answers_the_forced_call(
         (call,) = answer.choices[0].message.tool_calls or []
         assert call.function.name == called  # type: ignore[union-attr]
         assert json.loads(call.function.arguments) == arguments  # type: ignore[union-attr]
-        assert answer.choices[0].finish_reason == "tool_calls"
+        named = isinstance(choice, dict) and choice["type"] == "function"
+        assert answer.choices[0].finish_reason == ("stop" if named else "tool_calls")
         assert not answer.choices[0].message.content
 
 
@@ -502,6 +503,16 @@ def test_the_lines_of_a_batch_are_shaped(url: str) -> None:
             "models": {"gpt-plain": {}},
         },
     }
+    named = {
+        **line,
+        "custom_id": "b",
+        "body": {
+            "model": "gpt-plain",
+            "messages": ask(),
+            "tools": CHAT_TOOLS,
+            "tool_choice": {"type": "function", "function": {"name": "weather"}},
+        },
+    }
     with (
         running(providers=providers) as mock,
         claude_at(mock.url) as claude,
@@ -510,13 +521,16 @@ def test_the_lines_of_a_batch_are_shaped(url: str) -> None:
         batch = claude.messages.batches.create(requests=[{"custom_id": "a", "params": params}])
         claude.messages.batches.retrieve(batch.id)
         (result,) = claude.messages.batches.results(batch.id)
-        file = gpt.files.create(file=("in.jsonl", json.dumps(line).encode()), purpose="batch")
+        lines = f"{json.dumps(line)}\n{json.dumps(named)}".encode()
+        file = gpt.files.create(file=("in.jsonl", lines), purpose="batch")
         job = gpt.batches.create(
             input_file_id=file.id, endpoint="/v1/chat/completions", completion_window="24h"
         )
         job = gpt.batches.retrieve(job.id)
         assert job.output_file_id is not None
-        answered = json.loads(gpt.files.content(job.output_file_id).text)
+        output = gpt.files.content(job.output_file_id).text.splitlines()
+        answered, called = (json.loads(one) for one in output)
+    assert called["response"]["body"]["choices"][0]["finish_reason"] == "stop"
     assert result.result.type == "succeeded"
     assert result.result.message.content[0].input == CITY  # type: ignore[union-attr]
     content = answered["response"]["body"]["choices"][0]["message"]["content"]
@@ -623,3 +637,102 @@ def test_a_bare_mock_is_as_it_was(server_url: str) -> None:
             model="gpt-5", messages=ask(), tools=CHAT_TOOLS, tool_choice="required"
         ).choices[0]
     assert (choice.message.content, choice.message.tool_calls) == ("ok", None)
+
+
+def test_a_named_chat_function_ends_with_stop(url: str) -> None:
+    # OpenAI's earlier function calling guide: a forced function ends with `stop`.
+    asked: dict[str, Any] = {
+        "model": "gpt-plain",
+        "messages": ask(),
+        "tools": CHAT_TOOLS,
+        "tool_choice": {"type": "function", "function": {"name": "weather"}},
+    }
+    with gpt_at(url) as gpt:
+        whole = gpt.chat.completions.create(**asked)
+        with gpt.chat.completions.stream(**asked) as stream:
+            streamed = stream.get_final_completion()
+        parsed = gpt.chat.completions.parse(
+            **{
+                **asked,
+                "tools": [openai.pydantic_function_tool(Place, name="weather")],
+            }
+        )
+        scripted = gpt.chat.completions.create(
+            **{**asked, "messages": ask('hi [[stuntllm:{"tool_calls": [{"name": "f"}]}]]')}
+        )
+    for answer in (whole, streamed, parsed):
+        assert answer.choices[0].finish_reason == "stop"
+        assert len(answer.choices[0].message.tool_calls or []) == 1
+    call = (parsed.choices[0].message.tool_calls or [])[0]
+    assert call.function.parsed_arguments == Place(city="", days=1)  # type: ignore[union-attr]
+    assert scripted.choices[0].finish_reason == "tool_calls"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {
+            "tool_choice": {
+                "type": "allowed_tools",
+                "allowed_tools": {
+                    "mode": "auto",
+                    "tools": [{"type": "function", "function": {"name": "weather"}}],
+                },
+            }
+        },
+        # A forced custom tool is not answered by the format either.
+        {
+            "tool_choice": {"type": "custom", "custom": {"name": "c"}},
+            "response_format": CHAT_FORMAT,
+        },
+    ],
+    ids=["allowed_tools auto", "custom beside a format"],
+)
+def test_neither_a_call_nor_a_format_is_forced(url: str, asked: dict[str, Any]) -> None:
+    assert is_prose(unshaped(url, **asked))
+
+
+def test_the_room_under_a_limit_is_what_reasoning_leaves(url: str) -> None:
+    # The JSON is 24 bytes: six tokens. Half of a limit of eight is reasoning.
+    asked: dict[str, Any] = {
+        "messages": ask(),
+        "response_format": CHAT_FORMAT,
+        "max_completion_tokens": 8,
+    }
+    with gpt_at(url) as gpt:
+        plain = gpt.chat.completions.create(model="gpt-plain", **asked)
+        reasoning = gpt.chat.completions.create(model="gpt-reason", **asked)
+    assert plain.choices[0].finish_reason == "stop"
+    assert reasoning.choices[0].finish_reason == "length"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"usage": {"shaped": False}}, {"defaults": {"text": "pong"}}],
+    ids=["shaped false", "scripting defaults"],
+)
+def test_the_lines_of_a_batch_are_left_alone_too(options: dict[str, Any]) -> None:
+    line = {
+        "custom_id": "a",
+        "method": "POST",
+        "url": "/v1/chat/completions",
+        "body": {"model": "gpt-plain", "messages": ask(), "response_format": CHAT_FORMAT},
+    }
+    providers = {
+        "openai": {
+            "prefix": "oa",
+            "protocols": ["openai_chat", "openai_batch", "openai_files"],
+            "unknown_models": "answer",
+            "models": {"gpt-plain": {}},
+        }
+    }
+    with running(providers=providers, **options) as mock, gpt_at(mock.url) as gpt:
+        file = gpt.files.create(file=("in.jsonl", json.dumps(line).encode()), purpose="batch")
+        job = gpt.batches.create(
+            input_file_id=file.id, endpoint="/v1/chat/completions", completion_window="24h"
+        )
+        job = gpt.batches.retrieve(job.id)
+        assert job.output_file_id is not None
+        answered = json.loads(gpt.files.content(job.output_file_id).text)
+    content = answered["response"]["body"]["choices"][0]["message"]["content"]
+    assert content == ("pong" if "defaults" in options else "ok")

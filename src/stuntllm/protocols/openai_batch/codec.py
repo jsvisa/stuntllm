@@ -538,7 +538,10 @@ def _plan_for(
         )
         resolved = resolve_directive(body=description.body_markers, defaults=defaults)
         if shape_keys is not None:
-            resolved = under_shape(resolved, shape_keys(description), defaults)
+            shaped = under_shape(resolved, shape_keys(description), defaults)
+            if shaped is not resolved:
+                description = description.model_copy(update={"shaped": True})
+                resolved = shaped
         return build_plan(resolved.directive, description, channel=resolved.channel)
     except RefusedError as exc:
         return exc.kind, exc.message

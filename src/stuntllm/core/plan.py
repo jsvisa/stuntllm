@@ -242,6 +242,9 @@ class Shape(BaseModel):
 
     tool: str | None = None
     """The tool the request forces a call of; None for structured output."""
+    named: bool = False
+    """The request forces that one function by its name, as a Chat Completions `tool_choice`
+    of type `function` does."""
     json_schema: Any = None
     """The tool's parameters, or the output's schema, as JSON Schema. None where the request
     names no schema: any JSON object is then the shape."""
@@ -302,6 +305,8 @@ class RequestDescription(BaseModel):
     cache_style: CacheStyle | None = None
     shape: Shape | None = None
     """What the request forces the answer to be, for the stand-in."""
+    shaped: bool = False
+    """The answer is that shape, which the stand-in gave it and no directive scripted."""
     body_markers: tuple[Any, ...] = ()
     """The places of the body a marker may sit in, most specific first: the last user turn,
     then the request's metadata. Each is a JSON value; its strings are searched."""

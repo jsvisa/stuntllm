@@ -188,7 +188,7 @@ def test_every_provider_of_the_preset_is_reachable_with_one_base(
     ]
 
 
-ANSWER_FORMAT = {
+ANSWER_FORMAT: dict[str, Any] = {
     "type": "json_schema",
     "json_schema": {
         "name": "answer",
@@ -214,3 +214,28 @@ def test_structured_output_comes_back_as_json(
     else:
         content = answer.choices[0].message.content
     assert json.loads(content) == {"city": "", "days": 0}
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+@pytest.mark.parametrize("provider", [ANTHROPIC, OPENAI], ids=["anthropic", "openai"])
+def test_a_named_tool_choice_comes_back_as_a_call(
+    vendor_url: str, provider: dict[str, Any], stream: bool
+) -> None:
+    schema = ANSWER_FORMAT["json_schema"]["schema"]
+    answer = chat(
+        vendor_url,
+        provider,
+        tools=[{"type": "function", "function": {"name": "f", "parameters": schema}}],
+        tool_choice={"type": "function", "function": {"name": "f"}},
+        stream=stream,
+    )
+    if stream:
+        arguments = "".join(
+            call.function.arguments or ""
+            for chunk in answer
+            for call in chunk.choices[0].delta.tool_calls or []
+        )
+    else:
+        (call,) = answer.choices[0].message.tool_calls
+        arguments = call.function.arguments
+    assert json.loads(arguments) == {"city": "", "days": 0}

@@ -148,8 +148,9 @@ were written, so these are the shapes to check first against a recorded response
 - A [forced shape](vendors.md#a-forced-shape-with-no-directive) the stand-in answers: the
   value is the mock's minimal instance, not what a model would write. INFERRED: that a tool
   call which does not fit the request's limit is left out (Anthropic documents that for
-  strict tools, and an incomplete block otherwise), and that a named function ends with
-  `tool_calls`.
+  strict tools, and an incomplete block otherwise), and that a named Chat Completions function
+  ends with `stop`, as OpenAI's earlier function calling guide said and its current reference
+  does not.
 - How Anthropic's prompt cache compares a `tool_result` whose `content` is a string with one whose
   `content` is a list of the same single text block. The mock keeps them apart: an
   Anthropic-compatible backend was seen to miss its cache on the change. Anthropic's documentation

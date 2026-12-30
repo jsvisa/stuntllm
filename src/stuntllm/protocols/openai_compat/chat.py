@@ -17,6 +17,27 @@ FINISH_REASONS: dict[StopReason, str] = {
 }
 
 
+NAMED_STOPS = ("openai_chat", "azure_openai")
+"""OpenAI's own Chat Completions, where a forced named function is said to end with `stop`."""
+
+
+def finish_of(plan: ResponsePlan) -> str:
+    """The `finish_reason`. A shaped call of a function the request forced by name ends with
+    `stop`: OpenAI's earlier function calling guide said so of every forced call, `required`
+    too, the current guide is silent, and the reference says `tool_calls` "if the model called
+    a tool". INFERRED; `required` keeps `tool_calls`, and so does a scripted call."""
+    shape = plan.request.shape
+    if (
+        plan.stop is StopReason.TOOL_CALLS
+        and plan.request.shaped
+        and shape is not None
+        and shape.named
+        and plan.request.protocol in NAMED_STOPS
+    ):
+        return "stop"
+    return FINISH_REASONS[plan.stop]
+
+
 def text_of(plan: ResponsePlan) -> str:
     return "".join(block.text for block in plan.blocks if isinstance(block, TextBlock))
 
@@ -79,7 +100,7 @@ def completion(plan: ResponsePlan) -> dict[str, Any]:
                 "index": 0,
                 "message": message_of(plan),
                 "logprobs": None,
-                "finish_reason": FINISH_REASONS[plan.stop],
+                "finish_reason": finish_of(plan),
             }
         ],
         "usage": usage_of(plan.usage),
@@ -118,7 +139,7 @@ def chunks(plan: ResponsePlan) -> list[dict[str, Any]]:
             chunk({"tool_calls": [{"index": index, "function": {"arguments": piece}}]})
             for piece in pieces(call.arguments)
         )
-    sent.append(chunk({}, FINISH_REASONS[plan.stop]))
+    sent.append(chunk({}, finish_of(plan)))
     if plan.request.include_usage:
         sent.append({**base, "choices": [], "usage": usage_of(plan.usage)})
     return sent

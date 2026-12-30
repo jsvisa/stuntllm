@@ -788,6 +788,9 @@ class Stuntllm:
                 # The list is the whole content: the stand-in's own text and thinking go.
                 del keys["text"], keys["thinking"]
             directive = parse_directive(keys, resolved.channel or Channel.BODY)
+            if "tool_calls" in standing:
+                # Only a shaped answer's keys say what is called: the request forced it.
+                description = description.model_copy(update={"shaped": True})
             outcome.resolved = Resolved(directive, resolved.channel)
         failure = self.faults.should_fail(
             directive.fault,
@@ -887,9 +890,6 @@ class Stuntllm:
         """
         if provider is None or model is None or description.cache_style is None:
             return None
-        if description.operation == COUNT_OPERATION:
-            # A count answers no content, so it has none to shape.
-            description = description.model_copy(update={"shape": None})
         return dict(
             stand_in(
                 protocol,
