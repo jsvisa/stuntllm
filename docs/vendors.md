@@ -389,9 +389,11 @@ shaped = false
 The schema is the caller's, and the server answers on one loop, so filling one is bounded: each
 schema, value and name read is a step, and one instance takes at most 20,000. As a measure, an
 object of 500 nullable strings is filled and one of 1,000 is not. The lines of a batch share
-100,000 steps and 4,000,000 characters of instances, and a schema repeated on many lines is
-filled once. Lines are filled in order when the batch is created; past either bound the later
-ones are answered as any other request. Retrieving a batch again answers the same.
+100,000 steps, and a schema repeated on many lines is filled once. They also share the
+characters of their instances: 4,000,000, and as many again as their schemas were written
+with, so a batch whose instances are no longer than its schemas is shaped on every line,
+however long it is. Lines are filled in order when the batch is created; a line past either
+bound is answered as any other request. Retrieving a batch again answers the same.
 
 ## The request log's file
 

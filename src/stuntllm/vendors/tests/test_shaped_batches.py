@@ -236,7 +236,25 @@ def test_the_content_one_batch_repeats_is_bounded(url: str) -> None:
     long = {"type": "string", "minLength": 10_000}
     answers = openai_answers(url, openai_batch(url, [chat(long)] * 1000))
     lengths = [len(one or "") for one in answers if shaped(one) or (one or "").startswith('"')]
-    assert 0 < sum(lengths) <= instances.BATCH_CHARACTERS
+    # The allowance, and what the lines' schemas earn: nothing near 1,000 such strings.
+    sent = 1000 * len(json.dumps(long))
+    assert 0 < sum(lengths) <= instances.BATCH_CHARACTERS + sent
+    assert len(lengths) < 500
+
+
+@pytest.mark.parametrize("vendor", ["openai", "anthropic"])
+def test_a_large_batch_of_one_small_schema_is_shaped_throughout(
+    url: str, vendor: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Far less than the lines' instances come to: what each line sends pays for its own.
+    monkeypatch.setattr(instances, "BATCH_CHARACTERS", 200)
+    if vendor == "openai":
+        answers = openai_answers(url, openai_batch(url, [chat(ORDER)] * 200))
+        assert all(Order.model_validate_json(one or "") for one in answers)
+    else:
+        answers = claude_answers(url, claude_batch(url, [forced(ORDER)] * 200))
+        assert all(Order.model_validate(one["v"]) for one in answers)
+    assert len(answers) == 200
 
 
 def test_a_refused_line_is_neither_shaped_nor_charged(

@@ -50,8 +50,9 @@ cost to some tens of milliseconds."""
 BATCH_STEPS: Final = 5 * STEPS
 """The most work the instances of one request may take together, as a batch's lines do."""
 BATCH_CHARACTERS: Final = 4_000_000
-"""The most characters of instances one such request is filled with. A schema is filled once
-and its instance repeated, so a short schema repeated on many lines would grow the answer."""
+"""The characters of instances one such request is filled with, beyond as many as its schemas
+were written with. A schema is filled once and its instance repeated, so a short schema repeated
+on many lines would grow the answer: it stays in proportion to what was sent."""
 REFERENCE: Final = 1000
 """The longest `$ref` that is followed."""
 NUMBER_BITS: Final = 1100
@@ -114,8 +115,10 @@ def instance_of(schema: object, *also: object) -> Any:
 
 class Shared:
     """What the instances of one request cost together: the lines of a batch. A schema is
-    filled once however often it is asked for. Past `BATCH_STEPS` of work, or
-    `BATCH_CHARACTERS` of instances, there are no more, in the order they are asked for."""
+    filled once however often it is asked for. Past `BATCH_STEPS` of work there are no more
+    new ones. Each time a schema is asked for, it adds its own length to the characters there
+    are for instances, which start at `BATCH_CHARACTERS`: an instance no longer than its schema
+    is always afforded. What is asked for is served in order."""
 
     def __init__(self) -> None:
         self.steps = BATCH_STEPS
@@ -132,6 +135,7 @@ class Shared:
         if key not in self._written:
             self._written[key] = self._fill(schema, also)
         written = self._written[key]
+        self.characters += len(key)
         if written is None or len(written) > self.characters:
             raise NoInstance("no instance within what one request may cost")
         self.characters -= len(written)
