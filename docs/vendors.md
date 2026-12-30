@@ -154,6 +154,24 @@ ends, and a `tool` message has to answer one. OpenAI-compatible providers differ
 models are not held to it. The texts are in `stuntllm/specs/tool_pairing.py`, which says which
 are published and which are the mock's choice.
 
+### Reasoning passed back
+
+OpenAI's Chat Completions has no `reasoning_content` on a message, and a request with one is
+refused: `Unrecognized request argument supplied: reasoning_content`. DeepSeek and vendors like
+it take it back on `assistant` messages
+([DeepSeek's thinking mode](https://api-docs.deepseek.com/guides/thinking_mode)). A model served
+on `openai_chat` takes it, as a string or null, when its table says so:
+
+```toml
+[providers.aggregator.models."deepseek-v4-pro"]
+supports_reasoning_content = true
+```
+
+On a message of another role it is still refused, and so it is for a model that does not set the
+flag or is not listed. The preset sets it on the aggregator's DeepSeek models. The
+`openai_compatible` protocol holds no request to OpenAI's schema and needs no flag. DeepSeek also
+answers a 400 when a request with `tools` leaves the earlier reasoning out; the mock does not.
+
 ### Context editing
 
 Messages, `count_tokens`, InvokeModel and Vertex `rawPredict` take `context_management`
@@ -316,7 +334,7 @@ vendor's documentation:
 | Provider | Prefix | Protocols | Models |
 | --- | --- | --- | --- |
 | `bedrock` | `bedrock` | `bedrock_converse`, `bedrock_invoke` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5, by inference-profile id (`us.anthropic.claude-…`), with their base ids as aliases |
-| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages`, `system_one` | GPT-5 and o3 on Chat Completions and Responses; DeepSeek's models on Chat Completions; the Claude models on Messages and Chat Completions; `typesafe/jev-1.13` on System One |
+| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages`, `system_one` | GPT-5 and o3 on Chat Completions and Responses; `deepseek-chat` and `deepseek-reasoner` on Chat Completions, `deepseek-v4-flash` and `deepseek-v4-pro` on Messages and Responses too; the Claude models on Messages and Chat Completions; `typesafe/jev-1.13` on System One |
 | `anthropic` | `anthropic` | `anthropic_messages` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5 |
 | `deepseek` | `ds` | `openai_compatible` | `deepseek-chat`, `deepseek-reasoner`, `deepseek-v4-flash`, `deepseek-v4-pro` |
 

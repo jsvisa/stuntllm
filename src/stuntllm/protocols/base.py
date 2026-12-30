@@ -188,6 +188,9 @@ class IncomingRequest:
     account: str = ""
     """Whose credential the request carries, where the server takes each for an account of its
     own (`partition_by_credential`); else empty."""
+    reasoning_content: bool = False
+    """Whether the model it names is declared to take `reasoning_content` back on `assistant`
+    messages (`supports_reasoning_content`), which OpenAI's own schema refuses."""
 
     @property
     def json(self) -> dict[str, Any] | None:

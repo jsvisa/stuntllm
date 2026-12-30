@@ -119,12 +119,25 @@ rules = ["anthropic-thinking-budget"]
 supports_mid_conversation_system = false
 supports_reasoning = true
 
+# DeepSeek takes the reasoning of its earlier answers back, as `reasoning_content` on their
+# messages (https://api-docs.deepseek.com/guides/thinking_mode). OpenAI's models refuse it.
 [providers.aggregator.models."deepseek-chat"]
 protocols = ["openai_chat"]
+supports_reasoning_content = true
 
 [providers.aggregator.models."deepseek-reasoner"]
 protocols = ["openai_chat"]
 supports_reasoning = true
+supports_reasoning_content = true
+
+# DeepSeek serves V4 on all three APIs (https://api-docs.deepseek.com/quick_start/pricing).
+[providers.aggregator.models."deepseek-v4-flash"]
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+supports_reasoning_content = true
+
+[providers.aggregator.models."deepseek-v4-pro"]
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+supports_reasoning_content = true
 
 # A decision model (Jev) answers on System One, at OpenRouter's /api/alpha/decisions: an
 # `endpoint` of http://HOST/aggregator/api/alpha/decisions reaches it.

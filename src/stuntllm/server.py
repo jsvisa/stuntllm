@@ -718,7 +718,12 @@ class Stuntllm:
         account = ""
         if self.partition_by_credential:
             account = credentials.fingerprint(incoming.headers, query)
-        incoming = replace(incoming, label=routed.label, account=account)
+        incoming = replace(
+            incoming,
+            label=routed.label,
+            account=account,
+            reasoning_content=_takes_reasoning_content(provider, incoming),
+        )
         try:
             _check_spec(codec, incoming)
             description = codec.parse(incoming)
@@ -1098,6 +1103,17 @@ def _is_answered(failure: Failure | None) -> bool:
 def _is_metered(request: RequestDescription) -> bool:
     """Whether an answer carries usage the request log keeps: tokens, or seconds of media."""
     return request.carries_tokens or request.seconds > 0
+
+
+def _takes_reasoning_content(provider: Provider | None, incoming: IncomingRequest) -> bool:
+    """Whether the model the body names has `supports_reasoning_content` set. The schema is
+    checked before the model is admitted, so the flag is read ahead of both; a model the
+    provider does not list has no flags."""
+    named = (incoming.json or {}).get("model") if provider is not None else None
+    if provider is None or not isinstance(named, str):
+        return False
+    model = provider.model(named)
+    return model is not None and model.supports("reasoning_content")
 
 
 def _check_spec(codec: Codec, incoming: IncomingRequest) -> None:

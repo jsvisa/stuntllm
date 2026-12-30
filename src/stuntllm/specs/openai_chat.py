@@ -10,6 +10,9 @@ document behind a deployment path.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from stuntllm.specs import (
     Node,
     anything,
@@ -227,6 +230,33 @@ what the conversation is."""
 def validate(body: object) -> list[str]:
     """Every way the request fails the reference: an empty list is a request OpenAI takes."""
     return REQUEST.check(body)
+
+
+REASONING_CONTENT = nullable(string())
+"""The reasoning of an earlier answer, passed back on its `assistant` message. It is no field of
+OpenAI's. DeepSeek documents it as a string or null, wants it back when the request carries
+`tools`, and ignores it otherwise (https://api-docs.deepseek.com/guides/thinking_mode,
+https://api-docs.deepseek.com/api/create-chat-completion)."""
+
+
+def validate_with_reasoning(body: object) -> list[str]:
+    """`validate`, for a model that takes `reasoning_content` on `assistant` messages. On a
+    message of any other role the name is still unknown."""
+    if not isinstance(body, Mapping) or not isinstance(body.get("messages"), list):
+        return validate(body)
+    messages: list[Any] = []
+    problems: list[str] = []
+    for index, message in enumerate(body["messages"]):
+        if (
+            isinstance(message, Mapping)
+            and message.get("role") == "assistant"
+            and "reasoning_content" in message
+        ):
+            where = f"$.messages[{index}].reasoning_content"
+            problems.extend(REASONING_CONTENT.at(where).check(message["reasoning_content"]))
+            message = {key: item for key, item in message.items() if key != "reasoning_content"}
+        messages.append(message)
+    return [*validate({**body, "messages": messages}), *problems]
 
 
 AZURE_REQUEST = mapping(
