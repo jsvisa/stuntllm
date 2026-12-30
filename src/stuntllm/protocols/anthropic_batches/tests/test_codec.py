@@ -195,18 +195,19 @@ def test_a_request_of_a_batch_gets_the_server_s_defaults_where_its_own_lacks_a_k
 
 def test_a_request_that_asks_for_an_error_is_errored() -> None:
     line = answer_request("req-1", request("req-1", fault="429")["params"])
+    message = line["result"]["error"]["error"]["message"]
     assert line["result"] == {
         "type": "errored",
-        "error": {"type": "rate_limit_error", "message": line["result"]["error"]["message"]},
+        "error": {"type": "error", "error": {"type": "rate_limit_error", "message": message}},
     }
     line = answer_request("req-1", request("req-1", fault="529")["params"])
-    assert line["result"]["error"]["type"] == "overloaded_error"
+    assert line["result"]["error"]["error"]["type"] == "overloaded_error"
     line = answer_request("req-1", request("req-1", fault="teapot")["params"])
-    assert line["result"]["error"]["type"] == "invalid_request_error"
-    assert "fault" in line["result"]["error"]["message"]
+    assert line["result"]["error"]["error"]["type"] == "invalid_request_error"
+    assert "fault" in line["result"]["error"]["error"]["message"]
     # A batch line has no subscription to name a limit with: Anthropic's plain rate limit.
     line = answer_request("req-1", request("req-1", fault="usage_limit")["params"])
-    assert line["result"]["error"]["type"] == "rate_limit_error"
+    assert line["result"]["error"]["error"]["type"] == "rate_limit_error"
 
 
 # --- a batch ---
@@ -252,7 +253,7 @@ def test_a_batch_ends_on_the_first_request_that_asks_for_it() -> None:
         ("req-2", "errored"),
     ]
     assert lines[0]["result"]["message"]["content"][0]["text"] == "Hello!"
-    assert lines[1]["result"]["error"]["type"] == "rate_limit_error"
+    assert lines[1]["result"]["error"]["error"]["type"] == "rate_limit_error"
 
 
 def test_the_results_are_streamed_as_jsonl() -> None:
@@ -310,7 +311,10 @@ def test_a_failed_batch() -> None:
             "custom_id": "req-1",
             "result": {
                 "type": "errored",
-                "error": {"type": "api_error", "message": "No capacity."},
+                "error": {
+                    "type": "error",
+                    "error": {"type": "api_error", "message": "No capacity."},
+                },
             },
         }
     ]

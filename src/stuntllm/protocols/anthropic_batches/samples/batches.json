@@ -135,8 +135,11 @@
                 "result": {
                   "type": "errored",
                   "error": {
-                    "type": "rate_limit_error",
-                    "message": "This request would exceed your organization's rate limit."
+                    "type": "error",
+                    "error": {
+                      "type": "rate_limit_error",
+                      "message": "This request would exceed your organization's rate limit."
+                    }
                   }
                 }
               }
@@ -429,8 +432,11 @@
                 "result": {
                   "type": "errored",
                   "error": {
-                    "type": "api_error",
-                    "message": "No capacity."
+                    "type": "error",
+                    "error": {
+                      "type": "api_error",
+                      "message": "No capacity."
+                    }
                   }
                 }
               }

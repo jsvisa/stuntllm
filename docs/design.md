@@ -684,6 +684,13 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
 | A batch's lines | Their models are not looked up. | A line is answered by the batch's codec, past the server's provider check. |
 
+## Decisions taken for a message batch's errored line
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Its shape | `result.error` is an error response, `{"type": "error", "error": {"type", "message"}}`. | `MessageBatchErroredResult.error` in the `anthropic` SDK is an `ErrorResponse`, and the [batch guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing) reads `result.error.error.type`. |
+| `request_id` | Left out. | Optional in the SDK's type, and no API request of its own stands behind a line. |
+
 ## Protocols
 
 Text:

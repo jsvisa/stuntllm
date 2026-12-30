@@ -346,8 +346,8 @@ def test_a_message_batch(anthropic_client: Anthropic) -> None:
     )
     anthropic_client.messages.batches.retrieve(batch.id)
     lines = {x.custom_id: x for x in anthropic_client.messages.batches.results(batch.id)}
-    assert "tool_calls.0.arguments: " in lines["a"].result.error.message
-    assert lines["b"].result.error.message == "slow down"
+    assert "tool_calls.0.arguments: " in lines["a"].result.error.error.message
+    assert lines["b"].result.error.error.message == "slow down"
 
 
 def test_an_openai_batch(openai_client: OpenAI) -> None:
@@ -616,7 +616,7 @@ def test_a_refusal_names_the_channel_the_call_came_on(own: str, channel: str) ->
         httpx.get(f"{mock.url}/v1/messages/batches/{made['id']}")
         results = httpx.get(f"{mock.url}/v1/messages/batches/{made['id']}/results")
     assert f"({channel} channel)" in answer.json()["error"]["message"]
-    assert f"({channel} channel)" in results.json()["result"]["error"]["message"]
+    assert f"({channel} channel)" in results.json()["result"]["error"]["error"]["message"]
 
 
 @pytest.mark.parametrize("stream", [False, True])

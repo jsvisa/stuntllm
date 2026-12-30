@@ -332,6 +332,13 @@ directive names a timing or a connection fault (`slow`, `cut`, `truncate`, `hang
 anyway, with the rest of its directive: a batch has no connection to break. `content_filter` is
 a success too, with the stop reason the API gives it.
 
+A line that failed is written as its API writes it. An Anthropic result of type `errored` holds a
+whole error response, so the error's type is `result.error.error.type`:
+
+```text
+{"custom_id":"a","result":{"type":"errored","error":{"type":"error","error":{"type":"rate_limit_error","message":"..."}}}}
+```
+
 Files are kept in memory and read back byte for byte until they expire or are deleted. OpenAI
 Files takes the `expires_after` policy of the upload, and keeps a file uploaded with
 `purpose=batch` for 30 days unless the upload says otherwise; Anthropic Files takes

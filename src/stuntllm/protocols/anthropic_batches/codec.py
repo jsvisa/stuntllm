@@ -155,7 +155,9 @@ def answer_request(
 
 
 def _errored(custom_id: str | None, type_: str, text: str) -> dict[str, Any]:
-    error = {"type": type_, "message": text}
+    # `MessageBatchErroredResult.error` is a whole `ErrorResponse` (the SDK's type), the body the
+    # Messages API answers an error with, not the error object inside it.
+    error = {"type": "error", "error": {"type": type_, "message": text}}
     return {"custom_id": custom_id, "result": {"type": "errored", "error": error}}
 
 
