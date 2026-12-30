@@ -334,9 +334,9 @@ vendor's documentation:
 | Provider | Prefix | Protocols | Models |
 | --- | --- | --- | --- |
 | `bedrock` | `bedrock` | `bedrock_converse`, `bedrock_invoke` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5, by inference-profile id (`us.anthropic.claude-…`), with their base ids as aliases |
-| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages`, `system_one` | GPT-5 and o3 on Chat Completions and Responses; `deepseek-chat` and `deepseek-reasoner` on Chat Completions, `deepseek-v4-flash` and `deepseek-v4-pro` on Messages and Responses too; the Claude models on Messages and Chat Completions; `typesafe/jev-1.13` on System One |
+| `aggregator` | `aggregator` | `openai_chat`, `openai_responses`, `anthropic_messages`, `system_one` | GPT-5 and o3 on Chat Completions and Responses; `deepseek-chat` and `deepseek-reasoner` on Chat Completions, `deepseek-flash`, `deepseek-v4-flash` and `deepseek-v4-pro` on Messages and Responses too; the Claude models on Messages and Chat Completions; `typesafe/jev-1.13` on System One |
 | `anthropic` | `anthropic` | `anthropic_messages` | Claude Sonnet 4.6, Opus 4.7 and Haiku 4.5 |
-| `deepseek` | `ds` | `openai_compatible` | `deepseek-chat`, `deepseek-reasoner`, `deepseek-v4-flash`, `deepseek-v4-pro` |
+| `deepseek` | `ds` | `openai_compatible` | `deepseek-chat`, `deepseek-reasoner`, `deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4-pro` |
 
 The `api_base` each deployment needs, where `HOST` is the mock:
 

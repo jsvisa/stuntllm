@@ -130,7 +130,12 @@ protocols = ["openai_chat"]
 supports_reasoning = true
 supports_reasoning_content = true
 
-# DeepSeek serves V4 on all three APIs (https://api-docs.deepseek.com/quick_start/pricing).
+# DeepSeek serves these on all three APIs (https://api-docs.deepseek.com/quick_start/pricing).
+# `deepseek-flash` is its Flash model's name now; `deepseek-v4-flash` is a legacy one it still takes.
+[providers.aggregator.models."deepseek-flash"]
+protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
+supports_reasoning_content = true
+
 [providers.aggregator.models."deepseek-v4-flash"]
 protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
 supports_reasoning_content = true
@@ -190,5 +195,6 @@ protocols = ["openai_compatible"]
 
 [providers.deepseek.models."deepseek-chat"]
 [providers.deepseek.models."deepseek-reasoner"]
+[providers.deepseek.models."deepseek-flash"]
 [providers.deepseek.models."deepseek-v4-flash"]
 [providers.deepseek.models."deepseek-v4-pro"]
