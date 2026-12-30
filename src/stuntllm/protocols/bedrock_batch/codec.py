@@ -138,6 +138,9 @@ class BedrockBatchCodec(Codec):
             Route("POST", "/model-invocation-job/{jobIdentifier...}/stop", "stop"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation == "create"
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         http.require_sigv4(request)
         if request.operation == "create":

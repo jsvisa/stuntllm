@@ -36,6 +36,9 @@ class OpenAIImagesCodec(Codec):
             Route("GET", images.FILE_ROUTE, "file"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation != "file"
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "file":
             return images.file_description(self.name, request.operation, request.params["file"])

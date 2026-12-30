@@ -53,6 +53,15 @@ A model's table takes `aliases` (more ids for the same model), `protocols` (to s
 some of the provider's protocols only), `rules` (its rule packs), `usage`, and its flags (see
 below). When more than one prefix fits, the longest one names the provider.
 
+A route that names no model is admitted by the prefix and the protocols alone: the file
+routes (upload included), batches (a batch's lines each name their own model, which is not
+checked), lists and lookups of jobs, videos and images made earlier, and `GET /v1/models`,
+which lists what the mock lists with no provider declared, not the provider's table. What is
+kept (files, batches, jobs, videos) belongs to the server, not to a provider: what was
+uploaded under one prefix is found under another that serves the protocol. `/v1/files` is
+both OpenAI's and Anthropic's path, and the `anthropic-*` headers say which one is meant, as
+with no provider declared.
+
 Once providers are declared, a request the vendors would refuse is refused the way the vendor
 refuses it, in the format of the protocol the request is written in:
 

@@ -395,7 +395,9 @@ class Codec:
 
     def names_model(self, request: IncomingRequest) -> bool:
         """Whether a request of this operation names a model, which a declared provider then
-        has to know. One that reads or deletes something kept names none."""
+        has to know. One that lists, reads, cancels or deletes something kept names none, nor
+        does an upload, nor a batch whose lines each name their own: a codec with such an
+        operation says so here, and the provider's prefix and protocols alone admit it."""
         return True
 
     def open(self, request: IncomingRequest) -> object | None:

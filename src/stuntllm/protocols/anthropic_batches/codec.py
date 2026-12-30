@@ -177,6 +177,9 @@ class AnthropicBatchesCodec(Codec):
             Route("DELETE", "/v1/messages/batches/{batch_id}", "delete"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return False
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "create":
             return self._read_create(request)

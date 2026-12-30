@@ -235,6 +235,9 @@ class GeminiVideoCodec(Codec):
             Route("GET", "/v1beta/files/{file}:download", "download"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation in ("start", "fetch")
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "start":
             return self._read_start(request)

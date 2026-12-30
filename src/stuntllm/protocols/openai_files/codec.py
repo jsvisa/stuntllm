@@ -110,6 +110,9 @@ class OpenAIFilesCodec(Codec):
     def claims(self, headers: Sequence[tuple[str, str]]) -> bool:
         return not any(name.startswith("anthropic-") for name, _ in headers)
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return False
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "upload":
             return self._read_upload(request)

@@ -170,6 +170,9 @@ class OpenAIVideosCodec(Codec):
             Route("GET", "/videos/{video_id}/content", "download"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return request.operation == "create"
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "create":
             return self._read_create(request)

@@ -674,6 +674,16 @@ Milestones 1 to 10. A later row overrides an earlier one.
 | `background` | Always false. | The mock answers at once and claims no work it did not do. |
 | Azure OpenAI | Its objects carry the three fields; it keeps nothing. | Its retrieval has its own paths, errors and `api-version`: a slice of its own. |
 
+## Decisions taken for routes that name no model
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Which requests are looked up | Only those that name a model (`Codec.names_model`). An upload, a batch, and a list, lookup, cancel or deletion of something kept are admitted by the provider's prefix and protocols alone. | There is no model to look up; asking for one answered every such route with "model not found" for a model named "". |
+| Which provider | The one of the longest prefix the path is under, as for every request. | One rule, and no choice left to registration order. |
+| What is kept | Not scoped to a provider. | As without providers, and no test has asked for more. |
+| `GET /v1/models` | The mock's fixed list, not the provider's table. | Model listing is out of scope for phase 5. |
+| A batch's lines | Their models are not looked up. | A line is answered by the batch's codec, past the server's provider check. |
+
 ## Protocols
 
 Text:

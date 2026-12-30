@@ -230,6 +230,9 @@ class OpenAIBatchCodec(Codec):
             Route("POST", "/batches/{batch_id}/cancel", "cancel"),
         )
 
+    def names_model(self, request: IncomingRequest) -> bool:
+        return False
+
     def parse(self, request: IncomingRequest) -> RequestDescription:
         if request.operation == "create":
             return self._read_create(request)
