@@ -11,7 +11,7 @@ import json
 import math
 import time
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
@@ -231,6 +231,29 @@ class ReasoningRequest(BaseModel):
     """The request asked for a summary of the reasoning."""
 
 
+class Shape(BaseModel):
+    """A shape the request forces on its answer: a call of one tool, or structured output."""
+
+    model_config = models.STRICT
+
+    tool: str | None = None
+    """The tool the request forces a call of; None for structured output."""
+    json_schema: Any = None
+    """The tool's parameters, or the output's schema, as JSON Schema. None where the request
+    names no schema: any JSON object is then the shape."""
+
+
+def forced_call(
+    tools: Sequence[tuple[object, object]], names: Collection[object] | None = None
+) -> Shape | None:
+    """The call a tool choice forces: of the first of `tools`, each `(name, parameters)`,
+    that is among `names`; None names allow any. None when the request has no such tool."""
+    for name, parameters in tools:
+        if isinstance(name, str) and (names is None or name in names):
+            return Shape(tool=name, json_schema=parameters)
+    return None
+
+
 class RequestDescription(BaseModel):
     """What a codec reads from one request that `core` and every encoder may know.
 
@@ -252,6 +275,8 @@ class RequestDescription(BaseModel):
     reasoning: ReasoningRequest = Field(default_factory=ReasoningRequest)
     prompt: tuple[PromptPart, ...] = ()
     cache_style: CacheStyle | None = None
+    shape: Shape | None = None
+    """What the request forces the answer to be, for the stand-in."""
     body_markers: tuple[Any, ...] = ()
     """The places of the body a marker may sit in, most specific first: the last user turn,
     then the request's metadata. Each is a JSON value; its strings are searched."""

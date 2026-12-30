@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
@@ -36,6 +37,7 @@ from stuntllm.protocols.base import (
     RefusedError,
     Route,
     json_response,
+    under_shape,
 )
 from stuntllm.protocols.openai_compat import chat, embeddings, errors, request, responses
 from stuntllm.protocols.openai_compat.http import response_headers
@@ -71,6 +73,8 @@ class BatchInput(BaseModel):
     endpoint: str
     completion_window: str
     input_file_id: str
+    label: str = ""
+    """The label the batch was created under, whose provider its lines reach."""
     metadata: dict[str, str]
     lines: tuple[Any, ...]
     """Each line as the JSON it holds, or None when it is not JSON."""
@@ -356,11 +360,12 @@ class OpenAIBatchCodec(Codec):
         error: list[dict[str, Any]] = []
         counted = Usage(input_tokens=0, output_tokens=0)
         refused = job.payload.refused
+        shape_keys = self.shape_keys and partial(self.shape_keys, job.payload.label)
         for number, line in enumerate(job.payload.lines):
             answered, usage, ok = (
                 _refused_line(line, refused[number])
                 if number in refused
-                else answer_line(line, self.defaults)
+                else answer_line(line, self.defaults, shape_keys)
             )
             (output if ok else error).append(answered)
             if usage is not None:
@@ -438,6 +443,7 @@ class OpenAIBatchCodec(Codec):
                 metadata={str(key): str(value) for key, value in metadata.items()},
                 lines=lines,
                 refused=self._refused(request.label, lines),
+                label=request.label,
             ),
             # A directive for the whole batch may sit in the request's metadata.
             body_markers=(metadata,),
@@ -481,13 +487,17 @@ def read_lines(data: bytes) -> tuple[Any, ...]:
 
 
 def answer_line(
-    line: Any, defaults: Mapping[str, object] | None = None
+    line: Any,
+    defaults: Mapping[str, object] | None = None,
+    shape_keys: Callable[[RequestDescription], dict[str, Any] | None] | None = None,
 ) -> tuple[dict[str, Any], Usage | None, bool]:
     """Answer one line of an input file as a request to its endpoint would be answered.
 
     Returns the line to write to the batch's files, the usage it counts, and whether it
     succeeded: a success goes to the output file, anything else to the error file. `defaults`
-    is the server's, merged under the line's own directive.
+    is the server's, merged under the line's own directive. `shape_keys` shapes the answer of a
+    line that forces a shape and carries no directive, where the server stands in for a
+    vendor.
     """
     if not isinstance(line, dict):
         return _broken("The line is not a JSON object."), None, False
@@ -500,7 +510,7 @@ def answer_line(
             None,
             False,
         )
-    plan = _plan_for(line, endpoint, defaults)
+    plan = _plan_for(line, endpoint, defaults, shape_keys)
     if isinstance(plan, tuple):
         kind, text = plan
         refused = endpoint.error_body(kind, text)
@@ -515,7 +525,10 @@ def answer_line(
 
 
 def _plan_for(
-    line: Mapping[str, Any], endpoint: _Endpoint, defaults: Mapping[str, object] | None = None
+    line: Mapping[str, Any],
+    endpoint: _Endpoint,
+    defaults: Mapping[str, object] | None,
+    shape_keys: Callable[[RequestDescription], dict[str, Any] | None] | None,
 ) -> ResponsePlan | tuple[ErrorKind, str]:
     """The plan for a line, or the error that stopped it from being read."""
     body = line.get("body")
@@ -524,6 +537,8 @@ def _plan_for(
             endpoint.name, endpoint.operation, body if isinstance(body, dict) else {}
         )
         resolved = resolve_directive(body=description.body_markers, defaults=defaults)
+        if shape_keys is not None:
+            resolved = under_shape(resolved, shape_keys(description), defaults)
         return build_plan(resolved.directive, description, channel=resolved.channel)
     except RefusedError as exc:
         return exc.kind, exc.message

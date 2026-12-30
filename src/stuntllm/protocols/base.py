@@ -13,7 +13,12 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from stuntllm.core import bodies, jsonio
-from stuntllm.core.directives import Directive
+from stuntllm.core.directives import (
+    Channel,
+    Directive,
+    Resolved,
+    parse_directive,
+)
 from stuntllm.core.faults import ErrorKind
 from stuntllm.core.plan import RequestDescription, ResponsePlan
 from stuntllm.core.rate_limits import RateLimitHeader
@@ -245,6 +250,22 @@ def refuse_spec(problems: Sequence[str]) -> None:
         raise RefusedError(ErrorKind.INVALID_REQUEST, problems[0])
 
 
+ShapeKeys = Callable[[str, RequestDescription], dict[str, Any] | None]
+
+
+def under_shape(
+    resolved: Resolved,
+    keys: dict[str, Any] | None,
+    defaults: Mapping[str, object] | None,
+) -> Resolved:
+    """A request with no directive of its own, answered in the shape it forces: `keys` are the
+    stand-in's content for it, under the defaults table's keys as the server lays them."""
+    if keys is None or resolved.channel not in (None, Channel.DEFAULTS):
+        return resolved
+    directive = parse_directive({**keys, **(defaults or {})}, resolved.channel or Channel.BODY)
+    return Resolved(directive, resolved.channel)
+
+
 class Codec:
     """Base class of every codec. Subclasses set `name` and implement every method."""
 
@@ -296,6 +317,11 @@ class Codec:
     """With providers declared, `Vendors.line_refusal`, which the server sets on each codec: a
     batch codec asks it of each line's model, with the label of the request that creates the
     batch."""
+    shape_keys: ShapeKeys | None = None
+    """With providers declared, the content the stand-in answers a request's forced shape
+    with, by the request's label and description; None where it does not shape one. The server
+    sets it on each codec, for one that answers requests with no server call in between, as a
+    batch codec does."""
 
     def routes(self) -> tuple[Route, ...]:
         """The paths and methods this codec serves."""

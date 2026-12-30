@@ -145,6 +145,11 @@ were written, so these are the shapes to check first against a recorded response
   `input_tokens_details.cache_write_tokens` in Responses.
 - The thinking signature: it is the mock's own and starts with `stuntllm1.`.
 - Anthropic's `usage.iterations`, and its `message_start` usage starting at one output token.
+- A [forced shape](vendors.md#a-forced-shape-with-no-directive) the stand-in answers: the
+  value is the mock's minimal instance, not what a model would write. INFERRED: that a tool
+  call which does not fit the request's limit is left out (Anthropic documents that for
+  strict tools, and an incomplete block otherwise), and that a named function ends with
+  `tool_calls`.
 - How Anthropic's prompt cache compares a `tool_result` whose `content` is a string with one whose
   `content` is a list of the same single text block. The mock keeps them apart: an
   Anthropic-compatible backend was seen to miss its cache on the change. Anthropic's documentation

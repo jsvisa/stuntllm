@@ -11,14 +11,17 @@ cache field. So a request with no directive is answered as a vendor would, from 
   `reasoning_share` of that output is reasoning;
 - a limit under the table's `output` cuts the answer: its text and thinking stop at the limit,
   mid-sentence, and it says it stopped there (`stop: "max_tokens"`);
-- its text is about as long as its output, four bytes a token as the input is counted, made
-  from the request so the same request always gets the same text, and a thinking block as long
-  as the reasoning.
+- a request that forces a shape on its answer (a tool call, or a structured output) is
+  answered with a minimal instance of that shape (`core.instances`), unless the `[usage]`
+  table says `shaped = false`;
+- otherwise its text is about as long as its output, four bytes a token as the input is
+  counted, made from the request so the same request always gets the same text, and a thinking
+  block as long as the reasoning.
 
 Every rule is deterministic, so the same request always reports the same usage. A key a
 directive or the `[defaults]` table sets still wins: the stand-in lies under the defaults, key
 by key, and a request that carries a directive of its own is scripted as it always was. An
-answer whose output or content the `[defaults]` table scripts is not cut.
+answer whose output or content the `[defaults]` table scripts is neither cut nor shaped.
 """
 
 from __future__ import annotations
@@ -29,7 +32,8 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from stuntllm.core import jsonio
-from stuntllm.core.plan import RequestDescription
+from stuntllm.core.instances import NoInstance, instance_of
+from stuntllm.core.plan import RequestDescription, Shape
 from stuntllm.core.prompt_cache import BYTES_PER_TOKEN
 from stuntllm.vendors.models import Model, Usage
 
@@ -112,6 +116,51 @@ def reasoning_on(
     return description.reasoning.enabled
 
 
+def shaped_keys(shape: Shape) -> dict[str, Any] | None:
+    """The content that answers a forced shape, as the keys a test would write: one call of
+    the forced tool, or the JSON text. None where there is no instance to vouch for: the
+    request is then answered as any other."""
+    schema = shape.json_schema
+    if shape.tool is None:
+        if schema is None:
+            return {"text": "{}", "tool_calls": []}
+    else:
+        try:
+            shape.tool.encode()
+        except UnicodeEncodeError:
+            # A name with a lone surrogate cannot be written back.
+            return None
+        # A tool's arguments are an object, whether or not its parameters say so.
+        if schema is None or schema is True:
+            schema = {}
+        if isinstance(schema, Mapping) and "type" not in schema:
+            schema = {**schema, "type": "object"}
+    try:
+        value = instance_of(schema)
+    except NoInstance:
+        return None
+    if shape.tool is None:
+        return {"text": jsonio.dumps(value), "tool_calls": []}
+    if not isinstance(value, dict):
+        return None
+    return {"text": "", "tool_calls": [{"name": shape.tool, "input": value}]}
+
+
+def _fitted(keys: dict[str, Any], room: int) -> dict[str, Any]:
+    """A shaped answer within `room` bytes. A longer text is cut there, as the vendor cuts
+    it. A longer tool call is left out, since its input is an object on most wires and half
+    an object cannot be sent; Anthropic documents a cut call that is left out. Both say the
+    limit stopped them."""
+    if calls := keys["tool_calls"]:
+        if len(jsonio.encoded(calls[0]["input"])) <= room:
+            return keys
+        return {"text": "", "tool_calls": [], "stop": "max_tokens"}
+    written = keys["text"].encode()
+    if len(written) <= room:
+        return keys
+    return {**keys, "text": written[:room].decode(errors="ignore"), "stop": "max_tokens"}
+
+
 def stand_in(
     protocol: str,
     body: Mapping[str, Any],
@@ -131,7 +180,17 @@ def stand_in(
     else:
         reasoning = 0
     text = output - reasoning
-    cut = limit is not None and limit < usage.output and SCRIPTING.isdisjoint(scripted)
+    unscripted = SCRIPTING.isdisjoint(scripted)
+    shaped = None
+    if usage.shaped and unscripted and description.shape is not None:
+        shaped = shaped_keys(description.shape)
+    if shaped is not None and limit is not None:
+        # A shaped answer is as long as its shape: the limit cuts it only if it is longer.
+        shaped = _fitted(shaped, (limit - reasoning) * BYTES_PER_TOKEN)
+    if shaped is None:
+        cut = limit is not None and limit < usage.output and unscripted
+    else:
+        cut = "stop" in shaped
 
     def reply(part: str, tokens: int) -> str:
         whole = reply_text(seed(part, body), tokens)
@@ -142,9 +201,11 @@ def stand_in(
         "cache": "auto",
         "output": output,
         "reasoning": reasoning,
-        "text": reply("text", text),
         "thinking": reply("thinking", reasoning),
     }
+    if shaped is not None:
+        return {**keys, **shaped}
+    keys["text"] = reply("text", text)
     if cut:
         keys["stop"] = "max_tokens"
     return keys

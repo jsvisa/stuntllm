@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -14,10 +15,12 @@ from stuntllm.core.plan import (
     ReasoningRequest,
     RequestDescription,
     ResponsePlan,
+    Shape,
     StopReason,
     TextBlock,
     ThinkingBlock,
     ToolCallBlock,
+    forced_call,
     pieces,
 )
 from stuntllm.core.signatures import sign
@@ -44,6 +47,40 @@ def thinking_enabled(body: Mapping[str, Any]) -> bool:
     return isinstance(thinking, Mapping) and thinking.get("type") in THINKING_TYPES
 
 
+def shape_of(body: Mapping[str, Any]) -> Shape | None:
+    """What a Converse request forces: a `toolChoice` of `any` or `tool`, which wins, or the
+    schema of `outputConfig.textFormat`, which Converse takes as a string
+    (`JsonSchemaDefinition` in botocore's bedrock-runtime model)."""
+    config = body.get("toolConfig")
+    choice = config.get("toolChoice") if isinstance(config, Mapping) else None
+    if isinstance(config, Mapping) and isinstance(choice, Mapping):
+        named = choice.get("tool")
+        if "any" in choice or isinstance(named, Mapping):
+            given = config.get("tools")
+            specs = [
+                tool["toolSpec"]
+                for tool in (given if isinstance(given, list) else [])
+                if isinstance(tool, Mapping) and isinstance(tool.get("toolSpec"), Mapping)
+            ]
+            tools = []
+            for spec in specs:
+                schema = spec.get("inputSchema")
+                tools.append(
+                    (spec.get("name"), schema.get("json") if isinstance(schema, Mapping) else None)
+                )
+            names = (named.get("name"),) if isinstance(named, Mapping) else None
+            return forced_call(tools, names)
+    value: object = body.get("outputConfig")
+    for key in ("textFormat", "structure", "jsonSchema", "schema"):
+        value = value.get(key) if isinstance(value, Mapping) else None
+    if not isinstance(value, str):
+        return None
+    try:
+        return Shape(json_schema=json.loads(value))
+    except (ValueError, RecursionError):
+        return None
+
+
 def describe(
     protocol: str,
     operation: str,
@@ -65,6 +102,7 @@ def describe(
         prompt=prompt_parts(body),
         binding=signatures.prefix_of(protocol, body),
         cache_style=CacheStyle.BREAKPOINTS,
+        shape=shape_of(body),
         body_markers=(last_turn(body.get("messages")), body.get("requestMetadata")),
     )
 

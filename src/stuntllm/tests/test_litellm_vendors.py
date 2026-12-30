@@ -8,6 +8,7 @@ reached named in every entry, and what LiteLLM handed the client.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -185,3 +186,31 @@ def test_every_provider_of_the_preset_is_reachable_with_one_base(
         "bedrock",
         "deepseek",
     ]
+
+
+ANSWER_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "answer",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}, "days": {"type": "integer"}},
+            "required": ["city", "days"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+@pytest.mark.parametrize("provider", [ANTHROPIC, OPENAI], ids=["anthropic", "openai"])
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+def test_structured_output_comes_back_as_json(
+    vendor_url: str, provider: dict[str, Any], stream: bool
+) -> None:
+    answer = chat(vendor_url, provider, response_format=ANSWER_FORMAT, stream=stream)
+    if stream:
+        content = "".join(chunk.choices[0].delta.content or "" for chunk in answer)
+    else:
+        content = answer.choices[0].message.content
+    assert json.loads(content) == {"city": "", "days": 0}

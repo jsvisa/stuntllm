@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import Field
 
 from stuntllm.core import jsonio
 from stuntllm.core.directives import last_turn, strings_of
-from stuntllm.core.plan import CacheStyle, PromptPart, ReasoningRequest, RequestDescription
+from stuntllm.core.plan import (
+    CacheStyle,
+    PromptPart,
+    ReasoningRequest,
+    RequestDescription,
+    Shape,
+    forced_call,
+)
 
 TURN_ROLES = ("user", "tool")
 """In Chat Completions a tool's result is a message of its own role, after the user's turn."""
@@ -31,6 +38,82 @@ def last_string(value: object) -> object | None:
     return found[-1] if found else None
 
 
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _mappings(value: object) -> list[Mapping[str, Any]]:
+    return [one for one in value if isinstance(one, Mapping)] if isinstance(value, list) else []
+
+
+def _forced_choice(
+    choice: object, tools: list[tuple[object, object]], named: Callable[[Mapping[str, Any]], object]
+) -> tuple[bool, Shape | None]:
+    """Whether a `tool_choice` forces a call, and the call it forces. `named` reads the name
+    of a tool the choice writes, which the two APIs nest differently.
+
+    `required`, a named function, and `allowed_tools` with the mode `required` force one
+    (`ChatCompletionAllowedToolsParam` and `ToolChoiceAllowedParam` in the `openai` SDK).
+    """
+    if choice == "required":
+        return True, forced_call(tools)
+    chosen = _mapping(choice)
+    kind = chosen.get("type")
+    if kind == "function":
+        return True, forced_call(tools, (named(chosen),))
+    if kind == "allowed_tools":
+        # Chat Completions nests the set under `allowed_tools`; Responses does not.
+        allowed = _mapping(chosen.get("allowed_tools")) or chosen
+        if allowed.get("mode") != "required":
+            return False, None
+        names = [named(one) for one in _mappings(allowed.get("tools"))]
+        return True, forced_call(tools, [name for name in names if isinstance(name, str)])
+    return kind == "custom", None
+
+
+def _format_shape(given: Mapping[str, Any], schema_at: Mapping[str, Any]) -> Shape | None:
+    """The shape of a `response_format` or `text.format`, whose schema is in `schema_at`."""
+    if given.get("type") == "json_object":
+        return Shape()
+    if given.get("type") == "json_schema":
+        return Shape(json_schema=schema_at.get("schema"))
+    return None
+
+
+def chat_shape(body: Mapping[str, Any]) -> Shape | None:
+    """What a Chat Completions request forces: a tool it forces wins over a format."""
+
+    def function(one: Mapping[str, Any]) -> Mapping[str, Any]:
+        return _mapping(one.get("function"))
+
+    tools = [
+        (function(tool).get("name"), function(tool).get("parameters"))
+        for tool in _mappings(body.get("tools"))
+        if tool.get("type") == "function"
+    ]
+    forced, shape = _forced_choice(
+        body.get("tool_choice"), tools, lambda one: function(one).get("name")
+    )
+    if forced:
+        return shape
+    given = _mapping(body.get("response_format"))
+    return _format_shape(given, _mapping(given.get("json_schema")))
+
+
+def responses_shape(body: Mapping[str, Any]) -> Shape | None:
+    """What a Responses request forces: a tool it forces wins over a format."""
+    tools = [
+        (tool.get("name"), tool.get("parameters"))
+        for tool in _mappings(body.get("tools"))
+        if tool.get("type") == "function"
+    ]
+    forced, shape = _forced_choice(body.get("tool_choice"), tools, lambda one: one.get("name"))
+    if forced:
+        return shape
+    given = _mapping(_mapping(body.get("text")).get("format"))
+    return _format_shape(given, given)
+
+
 def chat_description(protocol: str, operation: str, body: Mapping[str, Any]) -> RequestDescription:
     """The common description of a Chat Completions request.
 
@@ -47,6 +130,7 @@ def chat_description(protocol: str, operation: str, body: Mapping[str, Any]) -> 
         include_usage=include_usage,
         prompt=chat_prompt(body),
         cache_style=CacheStyle.PREFIX,
+        shape=chat_shape(body),
         body_markers=(chat_turn(body), body.get("metadata")),
     )
 
@@ -113,6 +197,7 @@ def responses_description(
         reasoning=ReasoningRequest(enabled=True, summary=summary),
         prompt=responses_prompt(body),
         cache_style=CacheStyle.PREFIX,
+        shape=responses_shape(body),
         body_markers=(responses_turn(body), body.get("metadata")),
         echo=echo,
         previous_response_id=previous if isinstance(previous, str) else None,

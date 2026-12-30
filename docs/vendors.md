@@ -292,7 +292,8 @@ reasoning_share = 0.5
 ```
 
 `[usage]` sits at the file's top level, under a provider and under a model, the narrower table
-winning key by key; a key no table names keeps its default, `200` and `0.5`. Every rule is
+winning key by key; a key no table names keeps its default: `200`, `0.5`, and `true` for
+[`shaped`](#a-forced-shape-with-no-directive). Every rule is
 deterministic, so the same request always reports the same usage. A directive of the request's
 own still scripts the whole answer, and a `[defaults]` table lies over all of this key by key:
 a run can script its faults and retries from the table and keep the usage counted around them.
@@ -311,7 +312,60 @@ sentences that end on a full one, unless the request's limit [cut the
 answer](#usage-with-no-directive). A request answered in a stream gets the text the same
 request gets whole. A model with thinking on also answers a thinking block as long as the
 reasoning, where its protocol shows one; each protocol carries the two its own way, as it
-does for a scripted answer. A directive's `text`, and a `[defaults]` table's, still win.
+does for a scripted answer. A directive's `text`, and a `[defaults]` table's, still win. A
+request that forces a tool call or a structured output is answered [in that
+shape](#a-forced-shape-with-no-directive) instead.
+
+## A forced shape with no directive
+
+A client that parses its answer cannot work with prose. So where a request with no directive
+forces a shape on its answer, the stand-in answers in that shape:
+
+| The request | The answer |
+| --- | --- |
+| `tool_choice` `required`, a named function, or `allowed_tools` with mode `required` (Chat Completions, Responses) | one call: the named function, else the first one allowed |
+| Anthropic's `tool_choice` `any` or `tool` (Messages, InvokeModel, Vertex AI's Claude) | one `tool_use` of a custom tool |
+| Converse's `toolChoice` `any` or `tool` | one `toolUse` |
+| Gemini's function calling `mode: "ANY"`, under `allowedFunctionNames` | one `functionCall` |
+| `response_format` or `text.format` `json_schema`; `output_config.format` or `output_format`; Converse's `outputConfig.textFormat`; Gemini's `responseSchema` or `responseJsonSchema` with `responseMimeType: "application/json"` | JSON text the schema takes |
+| `json_object`, or the JSON mime type with no schema | `{}` |
+
+A forced tool wins over a format. A choice that stays forced is answered with a call again
+when the tool's result comes back. The same holds for the lines of a batch. The stop reason is
+the protocol's own for such an answer, and the usage is [what it always
+is](#usage-with-no-directive), whatever the JSON's length.
+
+The value is a **minimal instance** of the schema, the same every time: required properties
+only, `0`, `""`, `false`, `[]`, `null`, the first value of an `enum`, a `const` or a valid
+`default`, the first `anyOf`/`oneOf` branch that can be built. It honours `minItems`,
+`minLength`, the numeric bounds and `multipleOf`, merges `allOf`, follows a local `$ref` (a
+recursive schema ends in its `null` or empty-array branch), and gives a value to `date-time`,
+`date`, `time`, `duration`, `email`, `hostname`, `uri`, `uuid`, `ipv4` and `ipv6`. Gemini's
+upper-case types and `nullable` are read too. Every value is checked against the schema.
+
+Where no value can be vouched for, the request is answered as any other: `pattern`, `not`,
+`if`, `contains`, `patternProperties`, `propertyNames`, `dependentRequired`, `unevaluated*`, a
+`$ref` that is not in the document, `uniqueItems` over identical items, or a cap (32 levels,
+`minItems` 100, `minLength` 10,000, 100,000 characters in all). A choice that names a tool the
+request does not have is answered as any other too, and so is a custom (free-form) or server
+tool. Gemini's `responseFormat` and `text/x.enum`, and Realtime, are not shaped.
+
+Only the schema that was sent is read. An SDK that moves a constraint into a description, as
+`anthropic`'s `messages.parse` does with `ge` or `min_length`, may then reject the minimal
+value: a model would read the description, and the mock does not.
+
+A request limit (four bytes a token, after the reasoning) cuts a shaped answer only when it
+does not fit: JSON text stops mid-way, and a tool call whose arguments do not fit is left out.
+Both end with `max_tokens`. A batch line is never cut.
+
+A directive of the request's own, a `[defaults]` table that sets `output`, `iterations`,
+`text`, `thinking`, `tool_calls` or `blocks`, and a mock with no providers all answer as they
+did before. To turn shaping off, here or under one provider or model:
+
+```toml
+[usage]
+shaped = false
+```
 
 ## The request log's file
 
@@ -408,5 +462,8 @@ real provider**. In particular:
   model's ladder on Anthropic's models, and every one of Gemini's.
 - The "model not found" bodies follow each vendor's documented shape; their exact texts are
   unverified, and Azure's and Google's are from memory of published error reports.
+- A forced shape's value, the dropping of a tool call that does not fit the limit, and
+  `tool_calls` as the `finish_reason` of a named function are the mock's own choices
+  (INFERRED).
 - The usage, the reasoning share and the text are the mock's own rules, chosen to be
   deterministic and to make a session grow as a real one does. They are not a model's counts.

@@ -47,11 +47,13 @@ class UsageRule:
 
     output: int | None = None
     reasoning_share: float | None = None
+    shaped: bool | None = None
 
     def overlaid(self, over: UsageRule) -> UsageRule:
         """This table under another: the other's keys win, key by key."""
         return UsageRule(
             output=self.output if over.output is None else over.output,
+            shaped=self.shaped if over.shaped is None else over.shaped,
             reasoning_share=(
                 self.reasoning_share if over.reasoning_share is None else over.reasoning_share
             ),
@@ -62,6 +64,7 @@ class UsageRule:
         holds keeps its default."""
         return Usage(
             output=DEFAULT_OUTPUT if self.output is None else self.output,
+            shaped=True if self.shaped is None else self.shaped,
             reasoning_share=(
                 DEFAULT_REASONING_SHARE if self.reasoning_share is None else self.reasoning_share
             ),
@@ -71,10 +74,12 @@ class UsageRule:
 @dataclass(frozen=True)
 class Usage:
     """What a request with no directive is answered with: `output` tokens, of which the
-    `reasoning_share` is reasoning when the request turned thinking on."""
+    `reasoning_share` is reasoning when the request turned thinking on. With `shaped`, a
+    request that forces a tool call or a structured output is answered in that shape."""
 
     output: int = DEFAULT_OUTPUT
     reasoning_share: float = DEFAULT_REASONING_SHARE
+    shaped: bool = True
 
 
 @dataclass(frozen=True)

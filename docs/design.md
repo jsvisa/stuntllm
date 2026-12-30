@@ -28,6 +28,8 @@ shape is exact, the content is scripted.
 ## Non-goals
 
 - Simulating a model. stuntllm never answers a prompt; the reply text comes from the test.
+  The [stand-in's shaped answer](#decisions-taken-for-forced-shapes) is no exception: its
+  form follows mechanically from the request's schema, and nothing in it answers the prompt.
 - Recording and replaying real traffic as the primary mode. Recorded samples are used only to
   pin the wire format (see Fidelity).
 - Being a load generator. It can sit behind one (see Performance).
@@ -708,6 +710,19 @@ Neither vendor publishes the body of an error of `rawPredict`, so each row is IN
 | --- | --- | --- |
 | A test's own string | Refused when the directive is read, a 400 naming the key, in every string an answer can send (`Sent`, `SentObject`), and in a `rate_limits` value that no header can carry. `tag` and `fail_on` are never sent and take any string. | The test asked for bytes no answer can have. One rule for all of them, whether or not this answer would send the key. |
 | A request's own string | Never refused for it: `jsonio` writes a JSON that holds one with its non-ASCII characters escaped, and the prompt is counted and cached from that JSON. | The mock repeats what it was sent, and the escape reads back the same. INFERRED: a real API may well refuse such a request. |
+
+## Decisions taken for forced shapes
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What | With providers declared and no directive, a forced tool call or a structured output is answered in that shape, filled with a minimal instance of its schema. | A client that parses the answer breaks on prose. The shape is a fact of the request, as the output limit is. |
+| Why it is not a model | No value is chosen from the prompt: zeros, empty strings, the first of an `enum`, `false`, `null`. Same schema, same answer. | It gives a parser something to parse and claims no meaning. |
+| The switch | `shaped` in the `[usage]` table, `true` by default. | That table says what a request with no directive is answered with, and already layers file, provider and model. |
+| What wins | A directive; a `[defaults]` table that sets `output` or content; a forced tool over a format. | What a test wrote is what it gets, as with the cut. |
+| What cannot be built | The answer is the same as for any request. No refusal, no 500, no value that was not checked against the schema. | A guess that fails the client's validation looks like the client's bug. |
+| Required only | Optional properties are left out. OpenAI's strict mode lists every property as required. | The least value that is valid, and the one that ends a recursion soonest. |
+| The output limit | A shaped answer is cut only when it does not fit the limit. Text is cut mid-JSON; a tool call is left out; both say `max_tokens`. | A vendor cuts what runs over, not a short answer. Most wires hold a tool's input as an object, so half of one cannot be sent. |
+| OpenAI's `finish_reason` | `tool_calls`, for a named function too. | What the SDK's type documents for a called tool. INFERRED: no page says what a named choice ends with. |
 
 ## Protocols
 
