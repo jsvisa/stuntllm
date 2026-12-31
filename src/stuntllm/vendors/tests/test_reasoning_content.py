@@ -1,6 +1,7 @@
-"""`reasoning_content` on the messages of Chat Completions: DeepSeek's models take the reasoning
-of their earlier answers back (https://api-docs.deepseek.com/guides/thinking_mode), and OpenAI's
-refuse the name."""
+"""What DeepSeek's thinking mode adds to Chat Completions: `thinking` in the request, and
+`reasoning_content` on the earlier answers passed back. DeepSeek's models take both
+(https://api-docs.deepseek.com/guides/thinking_mode,
+https://api-docs.deepseek.com/api/create-chat-completion), and OpenAI's refuse the names."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import pytest
 from stuntllm.testing import running
 
 UNKNOWN = "Unrecognized request argument supplied: reasoning_content"
+UNKNOWN_THINKING = "Unrecognized request argument supplied: thinking"
 PATH = "/aggregator/v1/chat/completions"
 DEEPSEEK = (
     "deepseek-chat",
@@ -118,3 +120,73 @@ def test_the_rest_of_the_schema_still_holds(
     refused = send(client, "deepseek-v4-pro", messages)
     assert refused.status_code == 400
     assert refused.json()["error"]["message"] == problem
+
+
+@pytest.mark.parametrize("model", [*DEEPSEEK, "own-model", "own-alias"])
+@pytest.mark.parametrize(
+    "thinking",
+    [{"type": "enabled"}, {"type": "disabled"}, {"type": "enabled", "budget_tokens": 1}, None],
+    ids=["enabled", "disabled", "another key", "null"],
+)
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "stream"])
+def test_a_model_with_the_flag_takes_thinking(
+    client: httpx.Client, model: str, thinking: dict[str, Any] | None, stream: bool
+) -> None:
+    answered = send(client, model, talk(), thinking=thinking, stream=stream)
+    assert answered.status_code == 200
+
+
+@pytest.mark.parametrize("model", ["gpt-5", "o3", "claude-sonnet-4-6", "not-listed"])
+@pytest.mark.parametrize("kind", ["enabled", "disabled"])
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "stream"])
+def test_a_model_without_the_flag_refuses_thinking(
+    client: httpx.Client, model: str, kind: str, stream: bool
+) -> None:
+    refused = send(client, model, talk(), thinking={"type": kind}, stream=stream)
+    assert refused.status_code == 400
+    assert refused.json()["error"]["message"] == UNKNOWN_THINKING
+
+
+def test_without_providers_thinking_is_refused(http: httpx.Client) -> None:
+    refused = http.post(
+        "/v1/chat/completions",
+        json={"model": "deepseek-v4-pro", "messages": talk(), "thinking": {"type": "disabled"}},
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error"]["message"] == UNKNOWN_THINKING
+
+
+@pytest.mark.parametrize(
+    ("thinking", "where"),
+    [
+        ("disabled", "$.thinking"),
+        (True, "$.thinking"),
+        ({}, "type"),
+        ({"type": "off"}, "$.thinking.type"),
+        ({"type": None}, "$.thinking.type"),
+    ],
+    ids=["a string", "a boolean", "no type", "another type", "a null type"],
+)
+def test_a_malformed_thinking_is_refused(
+    client: httpx.Client, thinking: object, where: str
+) -> None:
+    refused = send(client, "deepseek-v4-pro", talk(), thinking=thinking)
+    assert refused.status_code == 400
+    assert where in refused.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reasons"),
+    [
+        ({"thinking": {"type": "enabled"}}, True),
+        ({"thinking": {"type": "disabled"}}, False),
+        ({"thinking": {"type": "disabled"}, "reasoning_effort": "high"}, False),
+        ({"thinking": {"type": "enabled"}, "reasoning_effort": "none"}, True),
+    ],
+    ids=["enabled", "disabled", "disabled beats an effort", "enabled beats an effort"],
+)
+def test_thinking_says_whether_the_stand_in_reasons(
+    client: httpx.Client, extra: dict[str, Any], reasons: bool
+) -> None:
+    usage = send(client, "deepseek-v4-pro", talk(), **extra).json()["usage"]
+    assert (usage["completion_tokens_details"]["reasoning_tokens"] > 0) is reasons

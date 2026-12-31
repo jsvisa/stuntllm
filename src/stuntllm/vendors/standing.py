@@ -90,15 +90,21 @@ def reasoning_on(
 ) -> bool:
     """Whether the request has the model think, by the protocol's own switch.
 
-    A reasoning model of OpenAI's reasons unless its effort says `none`; a thinking model of
-    Google's unless its budget turns thinking off; every other protocol says so in the request
-    description, from the request's own thinking switch.
+    On Chat Completions DeepSeek's `thinking` decides, where a request sends it. A reasoning
+    model of OpenAI's reasons unless its effort says `none`; a thinking model of Google's unless
+    its budget turns thinking off; every other protocol says so in the request description, from
+    the request's own thinking switch.
 
     The protocols of Google's shapes carry two vendors' requests: a Gemini's, which has
     `contents`, and Claude's on Vertex AI, which has `messages` and its own switch.
     """
     if model is None:
         return description.reasoning.enabled
+    # DeepSeek's switch, which only a model that takes it gets this far with; it beats the
+    # effort (https://api-docs.deepseek.com/api/create-chat-completion).
+    thinking = body.get("thinking")
+    if protocol == "openai_chat" and isinstance(thinking, Mapping):
+        return thinking.get("type") == "enabled"
     if protocol in OPENAI_SHAPED:
         effort = body.get("reasoning_effort")
         config = body.get("reasoning")
