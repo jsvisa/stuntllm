@@ -197,8 +197,9 @@ class IncomingRequest:
     """Whose credential the request carries, where the server takes each for an account of its
     own (`partition_by_credential`); else empty."""
     reasoning_content: bool = False
-    """Whether the model it names is declared to take `reasoning_content` back on `assistant`
-    messages (`supports_reasoning_content`), which OpenAI's own schema refuses."""
+    """Whether the model it names is declared to take what DeepSeek's thinking mode adds to Chat
+    Completions (`supports_reasoning_content`): `thinking`, and `reasoning_content` on `assistant`
+    messages. OpenAI's own schema refuses both."""
 
     @property
     def json(self) -> dict[str, Any] | None:

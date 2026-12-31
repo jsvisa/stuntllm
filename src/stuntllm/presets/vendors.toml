@@ -119,8 +119,9 @@ rules = ["anthropic-thinking-budget"]
 supports_mid_conversation_system = false
 supports_reasoning = true
 
-# DeepSeek takes the reasoning of its earlier answers back, as `reasoning_content` on their
-# messages (https://api-docs.deepseek.com/guides/thinking_mode). OpenAI's models refuse it.
+# DeepSeek's thinking mode: a `thinking` switch in the request, and the reasoning of earlier
+# answers passed back as `reasoning_content` on their messages
+# (https://api-docs.deepseek.com/guides/thinking_mode). OpenAI's models refuse both.
 [providers.aggregator.models."deepseek-chat"]
 protocols = ["openai_chat"]
 supports_reasoning_content = true

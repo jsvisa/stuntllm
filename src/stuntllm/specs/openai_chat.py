@@ -238,14 +238,32 @@ OpenAI's. DeepSeek documents it as a string or null, wants it back when the requ
 `tools`, and ignores it otherwise (https://api-docs.deepseek.com/guides/thinking_mode,
 https://api-docs.deepseek.com/api/create-chat-completion)."""
 
+THINKING = nullable(
+    mapping(
+        {"type": string(enum=("enabled", "disabled"))},
+        required=("type",),
+        additional=anything(),
+        missing=MISSING,
+    )
+)
+"""DeepSeek's switch for thinking mode, no field of OpenAI's: an object whose `type` is
+`enabled` or `disabled`, or null (https://api-docs.deepseek.com/api/create-chat-completion).
+The page says nothing of other keys in the object, so they are taken."""
+
 
 def validate_with_reasoning(body: object) -> list[str]:
-    """`validate`, for a model that takes `reasoning_content` on `assistant` messages. On a
-    message of any other role the name is still unknown."""
-    if not isinstance(body, Mapping) or not isinstance(body.get("messages"), list):
+    """`validate`, for a model that takes what DeepSeek's thinking mode adds to a request:
+    `thinking`, and `reasoning_content` on `assistant` messages. On a message of any other role
+    the latter name is still unknown."""
+    if not isinstance(body, Mapping):
         return validate(body)
-    messages: list[Any] = []
     problems: list[str] = []
+    if "thinking" in body:
+        problems.extend(THINKING.at("$.thinking").check(body["thinking"]))
+        body = {key: item for key, item in body.items() if key != "thinking"}
+    if not isinstance(body.get("messages"), list):
+        return [*validate(body), *problems]
+    messages: list[Any] = []
     for index, message in enumerate(body["messages"]):
         if (
             isinstance(message, Mapping)
